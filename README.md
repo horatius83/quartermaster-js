@@ -29,7 +29,9 @@ The port is happening in slices. Done so far:
 | DM → Stores: open, rename, show or hide, delete, copy to another campaign (shelves too when it plays the same system), who can shop there and what each pays | ported |
 | DM → Stores' shelves: stock items (adding new ones to the catalog), spell suggestions for scrolls, price, stock and notes in place, who can see a line, pull a line, keeping open carts in step | ported |
 | DM → Item catalog: add, edit in place, delete, tags, search, category and tag filters, pages of 50 | ported |
-| Carts, sales, requests, the player shop and pack pages | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
+| DM → Cart review: approve (paying from the purse or the party purse, filling the pack, lowering the stock), decline with a note, change a quantity or haggle a price in place, refusing a cart that changed since the page showed it | ported |
+| DM → Sale offers: accept the asking price, counter or change a counter-offer, reject or withdraw | ported |
+| Requests, the player shop and pack pages (sending carts, offering to sell, answering a counter-offer) | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
 
 ## Stack
 
@@ -57,7 +59,7 @@ Open http://localhost:3000. A new database starts at `/setup`, which makes the f
 npm test
 ```
 
-[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
 
 The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
 

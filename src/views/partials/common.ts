@@ -42,7 +42,7 @@ export function pursePill(opts: { coin: number; party?: boolean; oob?: boolean }
 </span>`;
 }
 
-/** An item's category as a coloured tag. */
-export function categoryTag(name: string, slug: string): Html {
-  return html`<span class="tag tag-${slug}">${name}</span>`;
+/** An item's category as a coloured tag; small for the cart and sale cards' lines. */
+export function categoryTag(name: string, slug: string, small = false): Html {
+  return html`<span class="tag ${small ? 'tag-sm ' : ''}tag-${slug}">${name}</span>`;
 }

@@ -2,11 +2,13 @@ import type { Ctx } from './http/context.js';
 import * as admin from './handlers/admin.js';
 import * as auth from './handlers/auth.js';
 import * as campaigns from './handlers/campaigns.js';
+import * as carts from './handlers/carts.js';
 import * as catalog from './handlers/catalog.js';
 import * as dashboard from './handlers/dashboard.js';
 import * as history from './handlers/history.js';
 import * as inventory from './handlers/inventory.js';
 import * as party from './handlers/party.js';
+import * as sales from './handlers/sales.js';
 import * as stash from './handlers/stash.js';
 import * as stores from './handlers/stores.js';
 
@@ -101,17 +103,17 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/dm/catalog/{id}/delete', catalog.dmCatalogDelete],
 
   // DM: carts
-  ['GET', '/dm/carts', notPorted],
-  ['POST', '/dm/carts/{id}/approve', notPorted],
-  ['POST', '/dm/carts/{id}/decline', notPorted],
-  ['POST', '/dm/cart-items/{id}', notPorted],
-  ['POST', '/dm/cart-items/{id}/price', notPorted],
+  ['GET', '/dm/carts', carts.dmCarts],
+  ['POST', '/dm/carts/{id}/approve', carts.dmCartApprove],
+  ['POST', '/dm/carts/{id}/decline', carts.dmCartDecline],
+  ['POST', '/dm/cart-items/{id}', carts.dmCartItemQty],
+  ['POST', '/dm/cart-items/{id}/price', carts.dmCartItemPrice],
 
   // DM: offers to sell from a pack
-  ['GET', '/dm/sales', notPorted],
-  ['POST', '/dm/sales/{id}/accept', notPorted],
-  ['POST', '/dm/sales/{id}/counter', notPorted],
-  ['POST', '/dm/sales/{id}/reject', notPorted],
+  ['GET', '/dm/sales', sales.dmSales],
+  ['POST', '/dm/sales/{id}/accept', sales.dmSaleAccept],
+  ['POST', '/dm/sales/{id}/counter', sales.dmSaleCounter],
+  ['POST', '/dm/sales/{id}/reject', sales.dmSaleReject],
 
   // DM: players' requests and comments
   ['GET', '/dm/requests', notPorted],

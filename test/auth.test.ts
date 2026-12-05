@@ -171,7 +171,7 @@ describe('requests', () => {
     const b = await setUpDm(t);
     expect((await b.get('/nowhere')).status).toBe(404);
     expect((await b.get('/logout')).status).toBe(405);
-    const res = await b.get('/dm/carts');
+    const res = await b.get('/dm/requests');
     expect(res.status).toBe(501);
     expect(res.text).toContain('hasn’t been ported');
   });

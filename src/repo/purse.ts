@@ -142,3 +142,17 @@ export function postedCoinDelta(ctx: Ctx): number | null {
 export function purseAfter(current: number, delta: number | null): number {
   return delta === null ? current : Math.min(MAX_PURSE_CP, Math.max(0, current + delta));
 }
+
+/**
+ * Add $cp (negative takes) to the purse lockPurse() locked, and log it: on the character with detail, or on the party
+ * with partyDetail, which says who it was for.
+ */
+export async function changePurse(ctx: Ctx, purse: LockedPurse, cp: number, action: string, detail: string, partyDetail: string): Promise<void> {
+  if (purse.shared) {
+    await ctx.db.run('UPDATE campaigns SET purse_cp = purse_cp + ? WHERE id = ?', [cp, purse.campaignId]);
+    await logParty(ctx, purse.campaignId, action, { coinCp: cp, detail: partyDetail });
+  } else {
+    await ctx.db.run('UPDATE characters SET coin_cp = coin_cp + ? WHERE id = ?', [cp, purse.char.id]);
+    await logInventory(ctx, Number(purse.char.id), action, { coinCp: cp, detail });
+  }
+}

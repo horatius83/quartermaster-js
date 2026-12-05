@@ -1,7 +1,12 @@
 import type { Param } from '../db/types.js';
 import type { Ctx } from '../http/context.js';
 import { campaignId } from './campaigns.js';
-import { PURSE_SQL } from './purse.js';
+import { UserError } from '../lib/errors.js';
+import { coins } from '../lib/money.js';
+import { now } from '../lib/text.js';
+import { logInventory } from './log.js';
+import { changePurse, lockPurse, MAX_PURSE_CP, PURSE_SQL } from './purse.js';
+import type { LoggedItem } from './types.js';
 
 /** A sale as saleList() gives it: the row, its character, item and category, and what it's for now. */
 export interface SaleRow {
@@ -14,7 +19,11 @@ export interface SaleRow {
   offer_cp: number | null;
   sold_cp: number | null;
   status: string;
+  player_note: string;
+  dm_note: string;
   created_at: string;
+  countered_at: string | null;
+  decided_at: string | null;
   character_name: string;
   coin_cp: number;
   shared_purse: number;
@@ -54,4 +63,63 @@ export async function saleList(ctx: Ctx, where: string, params: Param[] = [], or
     [await campaignId(ctx), ...params],
   );
   return sales.map((s) => ({ ...s, price_cp: salePrice(s) }));
+}
+
+/** A sale of the current campaign, as saleList() gives it. */
+export async function saleDetail(ctx: Ctx, saleId: number): Promise<SaleRow | null> {
+  return (await saleList(ctx, 'sa.id = ?', [saleId]))[0] ?? null;
+}
+
+/**
+ * Close a sale: take its items from the pack, pay its price into the purse (the party's, while the campaign shares
+ * one) and log both, in one transaction. The DM (byPlayer false) accepts the asking price, of an offer pending or
+ * countered (changing their mind about the counter); the player accepts the DM's counter-offer. With seenPrice, it
+ * only sells at that price, so a counter-offer the DM changed meanwhile isn't taken unseen. Throws UserError, with a
+ * message to show, when it can't.
+ */
+export function settleSale(ctx: Ctx, saleId: number, byPlayer: boolean, seenPrice: number | null = null): Promise<void> {
+  const db = ctx.db;
+  return db.transaction(async () => {
+    // Lock the sale, then the purse and the stack, so two clicks can't sell the same items twice.
+    const sale = await db.one<SaleRow>('SELECT * FROM sales WHERE id = ?' + db.forUpdate, [saleId]);
+    if (!sale || !(byPlayer ? ['countered'] : ['pending', 'countered']).includes(sale.status)) {
+      throw new UserError('That offer has already been settled.');
+    }
+    const purse = await lockPurse(ctx, Number(sale.character_id));
+    const char = purse.char;
+    const item = (await db.one<LoggedItem>('SELECT id AS item_id, name FROM items WHERE id = ?', [sale.item_id]))!;
+    const rows = await db.all<{ id: number; quantity: number }>(
+      'SELECT id, quantity FROM inventory WHERE character_id = ? AND item_id = ? AND notes = ? ORDER BY id' + db.forUpdate,
+      [sale.character_id, sale.item_id, sale.notes],
+    );
+    const qty = Number(sale.quantity);
+    const held = rows.reduce((sum, r) => sum + Number(r.quantity), 0);
+    if (held < qty) {
+      throw new UserError(held ? `${char.name} has only ${held} × ${item.name} left, not ${qty}.` : `${char.name} no longer has the ${item.name}.`);
+    }
+    const price = byPlayer ? Number(sale.offer_cp) : Number(sale.asking_cp);
+    if (seenPrice !== null && seenPrice !== price) {
+      throw new UserError(`Your DM changed their offer to ${coins(price)}. Take another look.`);
+    }
+    if (purse.coin + price > MAX_PURSE_CP) {
+      throw new UserError((purse.shared ? 'The party purse' : `${char.name}’s purse`) + ' can’t hold that much coin.');
+    }
+
+    let left = qty;
+    for (const r of rows) {
+      const take = Math.min(left, Number(r.quantity));
+      if (take === Number(r.quantity)) {
+        await db.run('DELETE FROM inventory WHERE id = ?', [r.id]);
+      } else {
+        await db.run('UPDATE inventory SET quantity = quantity - ? WHERE id = ?', [take, r.id]);
+      }
+      left -= take;
+      if (left === 0) {
+        break;
+      }
+    }
+    await logInventory(ctx, Number(char.id), 'sell', { item, qty: -qty, notes: sale.notes, detail: 'Sold for ' + coins(price) });
+    await changePurse(ctx, purse, price, 'sell', `For ${qty} × ${item.name}`, `For ${qty} × ${item.name}, sold by ${char.name}`);
+    await db.run("UPDATE sales SET status = 'sold', sold_cp = ?, decided_at = ? WHERE id = ?", [price, now(), saleId]);
+  });
 }
