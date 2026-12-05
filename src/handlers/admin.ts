@@ -212,7 +212,7 @@ export async function adminLog(ctx: Ctx): Promise<void> {
   await requireAdmin(ctx);
   let sql = 'SELECT * FROM user_log';
   const params: number[] = [];
-  const before = Math.max(0, Math.trunc(Number(ctx.getStr('before', 20)) || 0));
+  const before = Math.max(0, ctx.getInt('before'));
   if (before > 0) {
     sql += ' WHERE id < ?';
     params.push(before);

@@ -213,3 +213,45 @@ export function packToStash(ctx: Ctx, row: PackRow, qty: number | null, keepOffe
     return moved;
   });
 }
+
+/** The current campaign's party stash, with the columns inventoryRows() gives a pack. */
+export async function partyStashRows(ctx: Ctx): Promise<StackRow[]> {
+  return ctx.db.all<StackRow>(
+    `SELECT pi.id, pi.quantity, pi.notes, i.id AS item_id, i.name, i.weight, i.price_cp, i.description,
+            cat.name AS category, cat.slug AS category_slug
+       FROM party_items pi
+       JOIN items i ON i.id = pi.item_id
+       JOIN categories cat ON cat.id = i.category_id
+      WHERE pi.campaign_id = ?
+      ORDER BY cat.sort_order, i.name, pi.notes`,
+    [await campaignId(ctx)],
+  );
+}
+
+/** One stack in the current campaign's party stash. */
+export async function partyStashRow(ctx: Ctx, rowId: number): Promise<StashRow | null> {
+  return ctx.db.one<StashRow>(
+    `SELECT pi.id, pi.campaign_id, pi.quantity, pi.notes, i.id AS item_id, i.name, i.weight, i.price_cp,
+            i.description, cat.name AS category, cat.slug AS category_slug
+       FROM party_items pi
+       JOIN items i ON i.id = pi.item_id
+       JOIN categories cat ON cat.id = i.category_id
+      WHERE pi.id = ? AND pi.campaign_id = ?`,
+    [rowId, await campaignId(ctx)],
+  );
+}
+
+/** Give $qty (null = all) of a party stash stack (from partyStashRow()) to a character, logging both sides. Returns how many moved. */
+export function stashToPack(ctx: Ctx, row: StashRow, char: { id: number; name: string }, qty: number | null): Promise<number> {
+  const db = ctx.db;
+  return db.transaction(async () => {
+    // The campaign, then the character, so a pack gets one stack of a thing however many take it at once.
+    await lockCampaign(ctx, Number(row.campaign_id));
+    await db.val('SELECT id FROM characters WHERE id = ?' + db.forUpdate, [char.id]);
+    const moved = await takeFromStack(ctx, 'party_items', Number(row.id), qty);
+    await addToInventory(ctx, Number(char.id), Number(row.item_id), moved, row.notes);
+    await logParty(ctx, Number(row.campaign_id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To ' + char.name });
+    await logInventory(ctx, Number(char.id), 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From the party stash' });
+    return moved;
+  });
+}

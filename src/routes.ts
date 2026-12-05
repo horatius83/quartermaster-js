@@ -4,8 +4,10 @@ import * as auth from './handlers/auth.js';
 import * as campaigns from './handlers/campaigns.js';
 import * as catalog from './handlers/catalog.js';
 import * as dashboard from './handlers/dashboard.js';
+import * as history from './handlers/history.js';
 import * as inventory from './handlers/inventory.js';
 import * as party from './handlers/party.js';
+import * as stash from './handlers/stash.js';
 
 export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
 export type Route = readonly [method: 'GET' | 'POST', pattern: string, handler: Handler];
@@ -63,17 +65,17 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/dm/inv/{id}/qty', inventory.dmInvQty],
   ['POST', '/dm/inv/{id}/move', inventory.dmInvMove],
   ['POST', '/dm/inv/{id}/delete', inventory.dmInvDelete],
-  ['GET', '/dm/history', notPorted],
-  ['GET', '/dm/history/party', notPorted],
-  ['GET', '/dm/history/{id}', notPorted],
+  ['GET', '/dm/history', history.dmHistory],
+  ['GET', '/dm/history/party', history.dmHistoryParty],
+  ['GET', '/dm/history/{id}', history.dmHistoryCharacter],
 
   // DM: the party purse and stash, when a campaign shares one
-  ['GET', '/dm/party-stash', notPorted],
-  ['POST', '/dm/party-stash/purse', notPorted],
-  ['POST', '/dm/party-stash/give', notPorted],
-  ['POST', '/dm/stash/{id}/qty', notPorted],
-  ['POST', '/dm/stash/{id}/move', notPorted],
-  ['POST', '/dm/stash/{id}/delete', notPorted],
+  ['GET', '/dm/party-stash', stash.dmPartyStash],
+  ['POST', '/dm/party-stash/purse', stash.dmPartyStashPurse],
+  ['POST', '/dm/party-stash/give', stash.dmPartyStashGive],
+  ['POST', '/dm/stash/{id}/qty', stash.dmStashQty],
+  ['POST', '/dm/stash/{id}/move', stash.dmStashMove],
+  ['POST', '/dm/stash/{id}/delete', stash.dmStashDelete],
 
   // DM: stores
   ['GET', '/dm/stores', notPorted],
@@ -129,7 +131,7 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/pack/sales/{id}/withdraw', notPorted],
   ['POST', '/pack/sales/{id}/accept', notPorted],
   ['POST', '/pack/sales/{id}/decline', notPorted],
-  ['GET', '/history', notPorted],
+  ['GET', '/history', history.playerHistory],
   ['GET', '/requests', notPorted],
   ['POST', '/requests', notPorted],
   ['POST', '/requests/{id}/withdraw', notPorted],

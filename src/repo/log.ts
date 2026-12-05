@@ -1,6 +1,8 @@
+import type { Param } from '../db/types.js';
 import { currentUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
 import { clip, now, parseTimestamp } from '../lib/text.js';
+import { campaignId } from './campaigns.js';
 import type { LoggedItem } from './types.js';
 
 export const HISTORY_PAGE_SIZE = 50;
@@ -68,4 +70,51 @@ async function writeInventoryLog(ctx: Ctx, characterId: number | null, campaignI
       [campaignId, ...values],
     );
   }
+}
+
+/** An entry in the pack history, as inventory_log stores it. */
+export interface InventoryLogRow {
+  id: number;
+  campaign_id: number;
+  character_id: number | null;
+  character_name: string;
+  party: number;
+  actor_user_id: number | null;
+  actor_name: string;
+  action: string;
+  item_id: number | null;
+  item_name: string;
+  notes: string;
+  quantity: number;
+  coin_cp: number;
+  detail: string;
+  created_at: string;
+}
+
+/**
+ * Pack history, newest first, one page at a time, from before entry $beforeId (0 = the newest). characterId null = the
+ * current campaign's whole party, including characters who have since been deleted, and its party purse and stash.
+ * With party, a character's history comes with the party purse and stash's, and with no characterId it's the party
+ * purse and stash's alone. Returns the rows, and whether older ones exist.
+ */
+export async function inventoryLogPage(
+  ctx: Ctx,
+  characterId: number | null,
+  beforeId = 0,
+  party = false,
+): Promise<[InventoryLogRow[], boolean]> {
+  let sql = 'SELECT * FROM inventory_log WHERE campaign_id = ?';
+  const params: Param[] = [await campaignId(ctx)];
+  if (characterId !== null) {
+    sql += party ? ' AND (character_id = ? OR party = 1)' : ' AND character_id = ?';
+    params.push(characterId);
+  } else if (party) {
+    sql += ' AND party = 1';
+  }
+  if (beforeId > 0) {
+    sql += ' AND id < ?';
+    params.push(beforeId);
+  }
+  const rows = await ctx.db.all<InventoryLogRow>(`${sql} ORDER BY id DESC LIMIT ${HISTORY_PAGE_SIZE + 1}`, params);
+  return [rows.slice(0, HISTORY_PAGE_SIZE), rows.length > HISTORY_PAGE_SIZE];
 }

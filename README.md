@@ -23,7 +23,10 @@ The port is happening in slices. Done so far:
 | DM → Dashboard: the party's cards, the party purse, carts, offers and requests waiting, stores | ported |
 | DM → Player inventories: give items (adding new ones to the catalog), − / +, move to another pack or the party stash, remove, the character sheet, category filters | ported |
 | The give form's catalog suggestions and item details | ported |
-| DM history, party stash page, stores, catalog page, carts, sales, requests, player pages | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
+| DM → Pack history: the whole party's, the party purse's, one character's, paged with "Show older" | ported |
+| DM → Party stash: the party purse, adding to the stash, − / +, handing a stack to a character, removing it | ported |
+| Player → History: their own pack and purse, with the party purse's while it's shared | ported |
+| Stores, catalog page, carts, sales, requests, the other player pages | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
 
 ## Stack
 
@@ -51,7 +54,7 @@ Open http://localhost:3000. A new database starts at `/setup`, which makes the f
 npm test
 ```
 
-[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, and every Player inventories action with its history entries and the catalog suggestions. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, and the DM's and players' history pages. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
 
 The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
 

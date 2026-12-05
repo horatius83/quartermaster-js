@@ -9,11 +9,6 @@ import { itemDetails, suggestOptions, type SuggestRow } from '../views/partials/
 /** How many items browsing a category lists at a time, before "Show more…". */
 export const SUGGEST_BROWSE_MAX = 300;
 
-/** A query-string number as PHP's (int) cast reads it: leading digits, else 0. */
-function getInt(ctx: Ctx, key: string, max: number): number {
-  return parseInt(ctx.getStr(key, max), 10) || 0;
-}
-
 /**
  * Options for the item-name suggestion list on the give and stock forms (views/partials/items.ts). Typing searches the
  * whole catalog by name, a dozen at a time; browse=1 lists one category A–Z, in batches from offset.
@@ -24,11 +19,11 @@ export async function dmCatalogSuggest(ctx: Ctx): Promise<void> {
                     JOIN categories cat ON cat.id = i.category_id`;
   const ruleset = await campaignRuleset(ctx);
   if (ctx.getStr('browse', 1) === '1') {
-    const category = await categoryById(ctx, getInt(ctx, 'category_id', 11));
+    const category = await categoryById(ctx, ctx.getInt('category_id', 11));
     if (!category) {
       ctx.fragment(html``);
     }
-    const offset = Math.max(0, getInt(ctx, 'offset', 9));
+    const offset = Math.max(0, ctx.getInt('offset', 9));
     const batch = SUGGEST_BROWSE_MAX;
     const found = await ctx.db.all<SuggestRow>(`${select} WHERE i.category_id = ? AND i.ruleset = ? ORDER BY i.name, i.id LIMIT ${batch + 1} OFFSET ${offset}`, [
       Number(category.id),

@@ -273,6 +273,11 @@ export class Ctx {
     return typeof v === 'string' && isNumeric(v) ? parseFloat(v) : fallback;
   }
 
+  /** A query-string number as PHP's (int) cast read one: its leading digits (and sign), else 0. */
+  getInt(key: string, max = 20): number {
+    return parseInt(this.getStr(key, max), 10) || 0;
+  }
+
   getStr(key: string, max = 100): string {
     const v = this.query[key];
     return clip(typeof v === 'string' ? v.trim() : '', max);
