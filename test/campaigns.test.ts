@@ -179,7 +179,7 @@ describe('the layout', () => {
     await t.conn.run("INSERT INTO characters (campaign_id, user_id, name, coin_cp, created_at) VALUES (1, 2, 'Bryn', 1234, '2026-01-01 00:00:00')");
     const b = new Browser(t.app);
     await b.post('/login', { username: 'bryn', password: 'dungeon123' });
-    // The shop isn't ported yet, but its error page still draws the player's top bar.
+    // The shop page, with no stores open to them yet, draws the player's top bar.
     const page = await b.get('/shop');
     expect(page.text).toContain('aria-label="Purse: 12 gp 3 sp 4 cp"');
     expect(page.text).toContain('id="offer-badge" class="badge badge-empty"');

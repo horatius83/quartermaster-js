@@ -123,6 +123,8 @@ export interface CatalogView {
   inUse: string[];
   categories: Category[];
   system: string;
+  /** Whether to say the system's SRD gear isn't loaded yet, and whether there's an admin to load it: null when it's there (or can't be). */
+  srdMissing: { adminExists: boolean } | null;
 }
 
 /**
@@ -139,7 +141,17 @@ export function catalogView(ctx: Ctx, p: CatalogView): Html {
     <h1 class="page-title">Item catalog</h1>
     <p class="muted" style="margin:6px 0 0;max-width:640px">Every item that can sit in a pack or on a shelf in a ${p.system} campaign. Items you type into the give or stock forms are added here automatically. Every DM’s ${p.system} campaigns share these items.</p>
   </header>
-
+${
+  p.srdMissing
+    ? html`
+  <p class="muted" style="margin:0">The ${p.system} SRD weapons, armor and gear aren’t in this catalog yet. ${
+    p.srdMissing.adminExists
+      ? 'The admin can load them from their dashboard.'
+      : html`An admin can load them from their dashboard, once there is one: <a href="${ctx.url('/dm/admin-account')}">create the admin account</a>.`
+  }</p>
+`
+    : ''
+}
   <form id="catalog-form" class="card card-dashed form-row" hx-post="${ctx.url('/dm/catalog')}" hx-target="#catalog-body" hx-swap="outerHTML" hx-include="${CATALOG_SAVE_INCLUDES}" ${lockRows}>
     <label class="field grow">New item <input name="name" required maxlength="150" placeholder="Bag of Holding"></label>
     <label class="field mid">Category

@@ -167,13 +167,10 @@ describe('requests', () => {
     expect(JSON.parse(res.headers['hx-trigger']!)['qm-toast'].items[0].message).toBe('This campaign doesn’t share a party purse.');
   });
 
-  it('answers unknown paths with 404, wrong methods with 405, and unported pages with 501', async () => {
+  it('answers unknown paths with 404 and wrong methods with 405', async () => {
     const b = await setUpDm(t);
     expect((await b.get('/nowhere')).status).toBe(404);
     expect((await b.get('/logout')).status).toBe(405);
-    const res = await b.post('/admin/srd');
-    expect(res.status).toBe(501);
-    expect(res.text).toContain('hasn’t been ported');
   });
 
   it('serves the assets with a version tag and sets the security headers', async () => {

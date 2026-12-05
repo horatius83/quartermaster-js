@@ -4,9 +4,11 @@ import { headerJson, type Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { parsePrice } from '../lib/money.js';
 import { charLength, filterTags, likeContains, parseTags } from '../lib/text.js';
-import { campaignRuleset, rulesetLabel } from '../repo/campaigns.js';
+import { campaignRuleset, currentCampaign, rulesetLabel } from '../repo/campaigns.js';
 import { catalogItem, catalogPage, catalogRows, type CatalogFilters } from '../repo/catalog.js';
 import { allTags, categories, categoryById, createItem, itemByName, MAX_TAG_LENGTH, setItemTags } from '../repo/items.js';
+import { SRD_RULESETS, srdStatus } from '../repo/srd.js';
+import { adminExists } from '../repo/users.js';
 import { catalogBody, catalogRow, catalogTagFilter, catalogView } from '../views/dm/catalog.js';
 import { itemDetails, suggestOptions, type SuggestRow } from '../views/partials/items.js';
 
@@ -93,12 +95,19 @@ export async function dmCatalog(ctx: Ctx): Promise<void> {
   if (ctx.htmxTarget === 'catalog-body') {
     ctx.fragment(catalogBody(ctx, catalog, cats, true));
   }
+  const ruleset = await campaignRuleset(ctx);
+  // An older campaign whose system hasn't been set yet shows another system's catalog, so there's nothing to say.
+  const srdMissing =
+    !Number((await currentCampaign(ctx))?.ruleset_open) && SRD_RULESETS.includes(ruleset) && (await srdStatus(ctx, ruleset, 'gear')).present === 0
+      ? { adminExists: await adminExists(ctx) }
+      : null;
   const view = catalogView(ctx, {
     catalog,
     ...filters,
     inUse: await allTags(ctx),
     categories: cats,
-    system: rulesetLabel(await campaignRuleset(ctx)),
+    system: rulesetLabel(ruleset),
+    srdMissing,
   });
   await ctx.page(view, 'Item catalog', 'catalog');
 }

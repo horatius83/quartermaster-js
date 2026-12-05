@@ -6,7 +6,7 @@ The PHP app's README describes how the app behaves (money, carts, sales, the par
 
 ## Status
 
-The port is happening in slices. Done so far:
+The port happened in slices, and every page of the PHP app is ported now:
 
 | Area | State |
 | --- | --- |
@@ -19,7 +19,7 @@ The port is happening in slices. Done so far:
 | DM → Party & logins: add characters and NPCs, give a character a login, reset a player's password, remove a character | ported |
 | DM → Create the admin account | ported |
 | Admin: dashboard counts, Users (add, delete, reset a DM's password, hand a campaign to another DM), Account log | ported |
-| Admin: loading the SRD gear and magic items | **not yet**: the dashboard says so, and the button's route answers *501 This page hasn't been ported to the new app yet*. It's the last piece not ported |
+| Admin: loading each system's SRD gear and magic items (skipping names the catalog has, tidying old descriptions, moving items an earlier version of the data misfiled), and the catalog's notice while they aren't loaded | ported |
 | DM → Dashboard: the party's cards, the party purse, carts, offers and requests waiting, stores | ported |
 | DM → Player inventories: give items (adding new ones to the catalog), − / +, move to another pack or the party stash, remove, the character sheet, category filters | ported |
 | The give form's catalog suggestions and item details | ported |
@@ -62,7 +62,7 @@ Open http://localhost:3000. A new database starts at `/setup`, which makes the f
 npm test
 ```
 
-[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, the player's shop, cart and My pack, both sides of requests, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, the player's shop, cart and My pack, both sides of requests, loading the SRD items (each status the dashboard shows, skipping a DM's own item, tidying and moving old rows, the refusals) and the catalog's notice, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
 
 The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
 
@@ -113,8 +113,7 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 - **The proxy is configured with `TRUST_PROXY`** as well as `CLIENT_IP_HEADER` (the PHP app's `client_ip_header`), since a Node app on Hostinger sits behind a proxy where the PHP app didn't.
 - **Config is environment variables** instead of `app/config.php`.
 - **Forms are parsed the way PHP parses them** (`src/http/form.ts`): `name[]` appends, `name[key]` keeps its key (a character's id in `pct[12]`), and a plain name posted twice keeps the last. Express's usual `qs` parser renumbers keyed lists, which loses those ids.
-- **The SRD spell lists are JSON** in `data/`, converted from the PHP app's data files, and read when a scroll's notes ask for suggestions.
-- **The catalog page doesn't offer the SRD items that aren't in it yet**, since loading the SRD gear and magic items isn't ported.
+- **The SRD data is JSON** in `data/`, converted from the PHP app's data files: the spell lists, read when a scroll's notes ask for suggestions, and the gear and magic items the admin loads.
 
 ## Project layout
 
@@ -130,7 +129,7 @@ src/repo/          the shared queries, from the PHP app's lib/repo.php, by area
 src/handlers/      one file per area of pages
 src/views/         typed views; layout.ts is the page shell
 src/lib/           html templates, money, text helpers
-data/              the SRD spell lists, as JSON
+data/              the SRD spell lists and items, as JSON
 sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-*.sql, unchanged from the PHP app
 public/assets/     CSS, app.js, htmx, fonts and the SRD notices, unchanged from the PHP app
 test/              Vitest tests, and fixtures/
@@ -144,4 +143,4 @@ On MySQL, a request's connection is taken from the pool on its first query and h
 
 ## License
 
-MIT, as the PHP app. The SRD spell lists in `data/` (and the SRD items, once they're ported) keep their own licences (CC BY 4.0 for SRD 5.1, the OGL 1.0a for the 3.5e SRD), and `public/assets/srd-notices.txt` has the notices.
+MIT, as the PHP app. The SRD spell lists and items in `data/` keep their own licences (CC BY 4.0 for SRD 5.1, the OGL 1.0a for the 3.5e SRD), and `public/assets/srd-notices.txt` has the notices.

@@ -7,6 +7,19 @@ import type { Ctx } from '../http/context.js';
 import { DbError } from '../db/index.js';
 import { UserError } from '../lib/errors.js';
 import { byteLength } from '../lib/text.js';
+import { rulesetLabel } from '../repo/campaigns.js';
+import {
+  importSrd,
+  isSrdSet,
+  SRD_RULESETS,
+  SRD_SETS,
+  srdMisfiledItems,
+  srdRefilePhrase,
+  srdStaleCount,
+  srdStatus,
+  srdTakenKeys,
+  type SrdSet,
+} from '../repo/srd.js';
 import type { User } from '../repo/types.js';
 import { adminExists, createLogin, deleteLogin, logUser, setPassword, usernameTaken } from '../repo/users.js';
 import {
@@ -17,6 +30,8 @@ import {
   createFirstAdminView,
   type CampaignOwnerRow,
   type InstallCounts,
+  type SrdSetStatus,
+  type SrdSystem,
   type UserLogRow,
   type UserRow,
 } from '../views/admin.js';
@@ -36,16 +51,54 @@ async function orBack<T>(ctx: Ctx, back: string, fn: () => Promise<T>): Promise<
   }
 }
 
-/** The admin's home: what's in the install at a glance. (Loading the SRD items isn't ported yet.) */
+/** The admin's home: what's in the install at a glance, and loading each system's SRD items into its catalog. */
 export async function adminDashboard(ctx: Ctx): Promise<void> {
   await requireAdmin(ctx);
+  const srd: SrdSystem[] = [];
+  for (const ruleset of SRD_RULESETS) {
+    const taken = await srdTakenKeys(ctx, ruleset);
+    const sets: SrdSetStatus[] = [];
+    for (const set of Object.keys(SRD_SETS) as SrdSet[]) {
+      const misfiled = await srdMisfiledItems(ctx, ruleset, set);
+      sets.push({
+        set,
+        ...(await srdStatus(ctx, ruleset, set, taken)),
+        stale: await srdStaleCount(ctx, ruleset, set),
+        moved: misfiled.length,
+        movedWhere: misfiled.length ? await srdRefilePhrase(ctx, misfiled) : '',
+      });
+    }
+    srd.push({ ruleset, label: rulesetLabel(ruleset), sets });
+  }
   const counts = (await ctx.db.one<InstallCounts>(
     `SELECT (SELECT COUNT(*) FROM users WHERE role = 'dm') AS dms,
             (SELECT COUNT(*) FROM users WHERE role = 'player') AS players,
             (SELECT COUNT(*) FROM campaigns) AS campaigns,
             (SELECT COUNT(*) FROM items) AS items`,
   ))!;
-  await ctx.page(adminDashboardView(ctx, counts), 'Dashboard', 'dashboard');
+  await ctx.page(adminDashboardView(ctx, counts, srd), 'Dashboard', 'dashboard');
+}
+
+/** Load one set of a system's SRD items (its gear or its magic items) into its catalog, which every DM's campaigns of that system share. */
+export async function adminImportSrd(ctx: Ctx): Promise<void> {
+  await requireAdmin(ctx);
+  const ruleset = ctx.postStr('edition', 10);
+  // A form from before magic items could be loaded sends no set, and meant the gear.
+  const set = ctx.postStr('set', 10) || 'gear';
+  if (!SRD_RULESETS.includes(ruleset)) {
+    ctx.flash(`There are no SRD items to load for ${rulesetLabel(ruleset)}.`, 'error');
+    ctx.redirect('/admin');
+  }
+  if (!isSrdSet(set)) {
+    ctx.flash('There are no SRD items of that kind to load.', 'error');
+    ctx.redirect('/admin');
+  }
+  const { added, skipped, tidied, moved, movedWhere } = await importSrd(ctx, ruleset, set);
+  const noun = SRD_SETS[set].noun + (added === 1 ? '' : 's');
+  const tidy = tidied ? ` ${tidied === 1 ? '1 description' : `${tidied} descriptions`} lost a sentence about a table the catalog doesn’t have.` : '';
+  const refiled = moved ? ` ${moved === 1 ? '1 item' : `${moved} items`} moved ${movedWhere}.` : '';
+  ctx.flash(`Added ${added} ${rulesetLabel(ruleset)} SRD ${noun}${skipped ? ` and skipped ${skipped} already in the catalog.` : '.'}${tidy}${refiled}`);
+  ctx.redirect('/admin');
 }
 
 export async function adminUsers(ctx: Ctx): Promise<void> {

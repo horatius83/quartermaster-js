@@ -18,11 +18,6 @@ import * as stores from './handlers/stores.js';
 export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
 export type Route = readonly [method: 'GET' | 'POST', pattern: string, handler: Handler];
 
-/** A page the PHP app has that this port doesn't yet. Says so, rather than "nothing on this shelf". */
-const notPorted: Handler = async (ctx) => {
-  await ctx.abort(501, 'This page hasn’t been ported to the new app yet.');
-};
-
 /** Every route, as in the PHP app's public/index.php. Patterns use {name} for integer ids, passed to the handler in order. */
 export const ROUTES: readonly Route[] = [
   // Auth & setup
@@ -35,9 +30,9 @@ export const ROUTES: readonly Route[] = [
   ['GET', '/account/password', auth.accountPasswordForm],
   ['POST', '/account/password', auth.accountPasswordSubmit],
 
-  // Admin: the dashboard, logins and the account log
+  // Admin: the dashboard and the SRD items, logins and the account log
   ['GET', '/admin', admin.adminDashboard],
-  ['POST', '/admin/srd', notPorted],
+  ['POST', '/admin/srd', admin.adminImportSrd],
   ['GET', '/admin/users', admin.adminUsers],
   ['POST', '/admin/users', admin.adminUserCreate],
   ['POST', '/admin/users/{id}/delete', admin.adminUserDelete],

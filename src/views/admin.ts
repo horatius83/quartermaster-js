@@ -1,8 +1,9 @@
 import { STAFF_PASSWORD_MIN } from '../auth/passwords.js';
 import type { Ctx } from '../http/context.js';
-import { attr, html, type Html } from '../lib/html.js';
+import { attr, html, join, type Html } from '../lib/html.js';
 import { numberFormat } from '../lib/money.js';
 import { timeAgo } from '../lib/text.js';
+import { SRD_SETS, type SrdSet } from '../repo/srd.js';
 import type { Role } from '../repo/types.js';
 
 type Old = Record<string, string | string[]>;
@@ -19,7 +20,87 @@ export interface InstallCounts {
   items: number;
 }
 
-export function adminDashboardView(ctx: Ctx, counts: InstallCounts): Html {
+/** How far one set of a system's SRD is loaded, as the admin dashboard shows it. */
+export interface SrdSetStatus {
+  set: SrdSet;
+  total: number;
+  present: number;
+  /** Descriptions still with a sentence an earlier version of the data had. */
+  stale: number;
+  /** Items an earlier version of the data loaded with another set, and where they'd move. */
+  moved: number;
+  movedWhere: string;
+}
+
+export interface SrdSystem {
+  ruleset: string;
+  label: string;
+  sets: SrdSetStatus[];
+}
+
+function srdSetSection(ctx: Ctx, ruleset: string, label: string, s: SrdSetStatus): Html {
+  const missing = s.total - s.present;
+  // Every name is there, but an earlier version of the data left some descriptions with a sentence it had, or some
+  // items filed with another set (the nonmagical items the 3.5e magic tables price).
+  const tidy = missing === 0 && (s.stale > 0 || s.moved > 0);
+  const loaded = missing === 0 && !tidy;
+  const descriptions = s.stale === 1 ? '1 description' : `${s.stale} descriptions`;
+  const one = s.moved === 1;
+  const misfiled = one ? '1 item' : `${s.moved} items`;
+  // What loading tidies up, for its confirmation.
+  const tidyUp = [s.stale ? 'take the sentence about a missing table out of ' + descriptions : '', s.moved ? `move ${misfiled} ${s.movedWhere}` : ''].filter(
+    (x) => x !== '',
+  );
+  const id = `srd-${ruleset}-${s.set}`;
+  const names = SRD_SETS[s.set];
+  const noun = names.noun + 's';
+  const status = loaded ? 'Loaded' : tidy ? 'Needs tidying' : s.present ? 'Partly loaded' : 'Not loaded';
+  let summary: string;
+  if (loaded) {
+    summary = `All ${s.total} ${noun} are already in the ${label} catalog. There’s nothing to add.`;
+  } else if (tidy && !s.moved) {
+    summary = `All ${s.total} ${noun} are in the ${label} catalog, but ${descriptions} still ${s.stale === 1 ? 'mentions' : 'mention'} a table the catalog doesn’t have. Loading takes that sentence out and changes nothing else.`;
+  } else if (tidy) {
+    summary =
+      `All ${s.total} ${noun} are in the ${label} catalog, but ${misfiled} an earlier version of the data loaded ${one ? 'is' : 'are'} still in the wrong category. ` +
+      `Loading moves ${one ? 'it' : 'them'} ${s.movedWhere}, with ${one ? 'its' : 'their'} weight and tags, and keeps ${one ? 'its' : 'their'} price.` +
+      (s.stale ? ` It also takes a sentence about a table the catalog doesn’t have out of ${descriptions}.` : '');
+  } else if (s.present) {
+    summary = `${s.present} of ${s.total} ${noun} are in the ${label} catalog. Loading adds the other ${missing}, which were deleted, renamed or never loaded.`;
+  } else {
+    summary = `None of the ${s.total} ${noun} are in the ${label} catalog yet.`;
+  }
+  if (s.stale && !tidy) summary += ` It also takes a sentence about a table the catalog doesn’t have out of ${descriptions}.`;
+  if (s.moved && !tidy) summary += ` It also moves ${misfiled} an earlier version of the data put in the wrong category ${s.movedWhere}.`;
+  const tidyText = tidyUp.join(' and ');
+  const confirm = tidy
+    ? `${tidyText[0]!.toUpperCase()}${tidyText.slice(1)} in the catalog every DM’s ${label} campaigns share?`
+    : loaded
+      ? null
+      : `Add ${missing} ${label} SRD ${names.noun + (missing === 1 ? '' : 's')} to the catalog every DM’s ${label} campaigns share${tidyUp.length ? ', and ' + tidyText : ''}?`;
+  return html`<section class="card-stack" aria-labelledby="${id}">
+              <div class="row-between" style="align-items:baseline">
+                <h4 id="${id}" style="margin:0">${names.title}</h4>
+                <span class="status ${loaded ? 'status-open' : 'status-hidden'}">${status}</span>
+              </div>
+              <p class="muted small" style="margin:0">${summary}</p>
+              <form method="post" action="${ctx.url('/admin/srd')}"${confirm !== null ? html` hx-confirm="${confirm}"` : ''}>
+                ${ctx.csrfField()}
+                <input type="hidden" name="edition" value="${ruleset}">
+                <input type="hidden" name="set" value="${s.set}">
+                <button class="btn${loaded ? '' : ' btn-primary'}" type="submit"${attr('disabled', loaded)}>Load ${label} SRD ${names.button}</button>
+              </form>
+            </section>`;
+}
+
+function srdSystemCard(ctx: Ctx, system: SrdSystem): Html {
+  return html`<article class="card card-stack" aria-labelledby="srd-${system.ruleset}">
+          <h3 class="card-title" id="srd-${system.ruleset}">${system.label} SRD</h3>
+          ${join(system.sets.map((s) => srdSetSection(ctx, system.ruleset, system.label, s)))}
+        </article>`;
+}
+
+export function adminDashboardView(ctx: Ctx, counts: InstallCounts, srd: SrdSystem[]): Html {
   return html`<main class="main">
   <header>
     <h1 class="page-title">Dashboard</h1>
@@ -35,7 +116,10 @@ export function adminDashboardView(ctx: Ctx, counts: InstallCounts): Html {
 
   <section class="card-stack" aria-labelledby="srd-h">
     <h2 id="srd-h" class="section-title">SRD items</h2>
-    <p class="card card-dashed" style="margin:0;max-width:680px">Loading each system’s SRD gear and magic items hasn’t been ported to the new app yet. Until it is, the PHP app can load them into a shared database, or DMs can add items to their catalogs by hand.</p>
+    <p class="muted" style="margin:0;max-width:680px">Adds a system’s weapons, armor, ammunition, gear and tools, or its magic items, to its catalog, which every DM’s campaigns of that system share. Items the catalog already has are left as they are, so DMs’ own prices and descriptions are never overwritten. The 5e SRD gives most magic items no price, so they’re priced by rarity, from 100 gp for common to 200,000 gp for legendary; the potion of healing keeps the SRD’s 50 gp.</p>
+    <div class="grid-cards">
+      ${join(srd.map((system) => srdSystemCard(ctx, system)))}
+    </div>
   </section>
 </main>`;
 }
