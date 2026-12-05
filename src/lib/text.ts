@@ -1,3 +1,4 @@
+import { formList } from '../http/form.js';
 import { isIP } from 'node:net';
 
 /** Cut $text to $max characters (code points, as PHP's mb_substr counts them). */
@@ -39,9 +40,7 @@ export function parseTags(text: string): string[] {
 
 /** The tags being filtered by, from a request's tag[]=simple&tag[]=ranged (a parsed query string or form body). */
 export function filterTags(source: Record<string, unknown>): string[] {
-  const raw = source.tag;
-  const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
-  return parseTags(list.filter((t): t is string => typeof t === 'string').join(','));
+  return parseTags(formList(source.tag).join(','));
 }
 
 /** An item's name with its notes, for messages: "Spell scroll (Magic Missile)". */

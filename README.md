@@ -26,7 +26,10 @@ The port is happening in slices. Done so far:
 | DM → Pack history: the whole party's, the party purse's, one character's, paged with "Show older" | ported |
 | DM → Party stash: the party purse, adding to the stash, − / +, handing a stack to a character, removing it | ported |
 | Player → History: their own pack and purse, with the party purse's while it's shared | ported |
-| Stores, catalog page, carts, sales, requests, the other player pages | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
+| DM → Stores: open, rename, show or hide, delete, copy to another campaign (shelves too when it plays the same system), who can shop there and what each pays | ported |
+| DM → Stores' shelves: stock items (adding new ones to the catalog), spell suggestions for scrolls, price, stock and notes in place, who can see a line, pull a line, keeping open carts in step | ported |
+| DM → Item catalog: add, edit in place, delete, tags, search, category and tag filters, pages of 50 | ported |
+| Carts, sales, requests, the player shop and pack pages | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
 
 ## Stack
 
@@ -54,7 +57,7 @@ Open http://localhost:3000. A new database starts at `/setup`, which makes the f
 npm test
 ```
 
-[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, and the DM's and players' history pages. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
 
 The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
 
@@ -104,6 +107,9 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 - **Sessions are stored in the database**, in a `qm_sessions` table the app creates. It isn't part of the PHP schema and the PHP app ignores it, so both can share a database, though a session signed in on one isn't signed in on the other.
 - **The proxy is configured with `TRUST_PROXY`** as well as `CLIENT_IP_HEADER` (the PHP app's `client_ip_header`), since a Node app on Hostinger sits behind a proxy where the PHP app didn't.
 - **Config is environment variables** instead of `app/config.php`.
+- **Forms are parsed the way PHP parses them** (`src/http/form.ts`): `name[]` appends, `name[key]` keeps its key (a character's id in `pct[12]`), and a plain name posted twice keeps the last. Express's usual `qs` parser renumbers keyed lists, which loses those ids.
+- **The SRD spell lists are JSON** in `data/`, converted from the PHP app's data files, and read when a scroll's notes ask for suggestions.
+- **The catalog page doesn't offer the SRD items that aren't in it yet**, since loading the SRD gear and magic items isn't ported.
 
 ## Project layout
 
@@ -119,6 +125,7 @@ src/repo/          the shared queries, from the PHP app's lib/repo.php, by area
 src/handlers/      one file per area of pages
 src/views/         typed views; layout.ts is the page shell
 src/lib/           html templates, money, text helpers
+data/              the SRD spell lists, as JSON
 sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-*.sql, unchanged from the PHP app
 public/assets/     CSS, app.js, htmx, fonts and the SRD notices, unchanged from the PHP app
 test/              Vitest tests, and fixtures/
@@ -132,4 +139,4 @@ On MySQL, a request's connection is taken from the pool on its first query and h
 
 ## License
 
-MIT, as the PHP app. The SRD data isn't ported yet; when it is, it keeps its own licences (CC BY 4.0 for SRD 5.1, the OGL 1.0a for the 3.5e SRD), and `public/assets/srd-notices.txt` has the notices.
+MIT, as the PHP app. The SRD spell lists in `data/` (and the SRD items, once they're ported) keep their own licences (CC BY 4.0 for SRD 5.1, the OGL 1.0a for the 3.5e SRD), and `public/assets/srd-notices.txt` has the notices.

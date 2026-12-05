@@ -1,0 +1,267 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Browser, hxPost, makeApp, setUpDm, toasts, toastsOf, type TestApp } from './helpers.js';
+
+let t: TestApp;
+let dm: Browser;
+let bryn: number;
+let sela: number;
+
+async function makeStore(name = 'The Rusty Anvil'): Promise<number> {
+  const res = await dm.post('/dm/stores', { name, kind: 'Smithy' });
+  return Number(/\/dm\/stores\/(\d+)$/.exec(res.headers.location ?? '')![1]);
+}
+
+/** A cart of Bryn's at the store, holding one line of the item; open unless said otherwise. */
+async function cartWith(storeId: number, itemId: number, notes = '', status = 'open', price = 1000): Promise<number> {
+  const { insertId } = await t.conn.run("INSERT INTO carts (character_id, store_id, status, created_at) VALUES (?, ?, ?, '2026-01-01 00:00:00')", [
+    bryn,
+    storeId,
+    status,
+  ]);
+  await t.conn.run('INSERT INTO cart_items (cart_id, item_id, notes, quantity, unit_price_cp) VALUES (?, ?, ?, 1, ?)', [insertId, itemId, notes, price]);
+  return insertId;
+}
+
+beforeEach(async () => {
+  t = await makeApp();
+  dm = await setUpDm(t);
+  await dm.get('/dm/party');
+  await dm.post('/dm/party', { name: 'Bryn' });
+  await dm.post('/dm/party', { name: 'Sela' });
+  bryn = Number(await t.conn.val("SELECT id FROM characters WHERE name = 'Bryn'"));
+  sela = Number(await t.conn.val("SELECT id FROM characters WHERE name = 'Sela'"));
+  await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Longsword', 1, 3, 1500)");
+  await dm.get('/dm/stores');
+});
+
+describe('the store list', () => {
+  it('says there are none yet, then opens the first store A–Z', async () => {
+    expect((await dm.get('/dm/stores')).text).toContain('No stores yet. Name your first one to start stocking shelves.');
+    await makeStore('Zed’s');
+    const apothecary = await makeStore('Apothecary');
+    expect((await dm.get('/dm/stores')).headers.location).toBe(`/dm/stores/${apothecary}`);
+  });
+
+  it('opens a new store hidden, and keeps the kind when the name is missing', async () => {
+    const res = await dm.post('/dm/stores', { name: 'The Rusty Anvil', kind: 'Smithy' });
+    const page = await dm.follow(res);
+    expect(toasts(page.text)).toContain('The Rusty Anvil is ready for stocking. It stays hidden from players until you open it.');
+    expect(page.text).toContain('Smithy · 0 items · Hidden');
+    expect(page.text).toContain('aria-checked="false"');
+
+    const id = Number(/\/dm\/stores\/(\d+)$/.exec(res.headers.location!)![1]);
+    const bad = await dm.post('/dm/stores', { name: '', kind: 'Tannery', from: String(id) });
+    expect(bad.headers.location).toBe(`/dm/stores/${id}`);
+    const back = await dm.follow(bad);
+    expect(toasts(back.text)).toContain('Give the store a name.');
+    expect(back.text).toContain('value="Tannery"');
+  });
+
+  it('only shows this campaign’s stores', async () => {
+    const id = await makeStore();
+    await dm.post('/dm/campaigns', { name: 'Second' });
+    expect((await dm.get(`/dm/stores/${id}`)).status).toBe(404);
+  });
+});
+
+describe('a store', () => {
+  let store: number;
+
+  beforeEach(async () => {
+    store = await makeStore();
+    await dm.get(`/dm/stores/${store}`);
+  });
+
+  it('opens and hides with its switch', async () => {
+    let res = await hxPost(dm, `/dm/stores/${store}/toggle`);
+    expect(toastsOf(res)).toEqual([{ message: 'The Rusty Anvil is open for business.', kind: 'ok' }]);
+    expect(res.text).toContain('Open to players');
+    res = await hxPost(dm, `/dm/stores/${store}/toggle`);
+    expect(toastsOf(res)).toEqual([{ message: 'The Rusty Anvil is now hidden from players.', kind: 'ok' }]);
+    expect(Number(await t.conn.val('SELECT is_open FROM stores'))).toBe(0);
+  });
+
+  it('saves its details, who shops there and what each pays, repricing open carts', async () => {
+    await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', price: '10 gp' });
+    const cart = await cartWith(store, 1, '', 'open', 1000);
+    const res = await hxPost(
+      dm,
+      `/dm/stores/${store}`,
+      `name=The+Anvil&kind=Forge&blurb=Hot&access_shown[]=${bryn}&access_shown[]=${sela}&access[]=${bryn}&pct[${bryn}]=120%25&pct[${sela}]=100`,
+    );
+    expect(res.headers['hx-redirect']).toBe(`/dm/stores/${store}`);
+    expect(await t.conn.one('SELECT name, kind, blurb, restricted FROM stores')).toEqual({ name: 'The Anvil', kind: 'Forge', blurb: 'Hot', restricted: 1 });
+    expect(await t.conn.all('SELECT character_id FROM store_access')).toEqual([{ character_id: bryn }]);
+    expect(await t.conn.all('SELECT character_id, price_pct FROM store_prices')).toEqual([{ character_id: bryn, price_pct: 120 }]);
+    expect(await t.conn.val('SELECT unit_price_cp FROM cart_items WHERE cart_id = ?', [cart])).toBe(1200);
+
+    const page = await dm.get(`/dm/stores/${store}`);
+    expect(toasts(page.text)).toContain('Store details saved.');
+    expect(page.text).toContain(`<input class="input-sm pct-biased" style="width:72px" id="pct-${bryn}" name="pct[${bryn}]"`);
+    expect(page.text).toMatch(new RegExp(`name="access\\[\\]" value="${sela}">`));
+  });
+
+  it('keeps a character the form didn’t show as they were', async () => {
+    // A form drawn before Sela joined: it only showed Bryn, and unticked him.
+    await hxPost(dm, `/dm/stores/${store}`, `name=The+Anvil&access_shown[]=${bryn}&pct[${bryn}]=100`);
+    expect(await t.conn.all('SELECT character_id FROM store_access')).toEqual([{ character_id: sela }]);
+  });
+
+  it('warns when nobody can shop there, and refuses a bad percentage', async () => {
+    await hxPost(dm, `/dm/stores/${store}`, `name=X&access_shown[]=${bryn}&access_shown[]=${sela}`);
+    expect(toasts((await dm.get(`/dm/stores/${store}`)).text)).toContain('Saved. Nobody is ticked, so no one can shop here.');
+    const res = await hxPost(dm, `/dm/stores/${store}`, `name=X&pct[${bryn}]=1001`);
+    expect(toastsOf(res)).toEqual([
+      { message: 'Write each character’s prices as a percentage from 0 to 1000, like 100 for the usual prices or 120 for a fifth more.', kind: 'error' },
+    ]);
+  });
+
+  it('is deleted with its shelves', async () => {
+    await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword' });
+    const res = await hxPost(dm, `/dm/stores/${store}/delete`);
+    expect(res.headers['hx-redirect']).toBe('/dm/stores');
+    expect(toasts((await dm.get('/dm/stores')).text)).toContain('The Rusty Anvil has closed its doors for good.');
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM store_stock'))).toBe(0);
+  });
+
+  describe('copying to another campaign', () => {
+    beforeEach(async () => {
+      await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', quantity: '3' });
+      await dm.post('/dm/campaigns', { name: 'Same System', ruleset: '5e' });
+      await dm.post('/dm/campaigns', { name: 'Other System', ruleset: '3.5e' });
+      await dm.post('/dm/campaigns/switch', { campaign_id: '1' });
+    });
+
+    it('takes the shelves to a campaign playing the same system', async () => {
+      const page = await dm.get(`/dm/stores/${store}`);
+      expect(page.text).toContain('Same System (5e, shelves too)');
+      expect(page.text).toContain('Other System (3.5e, empty shelves)');
+      const res = await dm.post(`/dm/stores/${store}/copy`, { campaign_id: '2' });
+      expect(toasts((await dm.follow(res)).text)).toContain('Copied The Rusty Anvil to Same System, shelves and all. It’s hidden there until you open it.');
+      expect(await t.conn.one('SELECT s.is_open, st.quantity FROM stores s JOIN store_stock st ON st.store_id = s.id WHERE s.campaign_id = 2')).toEqual({
+        is_open: 0,
+        quantity: 3,
+      });
+    });
+
+    it('takes only the name to a campaign playing another system', async () => {
+      const res = await dm.post(`/dm/stores/${store}/copy`, { campaign_id: '3' });
+      expect(toasts((await dm.follow(res)).text)).toContain(
+        'Other System plays 3.5e, so these shelves can’t go there. It has an empty The Rusty Anvil of its own now, hidden until you stock and open it.',
+      );
+      expect(Number(await t.conn.val('SELECT COUNT(*) FROM store_stock st JOIN stores s ON s.id = st.store_id WHERE s.campaign_id = 3'))).toBe(0);
+    });
+
+    it('refuses this campaign and other DMs’ campaigns', async () => {
+      const res = await dm.post(`/dm/stores/${store}/copy`, { campaign_id: '1' });
+      expect(toasts((await dm.follow(res)).text)).toContain('Pick another of your campaigns to copy the store to.');
+    });
+  });
+});
+
+describe('the shelves', () => {
+  let store: number;
+
+  beforeEach(async () => {
+    store = await makeStore();
+    await dm.get(`/dm/stores/${store}`);
+  });
+
+  it('stocks a catalog item at its price, or adds a new one, and updates a line already there', async () => {
+    let res = await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'longsword', quantity: '' });
+    expect(toastsOf(res)).toEqual([{ message: 'Stocked Longsword.', kind: 'ok' }]);
+    expect(res.headers['hx-trigger-after-swap']).toBe('{"qm-reset":{"form":"#stock-form"}}');
+    expect(res.text).toMatch(/^<tbody id="stock-body">/);
+    expect(res.text).toContain('value="15 gp"');
+
+    res = await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', price: '12 gp', quantity: '4' });
+    expect(toastsOf(res)).toEqual([{ message: 'Updated Longsword on the shelf.', kind: 'ok' }]);
+    res = await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Spell scroll (1st level)', notes: 'Hunter’s Mark', price: '1 gp', category_id: '4' });
+    expect(toastsOf(res)).toEqual([{ message: "Stocked Spell scroll (1st level) (Hunter's Mark).", kind: 'ok' }]);
+    expect(await t.conn.all('SELECT i.name, st.notes, st.price_cp, st.quantity FROM store_stock st JOIN items i ON i.id = st.item_id ORDER BY st.id')).toEqual([
+      { name: 'Longsword', notes: '', price_cp: 1200, quantity: 4 },
+      { name: 'Spell scroll (1st level)', notes: "Hunter's Mark", price_cp: 100, quantity: null },
+    ]);
+  });
+
+  it('refuses a missing item and a bad price', async () => {
+    expect(toastsOf(await hxPost(dm, `/dm/stores/${store}/stock`, { item: '' }))).toEqual([{ message: 'Type the name of an item to stock.', kind: 'error' }]);
+    expect(toastsOf(await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', price: 'lots' }))).toEqual([
+      { message: 'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.', kind: 'error' },
+    ]);
+  });
+
+  it('suggests spells for a scroll’s notes', async () => {
+    const res = await dm.get('/dm/stock/spells?item=Spell+scroll+(1st+level)&notes=hunter');
+    expect(res.text).toBe(
+      '<li role="option" class="suggest-opt" aria-selected="false" data-value="Hunter&#039;s Mark"><span class="suggest-name">Hunter’s Mark</span><span class="suggest-meta">1st level</span></li>',
+    );
+    expect((await dm.get('/dm/stock/spells?item=Longsword&notes=hunter')).text).toBe('');
+    const many = await dm.get('/dm/stock/spells?item=Spell+scroll&notes=e');
+    expect(many.text.match(/class="suggest-opt"/g)).toHaveLength(12);
+    expect(many.text).toMatch(/<li class="suggest-foot" role="presentation">\d+ more fit\. Type more of the name to find it\.<\/li>$/);
+  });
+
+  describe('a shelf line', () => {
+    let line: number;
+
+    beforeEach(async () => {
+      await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword' });
+      line = Number(await t.conn.val('SELECT id FROM store_stock'));
+    });
+
+    it('saves its price and stock in place', async () => {
+      const res = await hxPost(dm, `/dm/stock/${line}`, { notes: '', price: '9 gp 5 sp', quantity: '2' });
+      expect(toastsOf(res)).toEqual([{ message: 'Saved Longsword: 9 gp 5 sp, 2 in stock.', kind: 'ok' }]);
+      expect(res.text).toMatch(/^<tr>/);
+      expect(res.text).toContain('value="9 gp 5 sp"');
+      expect(toastsOf(await hxPost(dm, `/dm/stock/${line}`, { notes: '', price: 'free?', quantity: '' }))).toEqual([
+        { message: 'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.', kind: 'error' },
+      ]);
+    });
+
+    it('takes a line with new notes out of open carts, but not while a sent cart holds it', async () => {
+      const sent = await cartWith(store, 1, '', 'submitted');
+      let res = await hxPost(dm, `/dm/stock/${line}`, { notes: '+1', price: '15 gp', quantity: '' });
+      expect(toastsOf(res)).toEqual([{ message: 'A cart waiting on you holds Longsword. Approve or decline it before changing the notes.', kind: 'error' }]);
+      await t.conn.run("UPDATE carts SET status = 'open' WHERE id = ?", [sent]);
+      res = await hxPost(dm, `/dm/stock/${line}`, { notes: '+1', price: '15 gp', quantity: '' });
+      expect(toastsOf(res)).toEqual([{ message: 'Saved Longsword (+1): 15 gp, unlimited. Taken out of an open cart.', kind: 'ok' }]);
+      expect(Number(await t.conn.val('SELECT COUNT(*) FROM cart_items'))).toBe(0);
+    });
+
+    it('won’t give two lines of an item the same notes', async () => {
+      await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', notes: '+1' });
+      const res = await hxPost(dm, `/dm/stock/${line}`, { notes: '+1', price: '15 gp', quantity: '' });
+      expect(toastsOf(res)).toEqual([{ message: 'Longsword (+1) is already on the shelf.', kind: 'error' }]);
+    });
+
+    it('is seen by those ticked, dropping it from the others’ open carts', async () => {
+      await cartWith(store, 1);
+      let res = await hxPost(dm, `/dm/stock/${line}/viewers`, `viewers_shown[]=${bryn}&viewers_shown[]=${sela}&viewers[]=${sela}`);
+      expect(toastsOf(res)).toEqual([{ message: 'Only Sela can see Longsword. Taken out of an open cart.', kind: 'ok' }]);
+      expect(res.text).toMatch(/^<tr class="stock-restricted">/);
+      expect(res.text).toContain('<details class="inline seen-by" open>');
+      expect(await t.conn.all('SELECT character_id FROM stock_viewers')).toEqual([{ character_id: sela }]);
+
+      res = await hxPost(dm, `/dm/stock/${line}/viewers`, `viewers_shown[]=${bryn}&viewers_shown[]=${sela}`);
+      expect(toastsOf(res)).toEqual([{ message: 'Longsword is hidden from every player.', kind: 'ok' }]);
+      res = await hxPost(dm, `/dm/stock/${line}/viewers`, `viewers_shown[]=${bryn}&viewers_shown[]=${sela}&viewers[]=${bryn}&viewers[]=${sela}`);
+      expect(toastsOf(res)).toEqual([{ message: 'Everyone can see Longsword.', kind: 'ok' }]);
+      expect(Number(await t.conn.val('SELECT restricted FROM store_stock'))).toBe(0);
+    });
+
+    it('is pulled from the shelf and from open carts', async () => {
+      await cartWith(store, 1);
+      const res = await hxPost(dm, `/dm/stock/${line}/delete`);
+      expect(toastsOf(res)).toEqual([{ message: 'Pulled Longsword from the shelf.', kind: 'ok' }]);
+      expect(res.text).toBe('');
+      expect(Number(await t.conn.val('SELECT COUNT(*) FROM cart_items'))).toBe(0);
+    });
+
+    it('can’t be reached from another campaign', async () => {
+      await dm.post('/dm/campaigns', { name: 'Second' });
+      expect(toastsOf(await hxPost(dm, `/dm/stock/${line}/delete`))).toEqual([{ message: 'That item is no longer stocked.', kind: 'error' }]);
+    });
+  });
+});

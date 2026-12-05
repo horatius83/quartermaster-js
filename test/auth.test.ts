@@ -161,16 +161,17 @@ describe('requests', () => {
 
   it('writes toasts past ASCII as \\u escapes, since headers are Latin-1', async () => {
     const b = await setUpDm(t);
-    const res = await b.agent.post('/dm/stores').type('form').set({ 'HX-Request': 'true', 'X-CSRF-Token': b.csrf }).send({});
-    expect(res.headers['hx-trigger']).toBe('{"qm-toast":{"items":[{"message":"This page hasn\\u2019t been ported to the new app yet.","kind":"error"}]}}');
-    expect(JSON.parse(res.headers['hx-trigger']!)['qm-toast'].items[0].message).toBe('This page hasn’t been ported to the new app yet.');
+    // The campaign doesn't share a purse, so the party stash refuses, with a curly apostrophe.
+    const res = await b.agent.post('/dm/party-stash/give').type('form').set({ 'HX-Request': 'true', 'X-CSRF-Token': b.csrf }).send({});
+    expect(res.headers['hx-trigger']).toBe('{"qm-toast":{"items":[{"message":"This campaign doesn\\u2019t share a party purse.","kind":"error"}]}}');
+    expect(JSON.parse(res.headers['hx-trigger']!)['qm-toast'].items[0].message).toBe('This campaign doesn’t share a party purse.');
   });
 
   it('answers unknown paths with 404, wrong methods with 405, and unported pages with 501', async () => {
     const b = await setUpDm(t);
     expect((await b.get('/nowhere')).status).toBe(404);
     expect((await b.get('/logout')).status).toBe(405);
-    const res = await b.get('/dm/stores');
+    const res = await b.get('/dm/carts');
     expect(res.status).toBe(501);
     expect(res.text).toContain('hasn’t been ported');
   });

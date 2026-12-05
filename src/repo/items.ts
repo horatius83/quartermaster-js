@@ -76,3 +76,12 @@ export async function findOrCreateItem(ctx: Ctx, name: string, categoryId: numbe
   const ruleset = await campaignRuleset(ctx);
   return (await itemByName(ctx, name, ruleset)) ?? (await createItem(ctx, ruleset, name, categoryId, weight, priceCp));
 }
+
+/** Every tag in use anywhere in the current campaign's system's catalog. */
+export async function allTags(ctx: Ctx): Promise<string[]> {
+  const rows = await ctx.db.all<{ tag: string }>(
+    'SELECT DISTINCT t.tag FROM item_tags t JOIN items i ON i.id = t.item_id WHERE i.ruleset = ? ORDER BY t.tag',
+    [await campaignRuleset(ctx)],
+  );
+  return rows.map((r) => r.tag);
+}

@@ -8,6 +8,7 @@ import type { Conn } from '../db/index.js';
 import { html, type Html } from '../lib/html.js';
 import { isNumeric } from '../lib/money.js';
 import { clip } from '../lib/text.js';
+import { formList } from './form.js';
 import type { Campaign, User } from '../repo/types.js';
 
 /**
@@ -152,7 +153,7 @@ export class Ctx {
     for (const key of keep) {
       const value = body[key];
       if (typeof value === 'string') fields[key] = cut(value);
-      else if (Array.isArray(value)) fields[key] = value.filter((v): v is string => typeof v === 'string').map(cut);
+      else if (value && typeof value === 'object') fields[key] = formList(value).map(cut);
     }
     this.session.old_input = { path: '/' + p.replace(/^\/+|\/+$/g, ''), fields, at: Math.floor(Date.now() / 1000) };
     this.flash(message, 'error');

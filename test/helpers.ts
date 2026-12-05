@@ -68,7 +68,7 @@ export function toasts(page: string): string[] {
 }
 
 /** An htmx post from $browser's page, as the app's hx-post buttons and forms send them. */
-export function hxPost(browser: Browser, path: string, form: Record<string, string> = {}, headers: Record<string, string> = {}) {
+export function hxPost(browser: Browser, path: string, form: Record<string, unknown> | string = {}, headers: Record<string, string> = {}) {
   return browser.agent.post(path).type('form').set({ 'HX-Request': 'true', 'X-CSRF-Token': browser.csrf, ...headers }).send(form);
 }
 

@@ -8,6 +8,7 @@ import * as history from './handlers/history.js';
 import * as inventory from './handlers/inventory.js';
 import * as party from './handlers/party.js';
 import * as stash from './handlers/stash.js';
+import * as stores from './handlers/stores.js';
 
 export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
 export type Route = readonly [method: 'GET' | 'POST', pattern: string, handler: Handler];
@@ -78,26 +79,26 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/dm/stash/{id}/delete', stash.dmStashDelete],
 
   // DM: stores
-  ['GET', '/dm/stores', notPorted],
-  ['POST', '/dm/stores', notPorted],
-  ['GET', '/dm/stores/{id}', notPorted],
-  ['POST', '/dm/stores/{id}', notPorted],
-  ['POST', '/dm/stores/{id}/toggle', notPorted],
-  ['POST', '/dm/stores/{id}/delete', notPorted],
-  ['POST', '/dm/stores/{id}/copy', notPorted],
-  ['POST', '/dm/stores/{id}/stock', notPorted],
-  ['GET', '/dm/stock/spells', notPorted],
-  ['POST', '/dm/stock/{id}', notPorted],
-  ['POST', '/dm/stock/{id}/viewers', notPorted],
-  ['POST', '/dm/stock/{id}/delete', notPorted],
+  ['GET', '/dm/stores', stores.dmStoresIndex],
+  ['POST', '/dm/stores', stores.dmStoreCreate],
+  ['GET', '/dm/stores/{id}', stores.dmStore],
+  ['POST', '/dm/stores/{id}', stores.dmStoreUpdate],
+  ['POST', '/dm/stores/{id}/toggle', stores.dmStoreToggle],
+  ['POST', '/dm/stores/{id}/delete', stores.dmStoreDelete],
+  ['POST', '/dm/stores/{id}/copy', stores.dmStoreCopy],
+  ['POST', '/dm/stores/{id}/stock', stores.dmStockAdd],
+  ['GET', '/dm/stock/spells', stores.dmStockSpells],
+  ['POST', '/dm/stock/{id}', stores.dmStockUpdate],
+  ['POST', '/dm/stock/{id}/viewers', stores.dmStockViewers],
+  ['POST', '/dm/stock/{id}/delete', stores.dmStockDelete],
 
   // DM: catalog
-  ['GET', '/dm/catalog', notPorted],
-  ['POST', '/dm/catalog', notPorted],
+  ['GET', '/dm/catalog', catalog.dmCatalog],
+  ['POST', '/dm/catalog', catalog.dmCatalogCreate],
   ['GET', '/dm/catalog/suggest', catalog.dmCatalogSuggest],
   ['GET', '/dm/catalog/details', catalog.dmCatalogDetails],
-  ['POST', '/dm/catalog/{id}', notPorted],
-  ['POST', '/dm/catalog/{id}/delete', notPorted],
+  ['POST', '/dm/catalog/{id}', catalog.dmCatalogUpdate],
+  ['POST', '/dm/catalog/{id}/delete', catalog.dmCatalogDelete],
 
   // DM: carts
   ['GET', '/dm/carts', notPorted],

@@ -4,6 +4,7 @@ import session from 'express-session';
 import { ROOT_DIR, type Config } from './config.js';
 import type { Database } from './db/index.js';
 import { Ctx, Halt } from './http/context.js';
+import { parseForm } from './http/form.js';
 import { DbSessionStore, SESSION_LIFETIME_MS } from './http/session-store.js';
 import { escapeHtml } from './lib/html.js';
 import { ROUTES, compileRoutes, dispatch, type Route } from './routes.js';
@@ -25,7 +26,8 @@ export function createApp({ config, db, routes = ROUTES }: AppOptions): express.
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
   // tag[]=simple&tag[]=ranged as a list, the way PHP reads it.
-  app.set('query parser', 'extended');
+  // Fields read as PHP read them (see http/form.ts), for the query string and for posted forms.
+  app.set('query parser', (query: string) => parseForm(query));
 
   app.use((_req, res, next) => {
     res.set({
@@ -38,7 +40,11 @@ export function createApp({ config, db, routes = ROUTES }: AppOptions): express.
 
   app.use(base + '/assets', express.static(path.join(ROOT_DIR, 'public', 'assets'), { index: false }));
 
-  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+  app.use(express.text({ type: 'application/x-www-form-urlencoded', limit: '1mb' }));
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    req.body = typeof req.body === 'string' ? parseForm(req.body) : {};
+    next();
+  });
 
   app.use(
     session({

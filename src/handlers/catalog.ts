@@ -1,9 +1,13 @@
 import { requireDm } from '../auth/guards.js';
-import type { Ctx } from '../http/context.js';
+import { DbError } from '../db/index.js';
+import { headerJson, type Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
-import { likeContains } from '../lib/text.js';
-import { campaignRuleset } from '../repo/campaigns.js';
-import { categoryById, itemByName } from '../repo/items.js';
+import { parsePrice } from '../lib/money.js';
+import { charLength, filterTags, likeContains, parseTags } from '../lib/text.js';
+import { campaignRuleset, rulesetLabel } from '../repo/campaigns.js';
+import { catalogItem, catalogPage, catalogRows, type CatalogFilters } from '../repo/catalog.js';
+import { allTags, categories, categoryById, createItem, itemByName, MAX_TAG_LENGTH, setItemTags } from '../repo/items.js';
+import { catalogBody, catalogRow, catalogTagFilter, catalogView } from '../views/dm/catalog.js';
 import { itemDetails, suggestOptions, type SuggestRow } from '../views/partials/items.js';
 
 /** How many items browsing a category lists at a time, before "Show more…". */
@@ -50,4 +54,145 @@ export async function dmCatalogDetails(ctx: Ctx): Promise<void> {
   // The id prefix of the form's item field, so the description box keeps its ids (and its label) when redrawn.
   const id = ctx.getStr('for', 40).replace(/[^a-z0-9-]/g, '') || 'item';
   ctx.fragment(itemDetails(id, name === '' ? null : await itemByName(ctx, name, await campaignRuleset(ctx)), name));
+}
+
+const PRICE_FORMAT = 'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.';
+
+/** The page's filters as sent along with a catalog form or row save: search, category and tags. */
+function postedFilters(ctx: Ctx): CatalogFilters {
+  return { search: ctx.postStr('q', 100), cat: ctx.postStr('cat', 30), tags: filterTags(ctx.body) };
+}
+
+/** The tags typed into a catalog form. A tag that's too long stops the save rather than being cut short. */
+function postedTags(ctx: Ctx): string[] {
+  const tags = parseTags(ctx.postStr('tags'));
+  if (tags.some((tag) => charLength(tag) > MAX_TAG_LENGTH)) {
+    ctx.htmxFail(`Keep each tag to ${MAX_TAG_LENGTH} characters. Separate tags with commas.`);
+  }
+  return tags;
+}
+
+/** Have the page's tag filter fetch itself again once this response is swapped in, because the tags in use changed. */
+function refreshTagFilter(ctx: Ctx): void {
+  ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-tags-changed': true }));
+}
+
+/** Redraw the table after a form or row save, staying on the page the DM was looking at. */
+async function catalogRedraw(ctx: Ctx): Promise<never> {
+  ctx.fragment(catalogBody(ctx, await catalogPage(ctx, postedFilters(ctx), ctx.postInt('page')), await categories(ctx), true));
+}
+
+export async function dmCatalog(ctx: Ctx): Promise<void> {
+  await requireDm(ctx);
+  const filters: CatalogFilters = { search: ctx.getStr('q'), cat: ctx.getStr('cat', 30), tags: filterTags(ctx.query) };
+  if (ctx.htmxTarget === 'tag-filter') {
+    ctx.fragment(catalogTagFilter(ctx, await allTags(ctx), filters.tags));
+  }
+  const catalog = await catalogPage(ctx, filters, ctx.getInt('page', 9));
+  const cats = await categories(ctx);
+  if (ctx.htmxTarget === 'catalog-body') {
+    ctx.fragment(catalogBody(ctx, catalog, cats, true));
+  }
+  const view = catalogView(ctx, {
+    catalog,
+    ...filters,
+    inUse: await allTags(ctx),
+    categories: cats,
+    system: rulesetLabel(await campaignRuleset(ctx)),
+  });
+  await ctx.page(view, 'Item catalog', 'catalog');
+}
+
+export async function dmCatalogCreate(ctx: Ctx): Promise<void> {
+  await requireDm(ctx);
+  const name = ctx.postStr('name', 150);
+  if (name === '') {
+    ctx.htmxFail('Give the item a name.');
+  }
+  const ruleset = await campaignRuleset(ctx);
+  const taken = `“${name}” is already in the catalog for ${rulesetLabel(ruleset)}.`;
+  if (await itemByName(ctx, name, ruleset)) {
+    ctx.htmxFail(taken);
+  }
+  const priceText = ctx.postStr('price', 40);
+  const price = parsePrice(priceText);
+  if (priceText !== '' && price === null) {
+    ctx.htmxFail(PRICE_FORMAT);
+  }
+  const tags = postedTags(ctx);
+  try {
+    await ctx.db.transaction(async () => {
+      const item = await createItem(ctx, ruleset, name, ctx.postInt('category_id'), ctx.postFloat('weight'), price ?? 0, ctx.postStr('description', 1000));
+      await setItemTags(ctx, Number(item.id), tags);
+    });
+  } catch (e) {
+    // Someone added the name between the check above and the insert.
+    if (!(e instanceof DbError) || !(await itemByName(ctx, name, ruleset))) {
+      throw e;
+    }
+    ctx.htmxFail(taken);
+  }
+  ctx.toast(`Added ${name} to the catalog.`);
+  ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#catalog-form' }, ...(tags.length ? { 'qm-tags-changed': true } : {}) }));
+  await catalogRedraw(ctx);
+}
+
+export async function dmCatalogUpdate(ctx: Ctx, id: number): Promise<void> {
+  await requireDm(ctx);
+  const item = (await catalogItem(ctx, id)) ?? (await ctx.abort(404, 'No such item.'));
+  const name = ctx.postStr('name', 150) || item.name;
+  const clash = await itemByName(ctx, name, item.ruleset);
+  if (clash && Number(clash.id) !== id) {
+    ctx.htmxFail(`Another ${rulesetLabel(item.ruleset)} item is already called “${name}”.`);
+  }
+  const price = parsePrice(ctx.postStr('price', 40)) ?? ctx.htmxFail(PRICE_FORMAT);
+  const catId = (await categoryById(ctx, ctx.postInt('category_id'))) ? ctx.postInt('category_id') : Number(item.category_id);
+  const description = ctx.postStr('description', 1000);
+  // A row without the field (a tab opened before tags existed, say) leaves them alone.
+  const tags = ctx.body.tags !== undefined ? postedTags(ctx) : item.tags;
+  const tagsChanged = tags.join('\n') !== item.tags.join('\n');
+  await ctx.db.transaction(async () => {
+    await ctx.db.run('UPDATE items SET name = ?, category_id = ?, weight = ?, price_cp = ?, description = ? WHERE id = ?', [
+      name,
+      catId,
+      Math.max(0, ctx.postFloat('weight')),
+      price,
+      description === '' ? null : description,
+      id,
+    ]);
+    if (tagsChanged) {
+      await setItemTags(ctx, id, tags);
+    }
+  });
+  if (tagsChanged) {
+    refreshTagFilter(ctx);
+  }
+  const row = (await catalogRows(ctx, postedFilters(ctx), id))[0];
+  if (!row) {
+    // The edit took it out of the filtered table, which may now be empty, so redraw the table.
+    ctx.toast(`Saved ${name}. It no longer matches the filters, so it’s hidden.`);
+    ctx.res.set('HX-Retarget', '#catalog-body');
+    await catalogRedraw(ctx);
+  }
+  ctx.toast(`Saved ${name}.`);
+  ctx.fragment(catalogRow(ctx, row, await categories(ctx)));
+}
+
+export async function dmCatalogDelete(ctx: Ctx, id: number): Promise<void> {
+  await requireDm(ctx);
+  const item = (await catalogItem(ctx, id)) ?? (await ctx.abort(404, 'No such item.'));
+  if (Number(item.uses) > 0) {
+    ctx.htmxFail(`${item.name} is in a pack, a party stash, a store, a cart or an open offer to sell, so it can’t be deleted.`);
+  }
+  // Settled offers to sell go with it; the pack history keeps what was sold.
+  await ctx.db.transaction(async () => {
+    await ctx.db.run('DELETE FROM sales WHERE item_id = ?', [id]);
+    await ctx.db.run('DELETE FROM items WHERE id = ?', [id]);
+  });
+  if (item.tags.length) {
+    refreshTagFilter(ctx);
+  }
+  ctx.toast(`Deleted ${item.name}.`);
+  // The next page's first item moves up and the count changes, so the whole table is drawn again.
+  await catalogRedraw(ctx);
 }
