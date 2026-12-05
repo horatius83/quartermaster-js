@@ -1,15 +1,20 @@
 import fs from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { SRD_RULESETS, SRD_SETS, srdItems, type SrdItem, type SrdSet } from '../src/repo/srd.js';
 import { Browser, makeApp, setUpDm, toasts, type TestApp } from './helpers.js';
 
 let t: TestApp;
 let dm: Browser;
 let admin: Browser;
 
-/** The rows a version of the data has, by name. */
-function dataRows(file: string): Map<string, [string, string, number, string, string[], string]> {
-  const data = JSON.parse(fs.readFileSync(new URL(`../data/${file}.json`, import.meta.url), 'utf8'));
-  return new Map(data.rows.map((row: [string]) => [row[0], row]));
+/** A data file, parsed. */
+function dataFile(file: string) {
+  return JSON.parse(fs.readFileSync(new URL(`../data/${file}.json`, import.meta.url), 'utf8'));
+}
+
+/** The items a set's data has, by name. */
+function dataItems(file: string): Map<string, SrdItem> {
+  return new Map((dataFile(file).items as SrdItem[]).map((item) => [item.name, item]));
 }
 
 async function load(edition: string, set?: string): Promise<string[]> {
@@ -66,6 +71,37 @@ beforeEach(async () => {
   await admin.post('/login', { username: 'admin', password: 'quartermaster' });
 });
 
+describe('the data', () => {
+  it('gives every item a known category, a price that reads, and a unique name within its system', async () => {
+    const slugs = new Set((await t.conn.all<{ slug: string }>('SELECT slug FROM categories')).map((c) => c.slug));
+    const { parsePrice } = await import('../src/lib/money.js');
+    const { srdNameKey } = await import('../src/repo/spells.js');
+    for (const ruleset of SRD_RULESETS) {
+      const names = new Set<string>();
+      for (const set of Object.keys(SRD_SETS) as SrdSet[]) {
+        for (const item of srdItems(ruleset, set)) {
+          expect(slugs, `${ruleset} ${item.name}`).toContain(item.category);
+          expect(parsePrice(item.price), `${ruleset} ${item.name}: ${item.price}`).not.toBeNull();
+          expect(names.has(srdNameKey(item.name)), `${ruleset} ${item.name} twice`).toBe(false);
+          names.add(srdNameKey(item.name));
+        }
+      }
+    }
+  });
+
+  it('lists each moved item in the set it moved to', () => {
+    for (const ruleset of SRD_RULESETS) {
+      const file = `../data/srd-${ruleset}-moved.json`;
+      if (!fs.existsSync(new URL(file, import.meta.url))) continue;
+      const sets = dataFile(`srd-${ruleset}-moved`).sets as Record<SrdSet, Record<string, unknown>>;
+      for (const [set, moved] of Object.entries(sets) as [SrdSet, Record<string, unknown>][]) {
+        const names = new Set(srdItems(ruleset, set).map((item) => item.name));
+        for (const name of Object.keys(moved)) expect(names, `${ruleset} ${set}`).toContain(name);
+      }
+    }
+  });
+});
+
 describe('the dashboard', () => {
   it('shows every system’s gear and magic items as not loaded on a new install', async () => {
     const gear5e = await section('5e', 'gear');
@@ -94,10 +130,10 @@ describe('loading the SRD', () => {
     expect(await load('5e', 'gear')).toContain('Added 190 5e SRD gear items.');
     expect(await count('5e')).toBe(190);
     expect(await count('3.5e')).toBe(0);
-    const row = dataRows('srd-5e').get('Alchemist’s fire')!;
+    const row = dataItems('srd-5e').get('Alchemist’s fire')!;
     const fire = await itemNamed('5e', 'Alchemist’s fire');
-    expect(fire).toMatchObject({ slug: row[1], weight: row[2], price_cp: 5000, description: row[5] });
-    expect(fire.tags).toEqual([...row[4]].sort());
+    expect(fire).toMatchObject({ slug: row.category, weight: row.weight, price_cp: 5000, description: row.description });
+    expect(fire.tags).toEqual([...row.tags].sort());
 
     const loaded = await section('5e', 'gear');
     expect(loaded).toContain('Loaded');
@@ -152,8 +188,7 @@ describe('loading the SRD', () => {
   });
 
   it('moves the 3.5e items an earlier version filed as magic items into the gear, keeping the DM’s changes', async () => {
-    const moved = JSON.parse(fs.readFileSync(new URL('../data/srd-3.5e-moved.json', import.meta.url), 'utf8')).sets.gear;
-    const [, oldTags, oldDescription] = moved['Adamantine dagger'];
+    const { tags: oldTags, description: oldDescription } = dataFile('srd-3.5e-moved').sets.gear['Adamantine dagger'];
     await addItem('3.5e', 'Adamantine dagger', 'magic', { price: 123, description: oldDescription, tags: [...oldTags, 'cursed'] });
     // Not the old row's: the DM took a tag off, so it's theirs now.
     await addItem('3.5e', 'Adamantine battleaxe', 'magic', { tags: ['minor'] });
@@ -164,9 +199,9 @@ describe('loading the SRD', () => {
     expect(partly).toContain('hx-confirm="Add 219 3.5e SRD gear items to the catalog every DM’s 3.5e campaigns share, and move 1 item from Magic Item to Weapon?"');
 
     expect(await load('3.5e', 'gear')).toContain('Added 219 3.5e SRD gear items and skipped 2 already in the catalog. 1 item moved from Magic Item to Weapon.');
-    const row = dataRows('srd-3.5e').get('Adamantine dagger')!;
+    const row = dataItems('srd-3.5e').get('Adamantine dagger')!;
     expect(await itemNamed('3.5e', 'Adamantine dagger')).toEqual(
-      expect.objectContaining({ slug: 'weapon', weight: row[2], price_cp: 123, description: row[5], tags: [...row[4], 'cursed'].sort() }),
+      expect.objectContaining({ slug: 'weapon', weight: row.weight, price_cp: 123, description: row.description, tags: [...row.tags, 'cursed'].sort() }),
     );
     expect(await itemNamed('3.5e', 'Adamantine battleaxe')).toMatchObject({ slug: 'magic', tags: ['minor'] });
     expect(await section('3.5e', 'gear')).toContain('Loaded');

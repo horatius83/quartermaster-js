@@ -27,11 +27,25 @@ export function isSrdSet(set: string): set is SrdSet {
   return Object.hasOwn(SRD_SETS, set);
 }
 
-/** A bundled SRD item: name, category slug, weight (lb), price, tags, description. */
-export type SrdRow = [name: string, slug: string, weight: number, price: string, tags: string[], description: string];
+/** A bundled SRD item, as data/srd-<system>[-magic].json lists it. */
+export interface SrdItem {
+  name: string;
+  /** The category's slug. */
+  category: string;
+  /** In lb. */
+  weight: number;
+  /** As a DM would type it: "15 gp". */
+  price: string;
+  tags: string[];
+  description: string;
+}
 
-/** A row an earlier version of the data had in another set: [old category slug, old tags, old description]. */
-type MovedRow = [slug: string, tags: string[], description: string];
+/** What an earlier version of the data gave an item it had in another set. */
+interface MovedItem {
+  category: string;
+  tags: string[];
+  description: string;
+}
 
 const files = new Map<string, unknown>();
 
@@ -44,12 +58,12 @@ function readData<T>(name: string): T | null {
 }
 
 /** One set of the bundled SRD items for a system in SRD_RULESETS. */
-export function srdItems(ruleset: string, set: SrdSet = 'gear'): SrdRow[] {
-  const data = readData<{ rows: SrdRow[] }>(`srd-${ruleset}${SRD_SETS[set].file}`);
+export function srdItems(ruleset: string, set: SrdSet = 'gear'): SrdItem[] {
+  const data = readData<{ items: SrdItem[] }>(`srd-${ruleset}${SRD_SETS[set].file}`);
   if (!data) {
     throw new Error(`There are no ${set} SRD items for ${ruleset}.`);
   }
-  return data.rows;
+  return data.items;
 }
 
 /**
@@ -92,9 +106,9 @@ export async function srdStaleCount(ctx: Ctx, ruleset: string, set: SrdSet): Pro
   return Number(await ctx.db.val(`SELECT COUNT(*) FROM items WHERE ruleset = ? AND description <> ${sql}`, [ruleset, ...params]));
 }
 
-/** The rows an earlier version of a system's data had in another set and that are in $set now, by name key. */
-function movedRows(ruleset: string, set: SrdSet): Map<string, MovedRow> {
-  const data = readData<{ sets: Partial<Record<SrdSet, Record<string, MovedRow>>> }>(`srd-${ruleset}-moved`);
+/** The items an earlier version of a system's data had in another set and that are in `set` now, by name key. */
+function movedItems(ruleset: string, set: SrdSet): Map<string, MovedItem> {
+  const data = readData<{ sets: Partial<Record<SrdSet, Record<string, MovedItem>>> }>(`srd-${ruleset}-moved`);
   return new Map(Object.entries(data?.sets[set] ?? {}).map(([name, row]) => [srdNameKey(name), row]));
 }
 
@@ -117,12 +131,12 @@ export interface MisfiledItem {
  * is theirs and is left alone. A moved row the set no longer has is ignored.
  */
 export async function srdMisfiledItems(ctx: Ctx, ruleset: string, set: SrdSet): Promise<MisfiledItem[]> {
-  const moved = movedRows(ruleset, set);
+  const moved = movedItems(ruleset, set);
   if (!moved.size) {
     return [];
   }
-  const now = new Map(srdItems(ruleset, set).map((row) => [srdNameKey(row[0]), row[1]]));
-  const slugs = [...new Set([...moved.values()].map((m) => m[0]))];
+  const now = new Map(srdItems(ruleset, set).map((row) => [srdNameKey(row.name), row.category]));
+  const slugs = [...new Set([...moved.values()].map((m) => m.category))];
   const items = await ctx.db.all<Omit<MisfiledItem, 'tags' | 'to_slug'>>(
     `SELECT i.id, i.name, i.weight, i.description, c.slug FROM items i JOIN categories c ON c.id = i.category_id
       WHERE i.ruleset = ? AND c.slug IN (${slugs.map(() => '?').join(',')})`,
@@ -130,12 +144,12 @@ export async function srdMisfiledItems(ctx: Ctx, ruleset: string, set: SrdSet): 
   );
   const candidates = items.filter((item) => {
     const key = srdNameKey(item.name);
-    return now.has(key) && moved.get(key)?.[0] === item.slug;
+    return now.has(key) && moved.get(key)?.category === item.slug;
   });
   const misfiled: MisfiledItem[] = [];
   for (const item of await withItemTags(ctx, candidates)) {
     const key = srdNameKey(item.name);
-    if (moved.get(key)![1].every((tag) => item.tags.includes(tag))) {
+    if (moved.get(key)!.tags.every((tag) => item.tags.includes(tag))) {
       misfiled.push({ ...item, to_slug: now.get(key)! });
     }
   }
@@ -158,14 +172,14 @@ export async function srdRefilePhrase(ctx: Ctx, items: readonly Pick<MisfiledIte
  * it has none (the old rows had none), swaps the tags the old row gave it for the new row's (keeping the DM's own), and
  * takes the new description if it still has the old one. Its price and name stay.
  */
-async function refileSrdItems(ctx: Ctx, ruleset: string, set: SrdSet, rows: SrdRow[], categoryIds: Map<string, number>): Promise<MisfiledItem[]> {
-  const moved = movedRows(ruleset, set);
-  const byKey = new Map(rows.map((row) => [srdNameKey(row[0]), row]));
+async function refileSrdItems(ctx: Ctx, ruleset: string, set: SrdSet, rows: SrdItem[], categoryIds: Map<string, number>): Promise<MisfiledItem[]> {
+  const moved = movedItems(ruleset, set);
+  const byKey = new Map(rows.map((row) => [srdNameKey(row.name), row]));
   const refiled = await srdMisfiledItems(ctx, ruleset, set);
   for (const item of refiled) {
     const key = srdNameKey(item.name);
-    const [, , weight, , tags, description] = byKey.get(key)!;
-    const [, oldTags, oldDescription] = moved.get(key)!;
+    const { weight, tags, description } = byKey.get(key)!;
+    const { tags: oldTags, description: oldDescription } = moved.get(key)!;
     await ctx.db.run('UPDATE items SET category_id = ?, weight = ?, description = ? WHERE id = ?', [
       categoryIds.get(item.to_slug)!,
       Number(item.weight) > 0 ? Number(item.weight) : weight,
@@ -190,7 +204,7 @@ export async function srdTakenKeys(ctx: Ctx, ruleset: string): Promise<Set<strin
 export async function srdStatus(ctx: Ctx, ruleset: string, set: SrdSet = 'gear', taken?: Set<string>): Promise<{ total: number; present: number }> {
   const keys = taken ?? (await srdTakenKeys(ctx, ruleset));
   const rows = srdItems(ruleset, set);
-  return { total: rows.length, present: rows.filter((row) => keys.has(srdNameKey(row[0]))).length };
+  return { total: rows.length, present: rows.filter((row) => keys.has(srdNameKey(row.name))).length };
 }
 
 export interface SrdImport {
@@ -215,7 +229,7 @@ export async function importSrd(ctx: Ctx, ruleset: string, set: SrdSet = 'gear')
   const seen = await srdTakenKeys(ctx, ruleset);
   return ctx.db.transaction(async () => {
     let added = 0;
-    for (const [name, slug, weight, price, tags, description] of rows) {
+    for (const { name, category: slug, weight, price, tags, description } of rows) {
       if (seen.has(srdNameKey(name))) {
         continue;
       }
