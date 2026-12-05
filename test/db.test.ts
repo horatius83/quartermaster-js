@@ -60,7 +60,7 @@ describe('openDatabase', () => {
   });
 
   it('upgrades a database from before campaigns, keeping its data', async () => {
-    // As the PHP app's upgrade test does: the old schema, upgrade 001, a little data.
+    // The schema from before campaigns, upgrade 001, and a little data.
     const file = tempFile();
     const old = new Sqlite(file);
     old.exec(fs.readFileSync(path.join(FIXTURES, 'schema-before-campaigns.sqlite.sql'), 'utf8'));

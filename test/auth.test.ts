@@ -22,7 +22,7 @@ describe('setup', () => {
     const b = await setUpDm(t);
     const user = await t.conn.one('SELECT * FROM users');
     expect(user).toMatchObject({ username: 'dm', role: 'dm', session_version: 0 });
-    expect(user!.password_hash).toMatch(/^\$2y\$04\$/); // PHP's prefix, at the configured cost
+    expect(user!.password_hash).toMatch(/^\$2y\$04\$/); // the $2y$ prefix, at the configured cost
     expect(await t.conn.one('SELECT name, ruleset, owner_user_id FROM campaigns')).toEqual({ name: 'Sunken Crown', ruleset: '5e', owner_user_id: 1 });
     expect(await t.conn.one('SELECT actor_name, action, username, detail FROM user_log')).toEqual({
       actor_name: 'dm',
@@ -171,6 +171,15 @@ describe('requests', () => {
     const b = await setUpDm(t);
     expect((await b.get('/nowhere')).status).toBe(404);
     expect((await b.get('/logout')).status).toBe(405);
+    expect((await b.post('/dm/stock/spells')).status).toBe(405);
+    // Ids are whole numbers, so these are no store at all.
+    expect((await b.get('/dm/stores/new')).status).toBe(404);
+    expect((await b.get('/dm/stores/1e3')).status).toBe(404);
+    // A path that's nowhere is a 404 before any CSRF check.
+    expect((await b.post('/nowhere', { _csrf: 'nope' })).status).toBe(404);
+    // GET routes answer HEAD, and a trailing slash is the same page.
+    expect((await b.agent.head('/dm/campaigns')).status).toBe(200);
+    expect((await b.get('/dm/campaigns/')).status).toBe(200);
   });
 
   it('serves the assets with a version tag and sets the security headers', async () => {

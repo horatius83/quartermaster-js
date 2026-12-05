@@ -12,7 +12,7 @@ import { formList } from './form.js';
 import type { Campaign, User } from '../repo/types.js';
 
 /**
- * Thrown to stop a handler once its response is on its way, as PHP's exit did after redirect(), abort() and friends.
+ * Thrown to stop a handler once its response is on its way, by redirect(), abort() and friends.
  * The router catches it.
  */
 export class Halt extends Error {
@@ -34,7 +34,7 @@ export interface Flash {
 /** Renders a full page (see views/layout.ts). Set by the app, so this module doesn't depend on the views. */
 export type PageRenderer = (ctx: Ctx, content: Html, title: string, active: string) => Promise<Html>;
 
-/** JSON for a header: HTTP headers are Latin-1, so anything past ASCII is written as \uXXXX, as PHP's json_encode() does. */
+/** JSON for a header: HTTP headers are Latin-1, so anything past ASCII is written as \uXXXX. */
 export function headerJson(value: unknown): string {
   return JSON.stringify(value).replace(/[\u007f-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
@@ -43,10 +43,10 @@ const assetVersions = new Map<string, string>();
 
 /**
  * Everything a handler needs for one request: the request and response, the request's database connection, and what
- * the PHP app kept in globals and static caches (the signed-in user, the current campaign).
+ * it looks up once and reuses (the signed-in user, the current campaign).
  */
 export class Ctx {
-  /** Cached per request, as the PHP functions' static variables were. undefined = not looked up yet. */
+  /** Cached per request. undefined = not looked up yet. */
   userCache: User | null | undefined = undefined;
   campaignCache: Campaign | null | undefined = undefined;
   /** Anything else a repo function wants to remember for the rest of the request. */
@@ -119,7 +119,7 @@ export class Ctx {
   // ---- Responses --------------------------------------------------------------------------------------------------
 
   /**
-   * Send the browser to $path. A boosted link (a GET, such as Player inventories going to the first pack) gets a plain
+   * Send the browser to `path`. A boosted link (a GET, such as Player inventories going to the first pack) gets a plain
    * redirect, which the browser follows inside htmx's request, so the page it lands on is swapped in like any other
    * link's. Anything else htmx sent, such as a form, gets HX-Redirect, a full page load.
    */
@@ -137,7 +137,7 @@ export class Ctx {
     (this.session.flash ??= []).push({ message, kind });
   }
 
-  /** Take the queued flash messages, or only those of one $kind (leaving the rest for the layout's toasts). */
+  /** Take the queued flash messages, or only those of one `kind` (leaving the rest for the layout's toasts). */
   takeFlashes(kind: FlashKind | null = null): Flash[] {
     const all = this.session.flash ?? [];
     const taken = kind === null ? all : all.filter((f) => f.kind === kind);
@@ -148,9 +148,9 @@ export class Ctx {
   }
 
   /**
-   * Send a failed form submit back to $path with an error, keeping the $keep fields so they needn't be retyped. Only
-   * fields named in $keep are kept, so a password or token can't end up in the session by accident. A field posted as
-   * a list (checkboxes, multi-selects) is kept as a list of strings, each cut to $maxLength characters. Line breaks are
+   * Send a failed form submit back to `path` with an error, keeping the `keep` fields so they needn't be retyped. Only
+   * fields named in `keep` are kept, so a password or token can't end up in the session by accident. A field posted as
+   * a list (checkboxes, multi-selects) is kept as a list of strings, each cut to `maxLength` characters. Line breaks are
    * kept as \n, counting one character each as the browser's maxlength does (see postText).
    */
   backWithError(p: string, message: string, keep: readonly string[], maxLength = 255): never {
@@ -183,7 +183,7 @@ export class Ctx {
     return kept.fields;
   }
 
-  /** Send a full page: $content inside the layout. */
+  /** Send a full page: `content` inside the layout. */
   async page(content: Html, title = 'Quartermaster', active = ''): Promise<never> {
     const body = await this.renderPage(this, content, title, active);
     this.res.type('html').send(body.value);
@@ -264,7 +264,7 @@ export class Ctx {
   }
 
   /**
-   * Text from a <textarea>, trimmed and cut to $max characters. Browsers send its line breaks as \r\n but count each as
+   * Text from a <textarea>, trimmed and cut to `max` characters. Browsers send its line breaks as \r\n but count each as
    * one character against maxlength, so they're stored as \n, or a full box would lose its end.
    */
   postText(key: string, max: number): string {
@@ -281,7 +281,7 @@ export class Ctx {
     return typeof v === 'string' && isNumeric(v) ? parseFloat(v) : fallback;
   }
 
-  /** A query-string number as PHP's (int) cast read one: its leading digits (and sign), else 0. */
+  /** A query-string whole number: its leading digits (and sign), else 0. */
   getInt(key: string, max = 20): number {
     return parseInt(this.getStr(key, max), 10) || 0;
   }

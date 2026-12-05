@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coinParts, coins, coinsFromParts, isNumeric, numberFormat, parsePrice, phpRound } from '../src/lib/money.js';
+import { coinParts, coins, coinsFromParts, isNumeric, numberFormat, parsePrice, roundHalfAway } from '../src/lib/money.js';
 
 describe('coins', () => {
   it.each([
@@ -51,7 +51,7 @@ describe('parsePrice', () => {
   });
 
   it('only takes commas before three digits and a coin as grouping', () => {
-    // As in PHP, "1,50 gp" isn't grouped, so only "50 gp" is read.
+    // "1,50 gp" isn't grouped, so only "50 gp" is read.
     expect(parsePrice('1,50 gp')).toBe(5000);
   });
 
@@ -67,7 +67,7 @@ describe('parsePrice', () => {
   });
 });
 
-describe('PHP number helpers', () => {
+describe('number helpers', () => {
   it('formats thousands like number_format', () => {
     expect(numberFormat(0)).toBe('0');
     expect(numberFormat(999)).toBe('999');
@@ -81,8 +81,8 @@ describe('PHP number helpers', () => {
   });
 
   it('rounds halves away from zero like round()', () => {
-    expect(phpRound(2.5)).toBe(3);
-    expect(phpRound(-2.5)).toBe(-3);
-    expect(phpRound(-2.4)).toBe(-2);
+    expect(roundHalfAway(2.5)).toBe(3);
+    expect(roundHalfAway(-2.5)).toBe(-3);
+    expect(roundHalfAway(-2.4)).toBe(-2);
   });
 });

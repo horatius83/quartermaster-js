@@ -42,7 +42,7 @@ function coinLine(cp: number): Html {
               </div>`;
 }
 
-/** A request's text on one line, cut to 90 characters with the ellipsis, as PHP's mb_strimwidth() cut it. */
+/** A request's text on one line, cut to 90 characters with the ellipsis. */
 export function requestSnippet(body: string, width = 90): string {
   const chars = Array.from(body.replace(/\s+/gu, ' '));
   return chars.length > width ? chars.slice(0, width - 1).join('') + '…' : chars.join('');

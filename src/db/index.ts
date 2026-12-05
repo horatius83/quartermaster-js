@@ -59,7 +59,7 @@ export function alreadyApplied(e: unknown): boolean {
 
 /**
  * Bring a database created by an older version up to date by running the upgrades it is missing. Runs once when the app
- * starts (the PHP app checked on every request, since a deploy there doesn't restart anything).
+ * starts: a deploy restarts the app, so that's when a new upgrade first runs.
  *
  * MySQL can't roll back schema changes, so an upgrade that stops partway is finished by the next run: statements that
  * fail only because their change is already there are skipped. A named lock keeps two processes from upgrading at once.
@@ -103,7 +103,7 @@ export async function applyUpgrades(conn: Conn, campaignName: string | null = nu
   return applied;
 }
 
-/** Where express-session keeps sessions. Not part of the PHP schema, which used PHP's own session files. */
+/** Where express-session keeps sessions. Not in sql/schema.*.sql, so a database the PHP app also uses is unaffected. */
 const SESSIONS_TABLE = {
   mysql: `CREATE TABLE IF NOT EXISTS qm_sessions (
     sid        VARCHAR(128) NOT NULL PRIMARY KEY,
@@ -127,7 +127,7 @@ export async function openDatabase(config: Config): Promise<Database> {
   const conn = db.connect();
   try {
     if (!(await probe(conn, 'SELECT 1 FROM users LIMIT 1'))) {
-      // An empty database. (The PHP app needed the MySQL schema imported by hand through phpMyAdmin.)
+      // An empty database: load the schema.
       const schema = fs.readFileSync(path.join(SQL_DIR, `schema.${config.driver}.sql`), 'utf8');
       for (const statement of sqlStatements(schema)) {
         await conn.run(statement);

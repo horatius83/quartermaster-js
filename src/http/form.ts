@@ -1,17 +1,17 @@
-// Form and query-string fields as PHP's $_POST and $_GET read them, which the views were written for.
+// Form and query-string fields, with bracketed names read as lists, the way the views' forms are written.
 //
 // Express's extended parser (qs) differs in ways that matter here: it turns pct[5]=90&pct[9]=80 into the array
-// ['90', '80'], losing the character ids, and it makes a repeated plain field into an array where PHP keeps the last
-// value. This follows PHP instead: name=value sets a field (the last one wins), name[]=value appends to a list, and
+// ['90', '80'], losing the character ids, and it makes a repeated plain field into an array where the
+// views expect the last value. Here instead: name=value sets a field (the last one wins), name[]=value appends to a list, and
 // name[key]=value sets a key in it, to any depth.
 
-/** A field: text, or a list (PHP's array) of fields, keyed by position or by name. */
+/** A field: text, or a list of fields, keyed by position or by name. */
 export type FormValue = string | FormList;
 export interface FormList {
   [key: string]: FormValue;
 }
 
-/** The deepest nesting a name may have (a[b][c]…), as PHP's max_input_nesting_level. */
+/** The deepest nesting a name may have (a[b][c]…), so a hostile name can't nest without end. */
 const MAX_DEPTH = 64;
 
 /** Parse an application/x-www-form-urlencoded body or a query string. */
@@ -25,7 +25,7 @@ export function parseForm(text: string): FormList {
 
 function setField(fields: FormList, name: string, value: string): void {
   const open = name.indexOf('[');
-  // A name without a complete [..] after it is a plain field, as PHP reads "a[b" as the field "a_b" (near enough).
+  // A name without a complete [..] after it is a plain field: "a[b" is just a name.
   if (open <= 0 || !name.includes(']', open)) {
     fields[name] = value;
     return;
@@ -52,7 +52,7 @@ function setField(fields: FormList, name: string, value: string): void {
   list[key] = value;
 }
 
-/** The position name[]= takes in a list: one past its highest numeric key, as in PHP. */
+/** The position name[]= takes in a list: one past its highest numeric key. */
 function nextIndex(list: FormList): number {
   let next = 0;
   for (const k of Object.keys(list)) {
@@ -61,7 +61,7 @@ function nextIndex(list: FormList): number {
   return next;
 }
 
-/** A field read as a list of text, as PHP's (array) cast reads one: a list's text values in order, text as a list of one, nothing as none. */
+/** A field read as a list of text: a list's text values in order, text as a list of one, nothing as none. */
 export function formList(value: unknown): string[] {
   if (typeof value === 'string') return [value];
   if (value && typeof value === 'object') return Object.values(value).filter((v): v is string => typeof v === 'string');

@@ -123,7 +123,7 @@ export async function storePricePcts(ctx: Ctx, storeId: number): Promise<Map<num
   return new Map(rows.map((r) => [Number(r.character_id), Number(r.price_pct)]));
 }
 
-/** A price at $pct percent, to the nearest copper (half a copper rounds up). */
+/** A price at `pct` percent, to the nearest copper (half a copper rounds up). */
 export function biasedPrice(cp: number, pct: number): number {
   return pct === 100 ? cp : Math.min(PRICE_CP_LIMIT, Math.floor((cp * pct + 50) / 100));
 }

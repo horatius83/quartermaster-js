@@ -38,7 +38,7 @@ import {
 
 export const ADMIN_LOG_PAGE_SIZE = 50;
 
-/** Run $fn, turning a UserError into an error flash and a trip to $back. */
+/** Run `fn`, turning a UserError into an error flash and a trip to `back`. */
 async function orBack<T>(ctx: Ctx, back: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();

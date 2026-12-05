@@ -69,7 +69,7 @@ describe('the DM dashboard', () => {
     expect(page.text).toContain('and 2 more →');
     // The stores, A–Z.
     expect(page.text.indexOf('>Apothecary</a>')).toBeLessThan(page.text.indexOf('>Smithy</a>'));
-    expect(page.text).toContain('1 items for sale'); // shelf lines, not units, and always "items", as in PHP
+    expect(page.text).toContain('1 items for sale'); // shelf lines, not units, and always "items"
     expect(page.text).toContain('<span class="status status-hidden">Hidden</span>');
   });
 

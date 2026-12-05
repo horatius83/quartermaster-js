@@ -21,7 +21,7 @@ export function itemByName(ctx: Ctx, name: string, ruleset: string): Promise<Ite
   return ctx.db.one<Item>('SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND ruleset = ?', [name, ruleset]);
 }
 
-/** Add an item to the catalog in $ruleset's system. Throws a DbError if the name is taken there. */
+/** Add an item to the catalog in `ruleset`'s system. Throws a DbError if the name is taken there. */
 export async function createItem(
   ctx: Ctx,
   ruleset: string,
@@ -49,7 +49,7 @@ export async function setItemTags(ctx: Ctx, itemId: number, tags: readonly strin
   }
 }
 
-/** Give each row a `tags` list, looking up the item whose id is in $idKey. */
+/** Give each row a `tags` list, looking up the item whose id is in `idKey`. */
 export async function withItemTags<T extends object>(ctx: Ctx, rows: T[], idKey: keyof T = 'id' as keyof T): Promise<(T & { tags: string[] })[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => Number(r[idKey]));
@@ -66,7 +66,7 @@ export async function withItemTags<T extends object>(ctx: Ctx, rows: T[], idKey:
   return rows.map((row) => ({ ...row, tags: byItem.get(Number(row[idKey])) ?? [] }));
 }
 
-/** The rows (from withItemTags) carrying every one of $tags. */
+/** The rows (from withItemTags) carrying every one of `tags`. */
 export function havingTags<T extends { tags: string[] }>(rows: T[], tags: readonly string[]): T[] {
   return rows.filter((r) => tags.every((t) => r.tags.includes(t)));
 }

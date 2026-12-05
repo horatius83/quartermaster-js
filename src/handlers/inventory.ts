@@ -22,7 +22,7 @@ import type { Item } from '../repo/types.js';
 import { inventoryView } from '../views/dm/inventory.js';
 import { carriedTotal, characterSheet, inventoryBody, inventoryFilters, inventoryRow as inventoryRowView } from '../views/partials/pack.js';
 
-/** Run $fn, turning a refusal (UserError) into an error toast, as the PHP handlers caught RuntimeException. */
+/** Run `fn`, turning a refusal (UserError) into an error toast. */
 export async function orFail<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();

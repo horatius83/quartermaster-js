@@ -1,6 +1,6 @@
 /**
  * HTML templating: views are plain functions returning `html` tagged templates. Every interpolated value is escaped,
- * the way the PHP views wrapped each one in e(), unless it is already Html (another template, or raw() markup).
+ * unless it is already Html (another template, or raw() markup).
  */
 
 const ESCAPES: Record<string, string> = {
@@ -11,7 +11,7 @@ const ESCAPES: Record<string, string> = {
   "'": '&#039;',
 };
 
-/** Escape text for HTML, as PHP's htmlspecialchars(…, ENT_QUOTES) does. */
+/** Escape text for HTML: & < > " and '. */
 export function escapeHtml(value: unknown): string {
   return String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 }
@@ -54,7 +54,7 @@ export function join(parts: readonly Renderable[], separator: Renderable = ''): 
   return new Html(parts.map(render).join(sep));
 }
 
-/** ` selected`, ` checked` and the like, when $on. */
+/** ` selected`, ` checked` and the like, when `on`. */
 export function attr(name: string, on: boolean): Html {
   return new Html(on ? ' ' + name : '');
 }

@@ -59,7 +59,7 @@ async function catalogQuery(ctx: Ctx, f: CatalogFilters, id: number | null = nul
   return [sql, params];
 }
 
-/** The columns a catalog row shows, with $query from catalogQuery() and any LIMIT in $suffix. */
+/** The columns a catalog row shows, with `query` from catalogQuery() and any LIMIT in `suffix`. */
 async function catalogSelect(ctx: Ctx, [sql, params]: [string, Param[]], suffix = ''): Promise<CatalogItem[]> {
   const rows = await ctx.db.all<Omit<CatalogItem, 'tags'>>(
     `SELECT i.*, cat.name AS category, cat.slug AS category_slug,
@@ -74,7 +74,7 @@ async function catalogSelect(ctx: Ctx, [sql, params]: [string, Param[]], suffix 
   return withItemTags(ctx, rows as (Omit<CatalogItem, 'tags'> & Record<string, unknown>)[]);
 }
 
-/** Catalog items matching the filters; with $id, only that item, if it matches. */
+/** Catalog items matching the filters; with `id`, only that item, if it matches. */
 export async function catalogRows(ctx: Ctx, f: CatalogFilters, id: number | null = null): Promise<CatalogItem[]> {
   return catalogSelect(ctx, await catalogQuery(ctx, f, id));
 }

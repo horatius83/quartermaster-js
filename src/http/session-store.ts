@@ -16,7 +16,7 @@ declare module 'express-session' {
   }
 }
 
-/** How long a session lasts, as the PHP app's cookie did: 30 days. */
+/** How long a session lasts: 30 days. */
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Sessions kept in the app's own database (table qm_sessions), so they survive restarts and redeploys. */

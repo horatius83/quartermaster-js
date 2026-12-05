@@ -79,7 +79,7 @@ export function historyRows(ctx: Ctx, o: HistoryRowsOpts): Html {
   }`;
 }
 
-/** The history table around historyRows(), with $emptyText when there's nothing yet. */
+/** The history table around historyRows(), with `emptyText` when there's nothing yet. */
 export function historyTable(ctx: Ctx, o: HistoryRowsOpts & { emptyText: string }): Html {
   return html`<div class="table-wrap">
   <table class="ledger">

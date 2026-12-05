@@ -18,7 +18,7 @@ export interface WaresView {
   tagsHere: string[];
 }
 
-/** A link to a store's wares filtered by a category and tags, as PHP's http_build_query() writes it. */
+/** A link to a store's wares filtered by a category and tags: cat=…&tag[0]=…&tag[1]=… */
 function filteredHref(base: string, cat: string, tags: readonly string[]): string {
   const params = new URLSearchParams();
   if (cat !== '') params.append('cat', cat);

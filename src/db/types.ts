@@ -12,7 +12,7 @@ export interface RunResult {
 }
 
 /**
- * One request's connection, like the PHP app's single PDO per request: every query a request makes goes through it, so a
+ * One request's connection: every query a request makes goes through it, so a
  * transaction or a named lock it starts covers everything it does until it ends.
  */
 export interface Conn {
@@ -22,10 +22,10 @@ export interface Conn {
   /** The first column of the first row, or null when there's no row. */
   val<T = unknown>(sql: string, params?: Params): Promise<T | null>;
   run(sql: string, params?: Params): Promise<RunResult>;
-  /** Run $fn inside a transaction; rolls back and rethrows on any error. Transactions don't nest. */
+  /** Run `fn` inside a transaction; rolls back and rethrows on any error. Transactions don't nest. */
   transaction<T>(fn: () => Promise<T>): Promise<T>;
   /**
-   * Run $fn holding a MySQL named lock, so only one request at a time runs it. For checks over a set of rows that row
+   * Run `fn` holding a MySQL named lock, so only one request at a time runs it. For checks over a set of rows that row
    * locks can't cover (how many admins are left). SQLite, used only for local development, goes without.
    */
   withLock<T>(name: string, fn: () => Promise<T>): Promise<T>;

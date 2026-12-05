@@ -4,7 +4,7 @@ import { formList, parseForm } from '../src/http/form.js';
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 
 describe('parseForm', () => {
-  it('reads plain fields, the last of a repeated one winning, as PHP does', () => {
+  it('reads plain fields, the last of a repeated one winning', () => {
     expect(plain(parseForm('a=1&b=two+words&a=3&c=%E2%80%99'))).toEqual({ a: '3', b: 'two words', c: '’' });
   });
 
@@ -33,7 +33,7 @@ describe('parseForm', () => {
 });
 
 describe('formList', () => {
-  it('reads a field as a list, as PHP’s (array) cast does', () => {
+  it('reads a field as a list', () => {
     expect(formList(parseForm('a[]=1&a[]=2').a)).toEqual(['1', '2']);
     expect(formList('x')).toEqual(['x']);
     expect(formList(undefined)).toEqual([]);
