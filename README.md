@@ -86,7 +86,7 @@ How the harness works (`test/e2e/harness/`):
 
 The specs are the PHP suite's, with the same scenarios and assertions. The checks the PHP suite ran as PHP scripts are TypeScript here (`harness/harness.ts`) and return promises, so their tests `await` them. Where the port answers differently without the difference mattering (Express answers a cached asset's revalidation with `304 Not Modified`), the test says so in a comment.
 
-On Windows, Playwright's Firefox sometimes hangs for 30 seconds while closing a test's browser context, so that test fails at teardown after its steps passed ("Tearing down "context" exceeded the test timeout"). The PHP suite does the same on the same machine, and it happens more with more workers: `$env:QM_E2E_WORKERS = 2` makes it rare. Chromium did it once, in the first of several runs. The *End-to-end tests* workflow (`.github/workflows/e2e.yml`) runs both browsers on Linux, and keeps the traces of failed tests as an artifact.
+On Windows, Playwright's browsers sometimes hang for 30 seconds or more while closing a test's browser context, so that test fails at teardown after its steps passed ("Tearing down "context" exceeded the test timeout"). Firefox does it most, but Chromium does it too, more often under load. The PHP suite does the same on the same machine. Every run retries a failed test once, so a hang like this shows up as a *flaky* test in the report rather than failing the run; a test that fails twice is a real failure. Fewer workers (`$env:QM_E2E_WORKERS = 2`) make the hang rare. The *End-to-end tests* workflow (`.github/workflows/e2e.yml`) runs both browsers on Linux, and keeps the traces of failed tests as an artifact.
 
 
 ## Deploying to Hostinger

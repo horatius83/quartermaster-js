@@ -10,7 +10,9 @@ export default defineConfig({
   fullyParallel: true,
   workers: WORKERS,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // One retry everywhere: on Windows a browser sometimes hangs closing a test's context after its steps passed (see
+  // the README), and the retry turns that into a test reported as flaky rather than a failed run.
+  retries: 1,
   reporter: process.env.CI ? [['github'], ['list']] : [['list'], ['html', { open: 'never' }]],
   use: {
     trace: 'retain-on-failure',
