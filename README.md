@@ -16,7 +16,11 @@ The port is happening in slices. Done so far:
 | Change password | ported |
 | Layout: DM sidebar, admin sidebar, player top bar, badges, toasts | ported |
 | DM → Campaigns: start, rename, switch, delete, set an older campaign's system, share / split the party purse | ported |
-| Admin pages, DM dashboard, party, inventories, history, party stash, stores, catalog, carts, sales, requests, player pages, SRD loading | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
+| DM → Party & logins: add characters and NPCs, give a character a login, reset a player's password, remove a character | ported |
+| DM → Create the admin account | ported |
+| Admin: dashboard counts, Users (add, delete, reset a DM's password, hand a campaign to another DM), Account log | ported |
+| Admin: loading the SRD gear and magic items | **not yet**: the dashboard says so, and the button's route answers 501 |
+| DM dashboard, inventories, history, party stash, stores, catalog, carts, sales, requests, player pages | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
 
 ## Stack
 
@@ -44,7 +48,7 @@ Open http://localhost:3000. A new database starts at `/setup`, which makes the f
 npm test
 ```
 
-[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, and the admin's logins, hand-overs and paged account log. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
 
 The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
 

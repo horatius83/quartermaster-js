@@ -1,6 +1,8 @@
 import type { Ctx } from './http/context.js';
+import * as admin from './handlers/admin.js';
 import * as auth from './handlers/auth.js';
 import * as campaigns from './handlers/campaigns.js';
+import * as party from './handlers/party.js';
 
 export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
 export type Route = readonly [method: 'GET' | 'POST', pattern: string, handler: Handler];
@@ -23,16 +25,16 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/account/password', auth.accountPasswordSubmit],
 
   // Admin: the dashboard, logins and the account log
-  ['GET', '/admin', notPorted],
+  ['GET', '/admin', admin.adminDashboard],
   ['POST', '/admin/srd', notPorted],
-  ['GET', '/admin/users', notPorted],
-  ['POST', '/admin/users', notPorted],
-  ['POST', '/admin/users/{id}/delete', notPorted],
-  ['POST', '/admin/users/{id}/password', notPorted],
-  ['POST', '/admin/campaigns/{id}/owner', notPorted],
-  ['GET', '/admin/log', notPorted],
-  ['GET', '/dm/admin-account', notPorted],
-  ['POST', '/dm/admin-account', notPorted],
+  ['GET', '/admin/users', admin.adminUsers],
+  ['POST', '/admin/users', admin.adminUserCreate],
+  ['POST', '/admin/users/{id}/delete', admin.adminUserDelete],
+  ['POST', '/admin/users/{id}/password', admin.adminUserPassword],
+  ['POST', '/admin/campaigns/{id}/owner', admin.adminCampaignOwner],
+  ['GET', '/admin/log', admin.adminLog],
+  ['GET', '/dm/admin-account', admin.adminAccountForm],
+  ['POST', '/dm/admin-account', admin.adminAccountSubmit],
 
   // DM: campaigns
   ['GET', '/dm/campaigns', campaigns.dmCampaigns],
@@ -45,10 +47,10 @@ export const ROUTES: readonly Route[] = [
 
   // DM: dashboard & party
   ['GET', '/dm', notPorted],
-  ['GET', '/dm/party', notPorted],
-  ['POST', '/dm/party', notPorted],
-  ['POST', '/dm/party/{id}/password', notPorted],
-  ['POST', '/dm/party/{id}/delete', notPorted],
+  ['GET', '/dm/party', party.dmParty],
+  ['POST', '/dm/party', party.dmPartyCreate],
+  ['POST', '/dm/party/{id}/password', party.dmPartyPassword],
+  ['POST', '/dm/party/{id}/delete', party.dmPartyDelete],
 
   // DM: inventories
   ['GET', '/dm/inventory', notPorted],
