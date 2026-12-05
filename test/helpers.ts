@@ -40,7 +40,7 @@ export class Browser {
     return this.remember(await this.agent.get(path).set(headers));
   }
 
-  /** Post a form, with the CSRF token unless the form says otherwise. Loads $path's page first if no token is known yet. */
+  /** Post a form, with the CSRF token unless the form says otherwise. Loads `path`'s page first if no token is known yet. */
   async post(path: string, form: Record<string, unknown> = {}, headers: Record<string, string> = {}): Promise<Response> {
     if (this.csrf === '') await this.get('/login');
     return this.remember(await this.agent.post(path).type('form').set(headers).send({ _csrf: this.csrf, ...form }));
@@ -54,7 +54,7 @@ export class Browser {
   }
 }
 
-/** Run setup, leaving $browser signed in as the first DM, running a campaign named "Sunken Crown". */
+/** Run setup, leaving `browser` signed in as the first DM, running a campaign named "Sunken Crown". */
 export async function setUpDm(t: TestApp, browser = new Browser(t.app), username = 'dm', password = 'dungeon123'): Promise<Browser> {
   await browser.get('/setup');
   const res = await browser.post('/setup', { username, password, campaign: 'Sunken Crown', ruleset: '5e' });
@@ -67,7 +67,7 @@ export function toasts(page: string): string[] {
   return [...page.matchAll(/<p class="toast toast-\w+">([^<]*)<\/p>/g)].map((m) => m[1]!);
 }
 
-/** An htmx post from $browser's page, as the app's hx-post buttons and forms send them. */
+/** An htmx post from `browser`'s page, as the app's hx-post buttons and forms send them. */
 export function hxPost(browser: Browser, path: string, form: Record<string, unknown> | string = {}, headers: Record<string, string> = {}) {
   return browser.agent.post(path).type('form').set({ 'HX-Request': 'true', 'X-CSRF-Token': browser.csrf, ...headers }).send(form);
 }

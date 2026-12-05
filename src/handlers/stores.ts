@@ -32,7 +32,7 @@ import { stockBody, stockRowView, storesView, storeSwitch } from '../views/dm/st
 
 const PRICE_FORMAT = 'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.';
 
-/** A number as PHP's (int) cast reads text: its leading digits (and sign), else 0. */
+/** The whole number text starts with (and its sign), else 0: "90%" is 90, "" is 0. */
 const intval = (text: string) => parseInt(text, 10) || 0;
 
 async function storeOr404(ctx: Ctx, id: number): Promise<Store> {
@@ -118,7 +118,7 @@ export async function dmStore(ctx: Ctx, storeId: number): Promise<void> {
 
 /**
  * The price shares posted for the party, by character id, with 100% and blanks left out. Characters the page didn't
- * show (it predates them) keep $current's share. Null if one isn't a percentage.
+ * show (it predates them) keep `current`'s share. Null if one isn't a percentage.
  */
 export function postedPricePcts(posted: FormValue | undefined, characterIds: number[], current: Map<number, number>): Map<number, number> | null {
   if (posted === undefined) {
@@ -154,9 +154,9 @@ export function postedPricePcts(posted: FormValue | undefined, characterIds: num
 
 /**
  * Who a list of the party's names with ticks ("Who can shop here", a shelf line's "Seen by") leaves ticked, as ids.
- * The list posts $field[] for the ticked and {$field}_shown[] for every name it showed. A character it didn't show (who
- * joined after the page was drawn) keeps what they had: in if $current is null (everyone), else if in $current. Pages
- * drawn before {$field}_shown existed showed everyone.
+ * The list posts `<field>[]` for the ticked and `<field>_shown[]` for every name it showed. A character it didn't show (who
+ * joined after the page was drawn) keeps what they had: in if `current` is null (everyone), else if in `current`. Pages
+ * drawn before `<field>_shown` existed showed everyone.
  */
 export function postedPartyChoice(body: Record<string, unknown>, allIds: number[], field: string, current: number[] | null): number[] {
   const ticked = formList(body[field]).map(intval);

@@ -7,7 +7,7 @@ import type { UserWithHash } from '../repo/types.js';
 /** Minimum password length for admins and DMs (players' is set by their DM's form). */
 export const STAFF_PASSWORD_MIN = 8;
 
-/** PHP's password_hash() default cost. */
+/** bcrypt's usual cost, and what existing hashes in the database were made with. */
 const DEFAULT_COST = 10;
 
 function cost(ctx: Ctx): number {
@@ -15,7 +15,7 @@ function cost(ctx: Ctx): number {
 }
 
 /**
- * Hash a password with bcrypt. Written with PHP's "$2y$" prefix (the same algorithm as "$2b$"), so the PHP app can
+ * Hash a password with bcrypt. Written with the "$2y$" prefix (the same algorithm as "$2b$"), so the PHP app can
  * still check the hashes this app makes while both run against one database.
  */
 export async function hashPassword(ctx: Ctx, password: string): Promise<string> {
@@ -31,7 +31,7 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   }
 }
 
-/** Whether a hash was made at another cost than the configured one, as PHP's password_needs_rehash() says. */
+/** Whether a hash was made at another cost than the configured one, so it should be made again at sign-in. */
 export function needsRehash(ctx: Ctx, hash: string): boolean {
   try {
     return bcrypt.getRounds(hash) !== cost(ctx);
@@ -61,11 +61,11 @@ export function wrongPasswordPauseMessage(): string {
 export type PasswordCheck = 'ok' | 'wrong' | 'blocked';
 
 /**
- * Check $password for the login $user (the row with password_hash, or null when no login has the name $username),
+ * Check `password` for the login `user` (the row with password_hash, or null when no login has the name `username`),
  * counting wrong ones against the limits. 'blocked' means this address has to wait; it's checked first, so more tries
- * tell a guesser nothing. $addressLimit false applies only the per-name limit at this address, for someone already
+ * tell a guesser nothing. `addressLimit` false applies only the per-name limit at this address, for someone already
  * signed in: other people's mistakes, at a shared address or anywhere else, shouldn't pause them or sign them out.
- * $where says where the password was typed, for the account log.
+ * `where` says where the password was typed, for the account log.
  */
 export async function checkPassword(
   ctx: Ctx,

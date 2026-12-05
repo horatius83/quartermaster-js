@@ -28,7 +28,7 @@ export interface Config {
    * visitors could fake the header.
    */
   clientIpHeader: string | null;
-  /** bcrypt cost for new password hashes; null uses PHP's default (10). Only the tests lower it. */
+  /** bcrypt cost for new password hashes; null uses bcrypt's usual 10. Only the tests lower it. */
   passwordCost: number | null;
   /** Name for the campaign upgrade 002 makes from an old single-campaign database. */
   campaignName: string | null;

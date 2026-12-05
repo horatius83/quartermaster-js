@@ -1,28 +1,28 @@
 import { formList } from '../http/form.js';
 import { isIP } from 'node:net';
 
-/** Cut $text to $max characters (code points, as PHP's mb_substr counts them). */
+/** Cut `text` to `max` characters (code points, so an emoji is one). */
 export function clip(text: string, max: number): string {
   const chars = [...text];
   return chars.length <= max ? text : chars.slice(0, max).join('');
 }
 
-/** Length in characters (code points), as PHP's mb_strlen counts. */
+/** Length in characters (code points). */
 export function charLength(text: string): number {
   return [...text].length;
 }
 
-/** Byte length, as PHP's strlen counts (password minimums use it). */
+/** Length in UTF-8 bytes (password minimums use it). */
 export function byteLength(text: string): number {
   return Buffer.byteLength(text, 'utf8');
 }
 
-/** A LIKE pattern (used with ESCAPE '!') matching text that contains $text, with its own % and _ taken literally. */
+/** A LIKE pattern (used with ESCAPE '!') matching text that contains `text`, with its own % and _ taken literally. */
 export function likeContains(text: string): string {
   return '%' + text.replace(/[!%_]/g, (c) => '!' + c) + '%';
 }
 
-/** Compare strings by their bytes, as PHP's sort(SORT_STRING) and a binary collation do. */
+/** Compare strings by their UTF-8 bytes, as a binary collation does. */
 export function compareBytes(a: string, b: string): number {
   return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
@@ -55,7 +55,7 @@ export function fmtWeight(w: number | string): string {
 
 /** Rounded to 2 places with trailing zeros dropped: 2.50 → "2.5", 3 → "3". */
 export function fmtDecimal2(w: number | string): string {
-  // Rounded through the decimal text, so 1.005 comes to 1.01 as PHP's round() makes it (1.005 * 100 is 100.4999…).
+  // Rounded through the decimal text, so 1.005 comes to 1.01 (1.005 * 100 is 100.4999…).
   const x = Number(w);
   const scaled = Number(`${x}e2`);
   const n = Number.isFinite(scaled) ? Number(Math.round(scaled) + 'e-2') : Math.round(x * 100) / 100;
@@ -127,7 +127,7 @@ function ipv6Text(bytes: number[]): string {
 }
 
 /**
- * What wrong passwords are counted against for $address: itself for IPv4, its /64 for IPv6 (written like
+ * What wrong passwords are counted against for `address`: itself for IPv4, its /64 for IPv6 (written like
  * "2001:db8:1:2::/64"), since one IPv6 connection can use any address in its /64. An IPv4 address written as IPv6
  * (::ffff:203.0.113.5) counts as the IPv4 one. Anything else is returned as it is.
  */

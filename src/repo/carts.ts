@@ -83,7 +83,7 @@ export async function cartDetail(ctx: Ctx, cartId: number): Promise<CartDetail |
  * so a cart that changed since (a player who withdrew and changed it, another tab's haggle) isn't paid for unseen.
  */
 export function cartSignature(lines: readonly Pick<CartLine, 'id' | 'quantity' | 'unit_price_cp'>[]): string {
-  // Sorted as strings, as PHP's sort() sorts them (none is a numeric string), so a signature is the same from either app.
+  // Sorted as strings, so the signature matches the one the PHP app computes for the same cart.
   const parts = lines.map((l) => `${Number(l.id)}:${Number(l.quantity)}:${Number(l.unit_price_cp)}`);
   parts.sort();
   return parts.join(',');

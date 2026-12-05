@@ -92,7 +92,7 @@ export interface InventoryLogRow {
 }
 
 /**
- * Pack history, newest first, one page at a time, from before entry $beforeId (0 = the newest). characterId null = the
+ * Pack history, newest first, one page at a time, from before entry `beforeId` (0 = the newest). characterId null = the
  * current campaign's whole party, including characters who have since been deleted, and its party purse and stash.
  * With party, a character's history comes with the party purse and stash's, and with no characterId it's the party
  * purse and stash's alone. Returns the rows, and whether older ones exist.

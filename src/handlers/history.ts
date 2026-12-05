@@ -16,7 +16,7 @@ async function partyPill(ctx: Ctx): Promise<boolean> {
 
 /**
  * One page of pack history (characterId null = the whole party; see inventoryLogPage for party). "Show older" asks for
- * just the next rows; otherwise $render draws the page around them.
+ * just the next rows; otherwise `render` draws the page around them.
  */
 async function historyPage(
   ctx: Ctx,

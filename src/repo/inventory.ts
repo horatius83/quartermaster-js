@@ -126,7 +126,7 @@ export async function partyStashHeld(ctx: Ctx): Promise<boolean> {
   return (await ctx.db.val('SELECT 1 FROM party_items WHERE campaign_id = ? LIMIT 1', [await campaignId(ctx)])) != null;
 }
 
-/** Lock a stack in $table inside a transaction, and return how many it holds. */
+/** Lock a stack in `table` inside a transaction, and return how many it holds. */
 export async function lockedStackQty(ctx: Ctx, table: StackTable, rowId: number): Promise<number> {
   const held = await ctx.db.val(`SELECT quantity FROM ${table} WHERE id = ?` + ctx.db.forUpdate, [rowId]);
   if (held == null) {
@@ -136,8 +136,8 @@ export async function lockedStackQty(ctx: Ctx, table: StackTable, rowId: number)
 }
 
 /**
- * Add $delta (negative takes) to a stack in $table, deleting it once it's empty. Returns how many it holds now. Pass
- * $held when the stack is already locked; otherwise it's locked here. Call inside a transaction.
+ * Add `delta` (negative takes) to a stack in `table`, deleting it once it's empty. Returns how many it holds now. Pass
+ * `held` when the stack is already locked; otherwise it's locked here. Call inside a transaction.
  */
 export async function stepStack(ctx: Ctx, table: StackTable, rowId: number, delta: number, held: number | null = null): Promise<number> {
   const left = (held ?? (await lockedStackQty(ctx, table, rowId))) + delta;
@@ -150,7 +150,7 @@ export async function stepStack(ctx: Ctx, table: StackTable, rowId: number, delt
 }
 
 /**
- * Take $qty (null = as many as may go) from a stack in $table, locking it first and deleting it once it's empty. $most
+ * Take `qty` (null = as many as may go) from a stack in `table`, locking it first and deleting it once it's empty. `most`
  * caps how many may go. Returns how many went. Call inside a transaction.
  */
 export async function takeFromStack(ctx: Ctx, table: StackTable, rowId: number, qty: number | null, most: number | null = null): Promise<number> {
@@ -186,8 +186,8 @@ export async function offeredQuantities(ctx: Ctx, characterId: number): Promise<
 }
 
 /**
- * Put $qty (null = all) of a pack stack (from inventoryRow()) into its campaign's party stash, logging both sides, in
- * one transaction. With $keepOffered, items on offer to sell stay in the pack. Returns how many moved.
+ * Put `qty` (null = all) of a pack stack (from inventoryRow()) into its campaign's party stash, logging both sides, in
+ * one transaction. With `keepOffered`, items on offer to sell stay in the pack. Returns how many moved.
  */
 export function packToStash(ctx: Ctx, row: PackRow, qty: number | null, keepOffered = false): Promise<number> {
   const db = ctx.db;
@@ -241,7 +241,7 @@ export async function partyStashRow(ctx: Ctx, rowId: number): Promise<StashRow |
   );
 }
 
-/** Give $qty (null = all) of a party stash stack (from partyStashRow()) to a character, logging both sides. Returns how many moved. */
+/** Give `qty` (null = all) of a party stash stack (from partyStashRow()) to a character, logging both sides. Returns how many moved. */
 export function stashToPack(ctx: Ctx, row: StashRow, char: { id: number; name: string }, qty: number | null): Promise<number> {
   const db = ctx.db;
   return db.transaction(async () => {

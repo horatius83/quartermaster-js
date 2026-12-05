@@ -26,8 +26,8 @@ export interface RequestRow {
 }
 
 /**
- * The current campaign's requests matching $where (SQL on requests r and characters ch), each with its character's
- * name. $order is the whole ORDER BY, so it should end with r.id (or r.id DESC) to keep requests sent in the same
+ * The current campaign's requests matching `where` (SQL on requests r and characters ch), each with its character's
+ * name. `order` is the whole ORDER BY, so it should end with r.id (or r.id DESC) to keep requests sent in the same
  * second in order.
  */
 export async function requestList(ctx: Ctx, where: string, params: Param[] = [], order = 'r.created_at, r.id', limit = 0): Promise<RequestRow[]> {

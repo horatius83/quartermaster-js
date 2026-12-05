@@ -5,7 +5,7 @@ function regenerate(ctx: Ctx): Promise<void> {
   return new Promise((resolve, reject) => ctx.req.session.regenerate((err) => (err ? reject(err) : resolve())));
 }
 
-/** Empty the session but keep its id, as PHP's `$_SESSION = []` did. */
+/** Empty the session but keep its id. */
 export function clearSession(ctx: Ctx): void {
   const sess = ctx.req.session as unknown as Record<string, unknown>;
   for (const key of Object.keys(sess)) {
@@ -36,7 +36,7 @@ export async function currentUser(ctx: Ctx): Promise<User | null> {
 /**
  * Sign in under a fresh session id, recording the login's current session_version. Also used after you change your own
  * password, so a copy of the old cookie is signed out along with every other session. Pass the session_version when you
- * have it, to save a query. What the session held (flash messages, say) carries over, as PHP's session_regenerate_id did.
+ * have it, to save a query. What the session held (flash messages, say) carries over.
  */
 export async function loginUser(ctx: Ctx, user: { id: number; session_version?: number }): Promise<void> {
   const version = user.session_version ?? Number(await ctx.db.val('SELECT session_version FROM users WHERE id = ?', [user.id]));

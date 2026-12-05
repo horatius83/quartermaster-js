@@ -39,7 +39,8 @@ The port happened in slices, and every page of the PHP app is ported now:
 ## Stack
 
 - **Express 5** on Node, written in **TypeScript** (compiled to `dist/` with `tsc`).
-- **htmx 2** and the original CSS, JS and fonts, served from `public/assets`.
+- **htmx 2** and the original CSS and fonts, served from `public/assets`, with `app.js` (the few helpers alongside htmx) as an ES module.
+- **Express's own Router** (`src/routes.ts`): `router.get('/dm/stores/:id', …)` and the like, with a small adapter that hands each handler the request's `Ctx`.
 - **Views are typed functions**: each returns an `html` tagged template (`src/lib/html.ts`) that escapes every value it interpolates, as the PHP views' `e()` did. Markup from another template passes through untouched; `raw()` is for the few strings built by hand.
 - **MySQL/MariaDB** in production through `mysql2`, **SQLite** locally and in the tests through `better-sqlite3` (a dev dependency).
 - **bcryptjs** for passwords. New hashes are written with PHP's `$2y$` prefix, so PHP's `password_verify()` accepts them and existing PHP hashes keep working here.
@@ -113,14 +114,14 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 - **The proxy is configured with `TRUST_PROXY`** as well as `CLIENT_IP_HEADER` (the PHP app's `client_ip_header`), since a Node app on Hostinger sits behind a proxy where the PHP app didn't.
 - **Config is environment variables** instead of `app/config.php`.
 - **Forms are parsed the way PHP parses them** (`src/http/form.ts`): `name[]` appends, `name[key]` keeps its key (a character's id in `pct[12]`), and a plain name posted twice keeps the last. Express's usual `qs` parser renumbers keyed lists, which loses those ids.
-- **The SRD data is JSON** in `data/`, converted from the PHP app's data files: the spell lists, read when a scroll's notes ask for suggestions, and the gear and magic items the admin loads.
+- **The SRD data is JSON** in `data/`, converted from the PHP app's data files: the spell lists, read when a scroll's notes ask for suggestions, and the gear and magic items the admin loads, one named object per item.
 
 ## Project layout
 
 ```
 src/server.ts      starts the app: loads .env, opens the database, listens on PORT
-src/app.ts         the Express app: security headers, assets, sessions, then the router
-src/routes.ts      every route, as in the PHP app's public/index.php, and its tiny dispatcher
+src/app.ts         the Express app: security headers, assets, sessions, each request's Ctx, then the router
+src/routes.ts      every route, on an Express Router
 src/config.ts      reads the environment
 src/db/            MySQL and SQLite connections (one per request, like PHP's PDO), schema and upgrades
 src/http/          the per-request context (redirects, pages, fragments, toasts, CSRF, input) and the session store
@@ -131,13 +132,13 @@ src/views/         typed views; layout.ts is the page shell
 src/lib/           html templates, money, text helpers
 data/              the SRD spell lists and items, as JSON
 sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-*.sql, unchanged from the PHP app
-public/assets/     CSS, app.js, htmx, fonts and the SRD notices, unchanged from the PHP app
+public/assets/     CSS, app.js (an ES module), htmx, fonts and the SRD notices
 test/              Vitest tests, and fixtures/
 ```
 
 ### How a request runs
 
-`app.ts` gives each request a `Ctx` (`src/http/context.ts`) holding the request, the response, a database connection of its own and the config. Handlers are `async (ctx, ...ids) => void`. As in PHP, where `redirect()` and `abort()` ended the script, `ctx.redirect()`, `ctx.page()`, `ctx.fragment()`, `ctx.htmxFail()` and `ctx.abort()` send the response and throw `Halt`, which the router catches, so code after them never runs. A refusal meant for the person (the PHP app's `RuntimeException`) is a `UserError`; database errors are `DbError`.
+`app.ts` gives each request a `Ctx` (`src/http/context.ts`, kept in `res.locals.ctx`) holding the request, the response, a database connection of its own and the config. `src/routes.ts` registers each route on an Express `Router`; its `run()` adapter checks a POST's CSRF token, then calls the handler, an `async (ctx, ...ids) => void` given the route's `:id` as a number (`router.param('id')` lets only whole numbers through). `ctx.redirect()`, `ctx.page()`, `ctx.fragment()`, `ctx.htmxFail()` and `ctx.abort()` send the response and throw `Halt`, which `run()` catches, so code after them never runs. A path the router has under another method answers 405, anything else 404. A refusal meant for the person is a `UserError`, shown as a toast or flash; database errors are `DbError`.
 
 On MySQL, a request's connection is taken from the pool on its first query and handed back when the response ends, so a transaction or `GET_LOCK()` covers everything the request does in between. SQLite shares one handle, and a mutex keeps one request's transaction from interleaving with another's statements.
 

@@ -120,7 +120,7 @@ export class MysqlDatabase implements Database {
       user: cfg.user,
       password: cfg.password,
       charset: 'utf8mb4',
-      // Dates come back as 'YYYY-MM-DD HH:MM:SS' text, as PHP's PDO gave them, and DECIMAL weights as numbers.
+      // Dates come back as 'YYYY-MM-DD HH:MM:SS' text, the same on MySQL as on SQLite, and DECIMAL weights as numbers.
       dateStrings: true,
       decimalNumbers: true,
       supportBigNumbers: true,

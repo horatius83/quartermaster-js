@@ -3,7 +3,7 @@
 export const CP_PER_GP = 100;
 export const CP_PER_SP = 10;
 
-/** 1500 → "1,500", as PHP's number_format() writes it. */
+/** 1500 → "1,500": rounded to a whole number, thousands grouped with commas. */
 export function numberFormat(n: number): string {
   const sign = n < 0 ? '-' : '';
   return sign + String(Math.trunc(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -43,13 +43,13 @@ export function coinsFromParts(gp: number, sp: number, cp: number): number {
   return Math.max(0, gp) * CP_PER_GP + Math.max(0, sp) * CP_PER_SP + Math.max(0, cp);
 }
 
-/** PHP's is_numeric() for a trimmed string: an optionally signed decimal, with an optional exponent. */
+/** Whether trimmed text is a number: an optionally signed decimal, with an optional exponent. */
 export function isNumeric(text: string): boolean {
   return /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text.trim());
 }
 
-/** PHP's round(): halves go away from zero (Math.round sends -2.5 to -2). */
-export function phpRound(n: number): number {
+/** Round to a whole number, halves away from zero (Math.round sends -2.5 to -2). */
+export function roundHalfAway(n: number): number {
   return Math.sign(n) * Math.round(Math.abs(n));
 }
 
@@ -60,7 +60,7 @@ const UNIT = '(?:gp|sp|cp|g|s|c)\\b';
  * may be grouped with commas, as coins() writes them ("1,500 gp"), so a price shown in a field reads back as itself.
  * A bare "1,500" is still refused, since it could as well be a decimal comma.
  * Returns null when the text can't be understood, or is too big to be a number, so callers can fall back to a default.
- * With $whole, the text must be nothing but the price: "12 gp (was 15 gp)" is refused rather than read as 27 gp.
+ * With `whole`, the text must be nothing but the price: "12 gp (was 15 gp)" is refused rather than read as 27 gp.
  */
 export function parsePrice(text: string, whole = false): number | null {
   text = text
@@ -70,7 +70,7 @@ export function parsePrice(text: string, whole = false): number | null {
   if (text === '') return null;
   if (isNumeric(text)) {
     const cp = parseFloat(text) * CP_PER_GP;
-    return Number.isFinite(cp) ? phpRound(cp) : null;
+    return Number.isFinite(cp) ? roundHalfAway(cp) : null;
   }
   if (whole && !new RegExp(`^(?:\\d+(?:\\.\\d+)?\\s*${UNIT}\\s*)+$`).test(text)) {
     return null;
@@ -81,5 +81,5 @@ export function parsePrice(text: string, whole = false): number | null {
   for (const [, n, unit] of matches) {
     total += parseFloat(n!) * (unit![0] === 'g' ? CP_PER_GP : unit![0] === 's' ? CP_PER_SP : 1);
   }
-  return Number.isFinite(total) ? phpRound(total) : null;
+  return Number.isFinite(total) ? roundHalfAway(total) : null;
 }

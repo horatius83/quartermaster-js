@@ -7,10 +7,10 @@ import type { User } from './types.js';
 export type UserLogAction = 'create' | 'delete' | 'password' | 'lockout' | 'move';
 
 /**
- * Record a change to a login in the account log, with who made it: $action is 'create', 'delete', 'password' (a new
- * password; never the password itself), 'lockout' (too many wrong passwords for it, or with no $userId, from one address
- * for any names), or 'move' (a campaign handed to the DM $userId). Call inside the transaction that makes the change.
- * $actor defaults to the signed-in user.
+ * Record a change to a login in the account log, with who made it: `action` is 'create', 'delete', 'password' (a new
+ * password; never the password itself), 'lockout' (too many wrong passwords for it, or with no `userId`, from one address
+ * for any names), or 'move' (a campaign handed to the DM `userId`). Call inside the transaction that makes the change.
+ * `actor` defaults to the signed-in user.
  */
 export async function logUser(
   ctx: Ctx,
@@ -69,7 +69,7 @@ export async function adminExists(ctx: Ctx): Promise<boolean> {
   return (ctx.session.admin_exists = Boolean(await ctx.db.val("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1")));
 }
 
-/** Whether any login already uses $username (compared the way the unique key compares it). */
+/** Whether any login already uses `username` (compared the way the unique key compares it). */
 export async function usernameTaken(ctx: Ctx, username: string): Promise<boolean> {
   return Boolean(await ctx.db.val('SELECT id FROM users WHERE username = ?', [username]));
 }

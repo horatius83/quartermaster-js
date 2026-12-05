@@ -19,7 +19,7 @@ export function iconPouch(): Html {
 
 /**
  * A count beside a nav link (carts or offers waiting on the DM, counter-offers waiting on a player), hidden at zero.
- * Rendered inline by the layout, or out-of-band after an action changes the count. $label is for screen readers
+ * Rendered inline by the layout, or out-of-band after an action changes the count. `label` is for screen readers
  * ("counter-offers waiting").
  */
 export function badge(opts: { id: string; count: number; inline?: boolean; label?: string }): Html {

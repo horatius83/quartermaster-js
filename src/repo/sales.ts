@@ -44,8 +44,8 @@ export function salePrice(sale: Pick<SaleRow, 'sold_cp' | 'offer_cp' | 'asking_c
 }
 
 /**
- * The current campaign's sales matching $where (SQL on sales sa and characters ch; the only values in it come from
- * this code, the rest go in $params), each with its item, character, how many of that stack the pack holds now
+ * The current campaign's sales matching `where` (SQL on sales sa and characters ch; the only values in it come from
+ * this code, the rest go in `params`), each with its item, character, how many of that stack the pack holds now
  * (held), and price_cp from salePrice().
  */
 export async function saleList(ctx: Ctx, where: string, params: Param[] = [], order = 'sa.created_at', limit = 0): Promise<SaleRow[]> {

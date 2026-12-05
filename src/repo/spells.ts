@@ -63,7 +63,7 @@ function spellLevels(ruleset: string): SpellLevels | null {
 }
 
 /**
- * The SRD spells a scroll of $level (as scrollLevel() gives it) can hold whose names contain $search, as [name, note]
+ * The SRD spells a scroll of `level` (as scrollLevel() gives it) can hold whose names contain `search`, as [name, note]
  * pairs: those of its level first, then (where SCROLL_HOLDS_LOWER_SPELLS) lower ones from the highest down, A–Z within
  * each. Cantrips and 0-level spells go only on 0-level scrolls, and a scroll whose name gives no level gets any spell,
  * lowest level first. Systems without a spell list get none. The note says which lists have the spell, or gives its

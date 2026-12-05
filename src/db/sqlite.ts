@@ -154,7 +154,7 @@ export class SqliteDatabase implements Database {
 
   /**
    * better-sqlite3 opens databases in SQLite's defensive mode, which forbids editing sqlite_master. Upgrade 003 widens a
-   * CHECK that way (as PHP's PDO allowed), so the upgrades run with it off.
+   * CHECK that way, so the upgrades run with it off.
    */
   allowSchemaEdits(on: boolean): void {
     this.db.unsafeMode(on);

@@ -138,13 +138,13 @@ export function postedCoinDelta(ctx: Ctx): number | null {
   return coinsFromParts(ctx.postInt('gp'), ctx.postInt('sp'), ctx.postInt('cp')) - ctx.postInt('coin_was');
 }
 
-/** A purse holding $current after postedCoinDelta()'s $delta, kept within what a purse holds. */
+/** A purse holding `current` after postedCoinDelta()'s `delta`, kept within what a purse holds. */
 export function purseAfter(current: number, delta: number | null): number {
   return delta === null ? current : Math.min(MAX_PURSE_CP, Math.max(0, current + delta));
 }
 
 /**
- * Add $cp (negative takes) to the purse lockPurse() locked, and log it: on the character with detail, or on the party
+ * Add `cp` (negative takes) to the purse lockPurse() locked, and log it: on the character with detail, or on the party
  * with partyDetail, which says who it was for.
  */
 export async function changePurse(ctx: Ctx, purse: LockedPurse, cp: number, action: string, detail: string, partyDetail: string): Promise<void> {

@@ -19,7 +19,7 @@ import { setSharedPurse } from '../repo/purse.js';
 import type { Campaign } from '../repo/types.js';
 import { campaignsView } from '../views/dm/campaigns.js';
 
-/** Run $fn, turning a UserError into an error flash and a trip back to Campaigns. */
+/** Run `fn`, turning a UserError into an error flash and a trip back to Campaigns. */
 async function orBack<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
