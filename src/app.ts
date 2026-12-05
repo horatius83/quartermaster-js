@@ -3,30 +3,27 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import session from 'express-session';
 import { ROOT_DIR, type Config } from './config.js';
 import type { Database } from './db/index.js';
-import { Ctx, Halt } from './http/context.js';
+import { Ctx } from './http/context.js';
 import { parseForm } from './http/form.js';
 import { DbSessionStore, SESSION_LIFETIME_MS } from './http/session-store.js';
 import { escapeHtml } from './lib/html.js';
-import { ROUTES, compileRoutes, dispatch, type Route } from './routes.js';
+import { appRouter } from './routes.js';
 import { renderLayout } from './views/layout.js';
 
 export interface AppOptions {
   config: Config;
   db: Database;
-  /** Replace the routes (the tests add their own). */
-  routes?: readonly Route[];
 }
 
-/** The Express app: static assets, sessions, then every request handed to the router with its own Ctx. */
-export function createApp({ config, db, routes = ROUTES }: AppOptions): express.Express {
+/** The Express app: static assets, sessions, then each request's own Ctx and database connection, and the routes. */
+export function createApp({ config, db }: AppOptions): express.Express {
   const app = express();
-  const compiled = compileRoutes(routes);
   const base = config.basePath;
 
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
-  // tag[]=simple&tag[]=ranged as a list, the way PHP reads it.
-  // Fields read as PHP read them (see http/form.ts), for the query string and for posted forms.
+  // Bracketed field names as lists and keyed lists (tag[]=simple&tag[]=ranged, pct[12]=90; see http/form.ts), for the
+  // query string and for posted forms.
   app.set('query parser', (query: string) => parseForm(query));
 
   app.use((_req, res, next) => {
@@ -64,8 +61,8 @@ export function createApp({ config, db, routes = ROUTES }: AppOptions): express.
     }),
   );
 
-  const router = express.Router();
-  router.use(async (req: Request, res: Response, next: NextFunction) => {
+  // Each request gets a database connection of its own, handed back when the response ends, and a Ctx around it.
+  const withCtx = (req: Request, res: Response, next: NextFunction) => {
     const conn = db.connect();
     let released = false;
     const release = () => {
@@ -76,15 +73,10 @@ export function createApp({ config, db, routes = ROUTES }: AppOptions): express.
     };
     res.on('finish', release);
     res.on('close', release);
-    const ctx = new Ctx(req, res, conn, config, renderLayout);
-    try {
-      await dispatch(ctx, compiled);
-    } catch (e) {
-      if (e instanceof Halt) return;
-      next(e);
-    }
-  });
-  app.use(base || '/', router);
+    res.locals.ctx = new Ctx(req, res, conn, config, renderLayout);
+    next();
+  };
+  app.use(base || '/', withCtx, appRouter());
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

@@ -1,4 +1,5 @@
-import type { Ctx } from './http/context.js';
+import express, { type NextFunction, type Request, type Response, type Router } from 'express';
+import { Halt, type Ctx } from './http/context.js';
 import * as admin from './handlers/admin.js';
 import * as auth from './handlers/auth.js';
 import * as campaigns from './handlers/campaigns.js';
@@ -16,168 +17,246 @@ import * as stash from './handlers/stash.js';
 import * as stores from './handlers/stores.js';
 
 export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
-export type Route = readonly [method: 'GET' | 'POST', pattern: string, handler: Handler];
 
-/** Every route, as in the PHP app's public/index.php. Patterns use {name} for integer ids, passed to the handler in order. */
-export const ROUTES: readonly Route[] = [
-  // Auth & setup
-  ['GET', '/', auth.home],
-  ['GET', '/login', auth.loginForm],
-  ['POST', '/login', auth.loginSubmit],
-  ['POST', '/logout', auth.logoutSubmit],
-  ['GET', '/setup', auth.setupForm],
-  ['POST', '/setup', auth.setupSubmit],
-  ['GET', '/account/password', auth.accountPasswordForm],
-  ['POST', '/account/password', auth.accountPasswordSubmit],
-
-  // Admin: the dashboard and the SRD items, logins and the account log
-  ['GET', '/admin', admin.adminDashboard],
-  ['POST', '/admin/srd', admin.adminImportSrd],
-  ['GET', '/admin/users', admin.adminUsers],
-  ['POST', '/admin/users', admin.adminUserCreate],
-  ['POST', '/admin/users/{id}/delete', admin.adminUserDelete],
-  ['POST', '/admin/users/{id}/password', admin.adminUserPassword],
-  ['POST', '/admin/campaigns/{id}/owner', admin.adminCampaignOwner],
-  ['GET', '/admin/log', admin.adminLog],
-  ['GET', '/dm/admin-account', admin.adminAccountForm],
-  ['POST', '/dm/admin-account', admin.adminAccountSubmit],
-
-  // DM: campaigns
-  ['GET', '/dm/campaigns', campaigns.dmCampaigns],
-  ['POST', '/dm/campaigns', campaigns.dmCampaignCreate],
-  ['POST', '/dm/campaigns/{id}/ruleset', campaigns.dmCampaignSetRuleset],
-  ['POST', '/dm/campaigns/{id}/purse', campaigns.dmCampaignPurse],
-  ['POST', '/dm/campaigns/switch', campaigns.dmCampaignSwitch],
-  ['POST', '/dm/campaigns/{id}', campaigns.dmCampaignUpdate],
-  ['POST', '/dm/campaigns/{id}/delete', campaigns.dmCampaignDelete],
-
-  // DM: dashboard & party
-  ['GET', '/dm', dashboard.dmDashboard],
-  ['GET', '/dm/party', party.dmParty],
-  ['POST', '/dm/party', party.dmPartyCreate],
-  ['POST', '/dm/party/{id}/password', party.dmPartyPassword],
-  ['POST', '/dm/party/{id}/delete', party.dmPartyDelete],
-
-  // DM: inventories
-  ['GET', '/dm/inventory', inventory.dmInventoryIndex],
-  ['GET', '/dm/inventory/{id}', inventory.dmInventory],
-  ['POST', '/dm/inventory/{id}/give', inventory.dmInventoryGive],
-  ['POST', '/dm/inventory/{id}/sheet', inventory.dmInventorySheet],
-  ['POST', '/dm/inv/{id}/qty', inventory.dmInvQty],
-  ['POST', '/dm/inv/{id}/move', inventory.dmInvMove],
-  ['POST', '/dm/inv/{id}/delete', inventory.dmInvDelete],
-  ['GET', '/dm/history', history.dmHistory],
-  ['GET', '/dm/history/party', history.dmHistoryParty],
-  ['GET', '/dm/history/{id}', history.dmHistoryCharacter],
-
-  // DM: the party purse and stash, when a campaign shares one
-  ['GET', '/dm/party-stash', stash.dmPartyStash],
-  ['POST', '/dm/party-stash/purse', stash.dmPartyStashPurse],
-  ['POST', '/dm/party-stash/give', stash.dmPartyStashGive],
-  ['POST', '/dm/stash/{id}/qty', stash.dmStashQty],
-  ['POST', '/dm/stash/{id}/move', stash.dmStashMove],
-  ['POST', '/dm/stash/{id}/delete', stash.dmStashDelete],
-
-  // DM: stores
-  ['GET', '/dm/stores', stores.dmStoresIndex],
-  ['POST', '/dm/stores', stores.dmStoreCreate],
-  ['GET', '/dm/stores/{id}', stores.dmStore],
-  ['POST', '/dm/stores/{id}', stores.dmStoreUpdate],
-  ['POST', '/dm/stores/{id}/toggle', stores.dmStoreToggle],
-  ['POST', '/dm/stores/{id}/delete', stores.dmStoreDelete],
-  ['POST', '/dm/stores/{id}/copy', stores.dmStoreCopy],
-  ['POST', '/dm/stores/{id}/stock', stores.dmStockAdd],
-  ['GET', '/dm/stock/spells', stores.dmStockSpells],
-  ['POST', '/dm/stock/{id}', stores.dmStockUpdate],
-  ['POST', '/dm/stock/{id}/viewers', stores.dmStockViewers],
-  ['POST', '/dm/stock/{id}/delete', stores.dmStockDelete],
-
-  // DM: catalog
-  ['GET', '/dm/catalog', catalog.dmCatalog],
-  ['POST', '/dm/catalog', catalog.dmCatalogCreate],
-  ['GET', '/dm/catalog/suggest', catalog.dmCatalogSuggest],
-  ['GET', '/dm/catalog/details', catalog.dmCatalogDetails],
-  ['POST', '/dm/catalog/{id}', catalog.dmCatalogUpdate],
-  ['POST', '/dm/catalog/{id}/delete', catalog.dmCatalogDelete],
-
-  // DM: carts
-  ['GET', '/dm/carts', carts.dmCarts],
-  ['POST', '/dm/carts/{id}/approve', carts.dmCartApprove],
-  ['POST', '/dm/carts/{id}/decline', carts.dmCartDecline],
-  ['POST', '/dm/cart-items/{id}', carts.dmCartItemQty],
-  ['POST', '/dm/cart-items/{id}/price', carts.dmCartItemPrice],
-
-  // DM: offers to sell from a pack
-  ['GET', '/dm/sales', sales.dmSales],
-  ['POST', '/dm/sales/{id}/accept', sales.dmSaleAccept],
-  ['POST', '/dm/sales/{id}/counter', sales.dmSaleCounter],
-  ['POST', '/dm/sales/{id}/reject', sales.dmSaleReject],
-
-  // DM: players' requests and comments
-  ['GET', '/dm/requests', requests.dmRequests],
-  ['POST', '/dm/requests/{id}/reply', requests.dmRequestReply],
-  ['POST', '/dm/requests/{id}/close', requests.dmRequestClose],
-
-  // Player
-  ['GET', '/shop', shop.shopIndex],
-  ['GET', '/shop/{id}', shop.shop],
-  ['POST', '/shop/{id}/add', shop.shopAdd],
-  ['POST', '/shop/{id}/submit', shop.shopSubmit],
-  ['POST', '/shop/{id}/withdraw', shop.shopWithdraw],
-  ['POST', '/shop/line/{id}', shop.shopLineQty],
-  ['GET', '/pack', pack.playerPack],
-  ['POST', '/pack/{id}/sell', pack.packSell],
-  ['POST', '/pack/{id}/stash', pack.packToParty],
-  ['POST', '/pack/stash/{id}/take', pack.packTakeFromParty],
-  ['POST', '/pack/sales/{id}/withdraw', pack.packSaleWithdraw],
-  ['POST', '/pack/sales/{id}/accept', pack.packSaleAccept],
-  ['POST', '/pack/sales/{id}/decline', pack.packSaleDecline],
-  ['GET', '/history', history.playerHistory],
-  ['GET', '/requests', requests.playerRequests],
-  ['POST', '/requests', requests.playerRequestCreate],
-  ['POST', '/requests/{id}/withdraw', requests.playerRequestWithdraw],
-];
-
-interface CompiledRoute {
-  method: string;
-  regex: RegExp;
-  handler: Handler;
-}
-
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-export function compileRoutes(routes: readonly Route[]): CompiledRoute[] {
-  return routes.map(([method, pattern, handler]) => ({
-    method,
-    regex: new RegExp('^' + pattern.split(/\{\w+\}/).map(escapeRegex).join('(\\d+)') + '$'),
-    handler,
-  }));
+/** The request's Ctx, made by app.ts before the router runs. */
+export function ctxOf(res: Response): Ctx {
+  return res.locals.ctx as Ctx;
 }
 
 /**
- * Find the route for a request and run it, as the PHP app's tiny router did: the first pattern that matches wins, every
- * POST is CSRF-checked before its handler runs, a path that matches only under another method is a 405, and anything
- * else a 404.
+ * Express middleware that runs `handler` with the request's Ctx and its :id as a number. A POST's CSRF token is
+ * checked first. Ctx's redirect(), page(), abort() and the like send the response and throw Halt, which ends the
+ * request here; any other error goes on to the app's error handler.
  */
-export async function dispatch(ctx: Ctx, routes: CompiledRoute[]): Promise<void> {
-  const method = ctx.req.method === 'HEAD' ? 'GET' : ctx.req.method;
-  const path = ctx.path;
-  let allowed = false;
-  for (const route of routes) {
-    const m = route.regex.exec(path);
-    if (!m) continue;
-    if (route.method !== method) {
-      allowed = true;
-      continue;
+function run(handler: Handler, { csrf = true } = {}) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const ctx = ctxOf(res);
+    try {
+      if (csrf && req.method === 'POST') {
+        await ctx.verifyCsrf();
+      }
+      await handler(ctx, ...Object.values(req.params).map(Number));
+    } catch (e) {
+      if (!(e instanceof Halt)) next(e);
     }
-    if (method === 'POST') {
-      await ctx.verifyCsrf();
-    }
-    await route.handler(ctx, ...m.slice(1).map((id) => parseInt(id, 10)));
-    return;
-  }
-  if (allowed) {
-    await ctx.abort(405, 'That action is not allowed here.');
-  }
-  await ctx.abort(404, 'There is nothing on this shelf.');
+  };
+}
+
+/** Every page and action. GET routes answer HEAD too, as Express does. */
+export function appRouter(): Router {
+  const router = express.Router();
+
+  // Ids are whole numbers: /dm/stores/new or /dm/stores/1e3 is no store, so it's left to fall through to a 404.
+  router.param('id', (_req, _res, next, value: string) => {
+    next(/^\d+$/.test(value) ? undefined : 'route');
+  });
+
+  // Auth & setup
+  router.get('/', run(auth.home));
+  router.get('/login', run(auth.loginForm));
+  router.post('/login', run(auth.loginSubmit));
+  router.post('/logout', run(auth.logoutSubmit));
+  router.get('/setup', run(auth.setupForm));
+  router.post('/setup', run(auth.setupSubmit));
+  router.get('/account/password', run(auth.accountPasswordForm));
+  router.post('/account/password', run(auth.accountPasswordSubmit));
+
+  // Admin: the dashboard and the SRD items, logins and the account log
+  router.get('/admin', run(admin.adminDashboard));
+  router.post('/admin/srd', run(admin.adminImportSrd));
+  router.get('/admin/users', run(admin.adminUsers));
+  router.post('/admin/users', run(admin.adminUserCreate));
+  router.post('/admin/users/:id/delete', run(admin.adminUserDelete));
+  router.post('/admin/users/:id/password', run(admin.adminUserPassword));
+  router.post('/admin/campaigns/:id/owner', run(admin.adminCampaignOwner));
+  router.get('/admin/log', run(admin.adminLog));
+  router.get('/dm/admin-account', run(admin.adminAccountForm));
+  router.post('/dm/admin-account', run(admin.adminAccountSubmit));
+
+  // DM: campaigns
+  router.get('/dm/campaigns', run(campaigns.dmCampaigns));
+  router.post('/dm/campaigns', run(campaigns.dmCampaignCreate));
+  router.post('/dm/campaigns/:id/ruleset', run(campaigns.dmCampaignSetRuleset));
+  router.post('/dm/campaigns/:id/purse', run(campaigns.dmCampaignPurse));
+  router.post('/dm/campaigns/switch', run(campaigns.dmCampaignSwitch));
+  router.post('/dm/campaigns/:id', run(campaigns.dmCampaignUpdate));
+  router.post('/dm/campaigns/:id/delete', run(campaigns.dmCampaignDelete));
+
+  // DM: dashboard & party
+  router.get('/dm', run(dashboard.dmDashboard));
+  router.get('/dm/party', run(party.dmParty));
+  router.post('/dm/party', run(party.dmPartyCreate));
+  router.post('/dm/party/:id/password', run(party.dmPartyPassword));
+  router.post('/dm/party/:id/delete', run(party.dmPartyDelete));
+
+  // DM: inventories
+  router.get('/dm/inventory', run(inventory.dmInventoryIndex));
+  router.get('/dm/inventory/:id', run(inventory.dmInventory));
+  router.post('/dm/inventory/:id/give', run(inventory.dmInventoryGive));
+  router.post('/dm/inventory/:id/sheet', run(inventory.dmInventorySheet));
+  router.post('/dm/inv/:id/qty', run(inventory.dmInvQty));
+  router.post('/dm/inv/:id/move', run(inventory.dmInvMove));
+  router.post('/dm/inv/:id/delete', run(inventory.dmInvDelete));
+  router.get('/dm/history', run(history.dmHistory));
+  router.get('/dm/history/party', run(history.dmHistoryParty));
+  router.get('/dm/history/:id', run(history.dmHistoryCharacter));
+
+  // DM: the party purse and stash, when a campaign shares one
+  router.get('/dm/party-stash', run(stash.dmPartyStash));
+  router.post('/dm/party-stash/purse', run(stash.dmPartyStashPurse));
+  router.post('/dm/party-stash/give', run(stash.dmPartyStashGive));
+  router.post('/dm/stash/:id/qty', run(stash.dmStashQty));
+  router.post('/dm/stash/:id/move', run(stash.dmStashMove));
+  router.post('/dm/stash/:id/delete', run(stash.dmStashDelete));
+
+  // DM: stores
+  router.get('/dm/stores', run(stores.dmStoresIndex));
+  router.post('/dm/stores', run(stores.dmStoreCreate));
+  router.get('/dm/stores/:id', run(stores.dmStore));
+  router.post('/dm/stores/:id', run(stores.dmStoreUpdate));
+  router.post('/dm/stores/:id/toggle', run(stores.dmStoreToggle));
+  router.post('/dm/stores/:id/delete', run(stores.dmStoreDelete));
+  router.post('/dm/stores/:id/copy', run(stores.dmStoreCopy));
+  router.post('/dm/stores/:id/stock', run(stores.dmStockAdd));
+  router.get('/dm/stock/spells', run(stores.dmStockSpells));
+  router.post('/dm/stock/:id', run(stores.dmStockUpdate));
+  router.post('/dm/stock/:id/viewers', run(stores.dmStockViewers));
+  router.post('/dm/stock/:id/delete', run(stores.dmStockDelete));
+
+  // DM: catalog
+  router.get('/dm/catalog', run(catalog.dmCatalog));
+  router.post('/dm/catalog', run(catalog.dmCatalogCreate));
+  router.get('/dm/catalog/suggest', run(catalog.dmCatalogSuggest));
+  router.get('/dm/catalog/details', run(catalog.dmCatalogDetails));
+  router.post('/dm/catalog/:id', run(catalog.dmCatalogUpdate));
+  router.post('/dm/catalog/:id/delete', run(catalog.dmCatalogDelete));
+
+  // DM: carts
+  router.get('/dm/carts', run(carts.dmCarts));
+  router.post('/dm/carts/:id/approve', run(carts.dmCartApprove));
+  router.post('/dm/carts/:id/decline', run(carts.dmCartDecline));
+  router.post('/dm/cart-items/:id', run(carts.dmCartItemQty));
+  router.post('/dm/cart-items/:id/price', run(carts.dmCartItemPrice));
+
+  // DM: offers to sell from a pack
+  router.get('/dm/sales', run(sales.dmSales));
+  router.post('/dm/sales/:id/accept', run(sales.dmSaleAccept));
+  router.post('/dm/sales/:id/counter', run(sales.dmSaleCounter));
+  router.post('/dm/sales/:id/reject', run(sales.dmSaleReject));
+
+  // DM: players' requests and comments
+  router.get('/dm/requests', run(requests.dmRequests));
+  router.post('/dm/requests/:id/reply', run(requests.dmRequestReply));
+  router.post('/dm/requests/:id/close', run(requests.dmRequestClose));
+
+  // Player
+  router.get('/shop', run(shop.shopIndex));
+  router.get('/shop/:id', run(shop.shop));
+  router.post('/shop/:id/add', run(shop.shopAdd));
+  router.post('/shop/:id/submit', run(shop.shopSubmit));
+  router.post('/shop/:id/withdraw', run(shop.shopWithdraw));
+  router.post('/shop/line/:id', run(shop.shopLineQty));
+  router.get('/pack', run(pack.playerPack));
+  router.post('/pack/:id/sell', run(pack.packSell));
+  router.post('/pack/:id/stash', run(pack.packToParty));
+  router.post('/pack/stash/:id/take', run(pack.packTakeFromParty));
+  router.post('/pack/sales/:id/withdraw', run(pack.packSaleWithdraw));
+  router.post('/pack/sales/:id/accept', run(pack.packSaleAccept));
+  router.post('/pack/sales/:id/decline', run(pack.packSaleDecline));
+  router.get('/history', run(history.playerHistory));
+  router.get('/requests', run(requests.playerRequests));
+  router.post('/requests', run(requests.playerRequestCreate));
+  router.post('/requests/:id/withdraw', run(requests.playerRequestWithdraw));
+
+  // A path above under another method, such as a GET of a form's POST address.
+  router.all(
+    [
+    '/',
+    '/login',
+    '/logout',
+    '/setup',
+    '/account/password',
+    '/admin',
+    '/admin/srd',
+    '/admin/users',
+    '/admin/users/:id/delete',
+    '/admin/users/:id/password',
+    '/admin/campaigns/:id/owner',
+    '/admin/log',
+    '/dm/admin-account',
+    '/dm/campaigns',
+    '/dm/campaigns/:id/ruleset',
+    '/dm/campaigns/:id/purse',
+    '/dm/campaigns/switch',
+    '/dm/campaigns/:id',
+    '/dm/campaigns/:id/delete',
+    '/dm',
+    '/dm/party',
+    '/dm/party/:id/password',
+    '/dm/party/:id/delete',
+    '/dm/inventory',
+    '/dm/inventory/:id',
+    '/dm/inventory/:id/give',
+    '/dm/inventory/:id/sheet',
+    '/dm/inv/:id/qty',
+    '/dm/inv/:id/move',
+    '/dm/inv/:id/delete',
+    '/dm/history',
+    '/dm/history/party',
+    '/dm/history/:id',
+    '/dm/party-stash',
+    '/dm/party-stash/purse',
+    '/dm/party-stash/give',
+    '/dm/stash/:id/qty',
+    '/dm/stash/:id/move',
+    '/dm/stash/:id/delete',
+    '/dm/stores',
+    '/dm/stores/:id',
+    '/dm/stores/:id/toggle',
+    '/dm/stores/:id/delete',
+    '/dm/stores/:id/copy',
+    '/dm/stores/:id/stock',
+    '/dm/stock/spells',
+    '/dm/stock/:id',
+    '/dm/stock/:id/viewers',
+    '/dm/stock/:id/delete',
+    '/dm/catalog',
+    '/dm/catalog/suggest',
+    '/dm/catalog/details',
+    '/dm/catalog/:id',
+    '/dm/catalog/:id/delete',
+    '/dm/carts',
+    '/dm/carts/:id/approve',
+    '/dm/carts/:id/decline',
+    '/dm/cart-items/:id',
+    '/dm/cart-items/:id/price',
+    '/dm/sales',
+    '/dm/sales/:id/accept',
+    '/dm/sales/:id/counter',
+    '/dm/sales/:id/reject',
+    '/dm/requests',
+    '/dm/requests/:id/reply',
+    '/dm/requests/:id/close',
+    '/shop',
+    '/shop/:id',
+    '/shop/:id/add',
+    '/shop/:id/submit',
+    '/shop/:id/withdraw',
+    '/shop/line/:id',
+    '/pack',
+    '/pack/:id/sell',
+    '/pack/:id/stash',
+    '/pack/stash/:id/take',
+    '/pack/sales/:id/withdraw',
+    '/pack/sales/:id/accept',
+    '/pack/sales/:id/decline',
+    '/history',
+    '/requests',
+    '/requests/:id/withdraw',
+    ],
+    run(async (ctx) => ctx.abort(405, 'That action is not allowed here.'), { csrf: false }),
+  );
+  router.use(run(async (ctx) => ctx.abort(404, 'There is nothing on this shelf.'), { csrf: false }));
+
+  return router;
 }
