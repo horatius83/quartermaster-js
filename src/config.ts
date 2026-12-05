@@ -32,6 +32,11 @@ export interface Config {
   passwordCost: number | null;
   /** Name for the campaign upgrade 002 makes from an old single-campaign database. */
   campaignName: string | null;
+  /**
+   * How many items browsing a category on the give and stock forms lists at a time, before "Show more…". Only the
+   * end-to-end tests lower it, to reach that row with the demo's short categories.
+   */
+  suggestBrowseMax: number;
   debug: boolean;
 }
 
@@ -57,6 +62,7 @@ export function loadConfig(env: Env = process.env): Config {
     sessionSecret = randomBytes(32).toString('hex');
   }
   const cost = env.PASSWORD_COST ? Number(env.PASSWORD_COST) : null;
+  const browseMax = Number(env.SUGGEST_BROWSE_MAX);
   return {
     driver,
     mysql: {
@@ -74,6 +80,7 @@ export function loadConfig(env: Env = process.env): Config {
     clientIpHeader: env.CLIENT_IP_HEADER ? env.CLIENT_IP_HEADER.toLowerCase() : null,
     passwordCost: cost !== null && Number.isInteger(cost) && cost >= 4 && cost <= 31 ? cost : null,
     campaignName: env.CAMPAIGN_NAME ?? null,
+    suggestBrowseMax: Number.isInteger(browseMax) && browseMax >= 1 ? browseMax : 300,
     debug: env.DEBUG === 'true' || env.DEBUG === '1',
   };
 }
