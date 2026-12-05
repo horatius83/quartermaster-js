@@ -9,6 +9,7 @@ import * as history from './handlers/history.js';
 import * as inventory from './handlers/inventory.js';
 import * as pack from './handlers/pack.js';
 import * as party from './handlers/party.js';
+import * as requests from './handlers/requests.js';
 import * as sales from './handlers/sales.js';
 import * as shop from './handlers/shop.js';
 import * as stash from './handlers/stash.js';
@@ -118,9 +119,9 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/dm/sales/{id}/reject', sales.dmSaleReject],
 
   // DM: players' requests and comments
-  ['GET', '/dm/requests', notPorted],
-  ['POST', '/dm/requests/{id}/reply', notPorted],
-  ['POST', '/dm/requests/{id}/close', notPorted],
+  ['GET', '/dm/requests', requests.dmRequests],
+  ['POST', '/dm/requests/{id}/reply', requests.dmRequestReply],
+  ['POST', '/dm/requests/{id}/close', requests.dmRequestClose],
 
   // Player
   ['GET', '/shop', shop.shopIndex],
@@ -137,9 +138,9 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/pack/sales/{id}/accept', pack.packSaleAccept],
   ['POST', '/pack/sales/{id}/decline', pack.packSaleDecline],
   ['GET', '/history', history.playerHistory],
-  ['GET', '/requests', notPorted],
-  ['POST', '/requests', notPorted],
-  ['POST', '/requests/{id}/withdraw', notPorted],
+  ['GET', '/requests', requests.playerRequests],
+  ['POST', '/requests', requests.playerRequestCreate],
+  ['POST', '/requests/{id}/withdraw', requests.playerRequestWithdraw],
 ];
 
 interface CompiledRoute {

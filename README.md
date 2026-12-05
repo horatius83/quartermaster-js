@@ -19,7 +19,7 @@ The port is happening in slices. Done so far:
 | DM → Party & logins: add characters and NPCs, give a character a login, reset a player's password, remove a character | ported |
 | DM → Create the admin account | ported |
 | Admin: dashboard counts, Users (add, delete, reset a DM's password, hand a campaign to another DM), Account log | ported |
-| Admin: loading the SRD gear and magic items | **not yet**: the dashboard says so, and the button's route answers 501 |
+| Admin: loading the SRD gear and magic items | **not yet**: the dashboard says so, and the button's route answers *501 This page hasn't been ported to the new app yet*. It's the last piece not ported |
 | DM → Dashboard: the party's cards, the party purse, carts, offers and requests waiting, stores | ported |
 | DM → Player inventories: give items (adding new ones to the catalog), − / +, move to another pack or the party stash, remove, the character sheet, category filters | ported |
 | The give form's catalog suggestions and item details | ported |
@@ -33,7 +33,8 @@ The port is happening in slices. Done so far:
 | DM → Sale offers: accept the asking price, counter or change a counter-offer, reject or withdraw | ported |
 | Player → Shops: the stores open to them, wares filtered by category and tag at the prices they pay, the cart (add, − / +, send to the DM with a note, withdraw to change it) | ported |
 | Player → My pack: the pack and purse, offering stacks for sale, withdrawing an offer, accepting or declining a counter-offer, putting things in and taking them from the party stash, their orders | ported |
-| Player requests, on both sides | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
+| DM → Player requests: reply (closing the request) or close without one | ported |
+| Player → Requests: write to the DM (up to 20 waiting), withdraw one, see replies marked New once | ported |
 
 ## Stack
 
@@ -61,11 +62,11 @@ Open http://localhost:3000. A new database starts at `/setup`, which makes the f
 npm test
 ```
 
-[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, the player's shop, cart and My pack, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, the player's shop, cart and My pack, both sides of requests, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
 
 The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
 
-The PHP repository's Playwright suite still describes the behaviour end to end; it isn't ported, since half its pages don't exist here yet.
+The PHP repository's Playwright suite still describes the behaviour end to end; it isn't ported yet.
 
 ## Deploying to Hostinger
 
