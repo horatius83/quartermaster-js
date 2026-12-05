@@ -151,7 +151,7 @@ export async function checkSrdData(): Promise<{ problems: string[] }> {
       for (const set of sets) {
         const rows = srdItems(ruleset, set);
         if (rows.length < 100) problems.push(`${ruleset} ${set}: only ${rows.length} rows`);
-        for (const [name, slug, weight, price, tags, description] of rows) {
+        for (const { name, category: slug, weight, price, tags, description } of rows) {
           const where = `${ruleset} ${set} ${name}`;
           const key = srdNameKey(name);
           if (seen.has(key)) problems.push(`${where}: listed twice`);
@@ -183,18 +183,18 @@ export async function checkSrdData(): Promise<{ problems: string[] }> {
       // a category the catalog has, with tags in parseTags()'s form.
       const movedFile = path.join(ROOT, 'data', `srd-${ruleset}-moved.json`);
       const moved = fs.existsSync(movedFile)
-        ? (JSON.parse(fs.readFileSync(movedFile, 'utf8')) as { sets: Partial<Record<SrdSet, Record<string, [string, string[], string]>>> }).sets
+        ? (JSON.parse(fs.readFileSync(movedFile, 'utf8')) as { sets: Partial<Record<SrdSet, Record<string, OldSrdItem>>> }).sets
         : {};
       for (const set of sets) {
-        const names = new Set(srdItems(ruleset, set).map((row) => srdNameKey(row[0])));
-        for (const [name, [slug, tags]] of Object.entries(moved[set] ?? {})) {
+        const names = new Set(srdItems(ruleset, set).map((item) => srdNameKey(item.name)));
+        for (const [name, { category: slug, tags }] of Object.entries(moved[set] ?? {})) {
           const key = srdNameKey(name);
           if (!names.has(key)) problems.push(`${ruleset} moved ${key}: not in the ${set} set`);
           if (!slugs.includes(slug) || !sameTags(tags)) problems.push(`${ruleset} moved ${key}: bad old category or tags`);
         }
       }
       // Every spell scroll the system's items have must give its level, or its notes would be offered every spell.
-      for (const [name] of srdItems(ruleset, 'magic')) {
+      for (const { name } of srdItems(ruleset, 'magic')) {
         if (scrollLevel(name) === -1) problems.push(`${ruleset} magic ${name}: a scroll whose name gives no spell level`);
       }
 
@@ -236,8 +236,15 @@ export async function checkSrdData(): Promise<{ problems: string[] }> {
   }
 }
 
-/** The 3.5e gear an earlier version of the data loaded as magic items: name → [category slug, tags, description]. */
-function movedGear(): Record<string, [string, string[], string]> {
+/** What an earlier version of the data gave an item it filed in another set. */
+interface OldSrdItem {
+  category: string;
+  tags: string[];
+  description: string;
+}
+
+/** The 3.5e gear an earlier version of the data loaded as magic items, by name. */
+function movedGear(): Record<string, OldSrdItem> {
   return JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'srd-3.5e-moved.json'), 'utf8')).sets.gear;
 }
 
@@ -255,7 +262,7 @@ export async function misfileSrdItems(): Promise<void> {
     const { conn, ctx } = app;
     const slugIds = Object.fromEntries((await categories(ctx)).map((c) => [c.slug, Number(c.id)]));
     const itemId = async (name: string) => Number(await conn.val("SELECT id FROM items WHERE ruleset = '3.5e' AND name = ?", [name]));
-    for (const [name, [slug, tags, description]] of Object.entries(movedGear())) {
+    for (const [name, { category: slug, tags, description }] of Object.entries(movedGear())) {
       const id = await itemId(name);
       await conn.run('UPDATE items SET category_id = ?, weight = 0, description = ? WHERE id = ?', [slugIds[slug]!, description, id]);
       await setItemTags(ctx, id, tags);
