@@ -1,0 +1,209 @@
+// The player's shops: a store's wares, filtered by category and tag, beside their cart for it.
+
+import type { Ctx } from '../../http/context.js';
+import { attr, html, join, raw, type Html } from '../../lib/html.js';
+import { coins } from '../../lib/money.js';
+import { fmtWeight, namedWithNotes } from '../../lib/text.js';
+import type { CartDetail } from '../../repo/carts.js';
+import type { Store, Ware } from '../../repo/stores.js';
+import { categoryTag } from '../partials/common.js';
+
+export interface WaresView {
+  store: Pick<Store, 'id' | 'name' | 'blurb'>;
+  wares: (Ware & { tags: string[] })[];
+  /** The categories on offer, slug to name, in shelf order. */
+  catsHere: Map<string, string>;
+  cat: string;
+  tags: string[];
+  tagsHere: string[];
+}
+
+/** A link to a store's wares filtered by a category and tags, as PHP's http_build_query() writes it. */
+function filteredHref(base: string, cat: string, tags: readonly string[]): string {
+  const params = new URLSearchParams();
+  if (cat !== '') params.append('cat', cat);
+  tags.forEach((tag, i) => params.append(`tag[${i}]`, tag));
+  const query = params.toString();
+  return query === '' ? base : `${base}?${query}`;
+}
+
+/** A store's wares, with the category and tag chips that filter them. */
+export function shopWares(ctx: Ctx, p: WaresView): Html {
+  const { store, wares, catsHere, cat, tags, tagsHere } = p;
+  const base = ctx.url(`/shop/${Number(store.id)}`);
+  const catChips = [['', 'All'] as [string, string], ...catsHere].map(([slug, name]) => {
+    const href = filteredHref(base, slug, tags);
+    return html`<a class="chip" href="${href}" hx-get="${href}" hx-target="#wares" hx-swap="outerHTML" hx-push-url="true"${cat === slug ? raw(' aria-current="true"') : ''}>${name}</a>`;
+  });
+  const tagChips = tagsHere.map((tag) => {
+    const picked = tags.includes(tag);
+    const href = filteredHref(base, cat, picked ? tags.filter((t) => t !== tag) : [...tags, tag]);
+    return html`<a class="chip chip-sm" href="${href}" hx-get="${href}" hx-target="#wares" hx-swap="outerHTML" hx-push-url="true"${picked ? raw(' aria-current="true"') : ''}>${tag}</a>`;
+  });
+  const cards = wares.map((w) => {
+    const soldOut = w.quantity !== null && Number(w.quantity) <= 0;
+    return html`<article class="card ware">
+        ${categoryTag(w.category, w.category_slug)}
+        <h2 class="card-title">${w.name}</h2>
+        ${w.notes !== '' ? html`<p class="muted" style="margin:-4px 0 0">${w.notes}</p>` : ''}
+        ${
+          (w.description ?? '') !== ''
+            ? html`<details class="item-desc">
+          <summary>About the ${w.name}</summary>
+          <p>${w.description}</p>
+        </details>`
+            : ''
+        }
+        ${w.tags.length ? html`<div class="item-tags">${join(w.tags.map((tag) => html`<span class="item-tag">${tag}</span>`))}</div>` : ''}
+        <div class="row-between muted small">
+          <span>${fmtWeight(w.weight)}</span>
+          <span>${w.quantity === null ? 'Plenty' : soldOut ? 'Sold out' : `${Number(w.quantity)} left`}</span>
+        </div>
+        <div class="ware-foot">
+          <span class="price">${coins(Number(w.price_cp))}</span>
+          <button class="btn btn-dark" type="button"${attr('disabled', soldOut)}
+            hx-post="${ctx.url(`/shop/${Number(store.id)}/add`)}" hx-vals='{"stock_id": ${Number(w.id)}}'
+            hx-target="#cart" hx-swap="outerHTML" aria-label="Add ${namedWithNotes(w.name, w.notes)} to cart">Add to cart</button>
+        </div>
+      </article>`;
+  });
+  // Each chip's link is built from what's showing now, so a second click before the page updates is ignored rather
+  // than losing the first.
+  return html`<div id="wares" class="card-stack" style="gap:16px">
+  <div style="display:contents" hx-sync="this:drop">
+  ${
+    catsHere.size > 1 || cat !== ''
+      ? html`<nav class="chips" aria-label="Filter by category">
+    ${join(catChips, '\n    ')}
+  </nav>`
+      : ''
+  }
+  ${
+    tagsHere.length
+      ? html`<nav class="chips" aria-label="Filter by tag">
+    ${join(tagChips, '\n    ')}
+  </nav>`
+      : ''
+  }
+  </div>
+  <div class="grid-cards" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
+    ${join(cards, '\n    ')}
+  </div>
+  ${wares.length ? '' : html`<div class="card empty">${tags.length ? 'Nothing here has all of those tags.' : 'The shelves are bare right now.'}</div>`}
+</div>`;
+}
+
+/** The player's cart for a store: open to change, or waiting on the DM. coin is what the purse that pays holds. */
+export function shopCart(ctx: Ctx, p: { store: Pick<Store, 'id' | 'name'>; cart: CartDetail | null; coin: number; shared: boolean }): Html {
+  const { store, cart, coin, shared } = p;
+  const waiting = cart?.status === 'submitted';
+  const lines = cart?.lines ?? [];
+  const total = cart?.total_cp ?? 0;
+  const items = lines.map((l) => {
+    const u = ctx.url(`/shop/line/${Number(l.id)}`);
+    const label = namedWithNotes(l.name, l.notes);
+    const qty = Number(l.quantity);
+    return html`<li class="cart-line">
+          <span class="name">${l.name}${l.notes !== '' ? html`<br><span class="muted small">${l.notes}</span>` : ''}
+            ${
+              l.list_price_cp !== null
+                ? html`<br><span class="muted small">${coins(Number(l.unit_price_cp))} each · shelf price ${coins(Number(l.list_price_cp))}</span>`
+                : ''
+            }
+          </span>
+          ${
+            waiting
+              ? html`<span class="muted">${qty} ×</span>`
+              : html`<span class="stepper">
+              <button class="round-btn" style="width:32px;height:32px" type="button" aria-label="One fewer ${label}"
+                hx-post="${u}" hx-vals='{"delta": -1}' hx-target="#cart" hx-swap="outerHTML">−</button>
+              <output style="min-width:24px;font-size:18px">${qty}</output>
+              <button class="round-btn" style="width:32px;height:32px" type="button" aria-label="One more ${label}"
+                hx-post="${u}" hx-vals='{"delta": 1}' hx-target="#cart" hx-swap="outerHTML">+</button>
+            </span>`
+          }
+          <span class="nowrap" style="min-width:64px;text-align:right">${coins(qty * Number(l.unit_price_cp))}</span>
+        </li>`;
+  });
+  const base = ctx.url(`/shop/${Number(store.id)}`);
+  return html`<aside id="cart" class="card cart-panel" aria-labelledby="cart-h">
+  <h2 id="cart-h" class="card-title" style="font-size:38px">Your cart</h2>
+  <div class="muted small" style="margin-top:-8px">for ${store.name}</div>
+
+  ${waiting ? html`<p class="notice notice-warn" style="margin:0">Waiting on your DM. You’ll see the result in <a href="${ctx.url('/pack')}">My pack</a>.</p>` : ''}
+
+  ${
+    lines.length
+      ? html`<ul class="list-plain">
+      ${join(items, '\n      ')}
+    </ul>`
+      : html`<p class="muted" style="margin:8px 0">Nothing here yet. Browse the shelves and add what you need.</p>`
+  }
+
+  <div class="row-between" style="align-items:baseline">
+    <span class="muted">Total</span>
+    <span class="price price-lg">${coins(total)}</span>
+  </div>
+
+  ${
+    lines.length
+      ? html`<p class="notice ${total > coin ? 'notice-err' : 'notice-ok'}" style="margin:0">
+      ${
+        total > coin
+          ? `That’s ${coins(total - coin)}${shared ? ' more than the party purse holds.' : ' more than your purse holds.'}`
+          : `${shared ? 'The party purse will have ' : 'You’ll have '}${coins(coin - total)} left.`
+      }
+    </p>`
+      : ''
+  }
+
+  ${
+    waiting
+      ? html`${cart.player_note !== '' ? html`<p class="muted small" style="margin:0">Your note: “${cart.player_note}”</p>` : ''}
+    <button class="btn btn-ghost" type="button" hx-post="${base}/withdraw" hx-target="#cart" hx-swap="outerHTML">Withdraw to make changes</button>`
+      : lines.length
+        ? html`<form class="card-stack" hx-post="${base}/submit" hx-target="#cart" hx-swap="outerHTML">
+      <label class="field">Note to the DM (optional)
+        <textarea name="player_note" rows="2" maxlength="500" placeholder="Haggling? Trading something in?"></textarea>
+      </label>
+      <button class="btn btn-primary btn-big" type="submit">Send to DM for approval</button>
+      <p class="muted small" style="margin:0;text-align:center">${shared ? 'It’s paid from the party purse, once your DM approves.' : 'Coin is only spent once your DM approves.'}</p>
+    </form>`
+        : ''
+  }
+</aside>`;
+}
+
+export function shopView(
+  ctx: Ctx,
+  p: WaresView & { stores: Pick<Store, 'id' | 'name'>[]; store: Pick<Store, 'id' | 'name' | 'blurb'>; cart: CartDetail | null; coin: number; shared: boolean },
+): Html {
+  return html`<div class="player-main">
+  <main class="main" style="flex:999 1 560px" hx-history="false">
+    <nav class="pills" aria-label="Shops in town">
+      ${join(
+        p.stores.map(
+          (s) =>
+            html`<a class="pill" href="${ctx.url(`/shop/${Number(s.id)}`)}"${Number(s.id) === Number(p.store.id) ? raw(' aria-current="page"') : ''}>${s.name}</a>`,
+        ),
+      )}
+    </nav>
+    <div>
+      <h1 class="page-title">${p.store.name}</h1>
+      ${p.store.blurb !== '' ? html`<p class="muted" style="margin:4px 0 0">“${p.store.blurb}”</p>` : ''}
+    </div>
+    ${shopWares(ctx, p)}
+  </main>
+  ${shopCart(ctx, p)}
+</div>`;
+}
+
+export function noShopsView(ctx: Ctx): Html {
+  return html`<div class="player-main">
+  <main class="main">
+    <h1 class="page-title">The market is quiet</h1>
+    <p class="muted">No shops are open to you right now. Your DM opens them when you reach town.</p>
+    <p><a class="btn" href="${ctx.url('/pack')}">Look through my pack</a></p>
+  </main>
+</div>`;
+}

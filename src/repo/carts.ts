@@ -1,6 +1,7 @@
 // Carts: what a player picked at a store, sent to the DM to approve or decline.
 
 import type { Ctx } from '../http/context.js';
+import { now } from '../lib/text.js';
 import { campaignId } from './campaigns.js';
 import { PURSE_SQL } from './purse.js';
 
@@ -103,4 +104,28 @@ export async function cartsWhere(ctx: Ctx, statuses: string, order: string, limi
     }
   }
   return carts;
+}
+
+/** A cart's own row. */
+export interface CartRow {
+  id: number;
+  character_id: number;
+  store_id: number;
+  status: CartDetail['status'];
+  player_note: string;
+  price_pct: number;
+}
+
+/** The character's active cart for a store: a submitted one if waiting on the DM, else the open one, made if asked. */
+export async function activeCart(ctx: Ctx, characterId: number, storeId: number, create = false): Promise<CartRow | null> {
+  const cart = await ctx.db.one<CartRow>(
+    `SELECT * FROM carts WHERE character_id = ? AND store_id = ? AND status IN ('open','submitted')
+      ORDER BY CASE status WHEN 'submitted' THEN 0 ELSE 1 END, id DESC LIMIT 1`,
+    [characterId, storeId],
+  );
+  if (cart || !create) {
+    return cart;
+  }
+  const { insertId } = await ctx.db.run("INSERT INTO carts (character_id, store_id, status, created_at) VALUES (?, ?, 'open', ?)", [characterId, storeId, now()]);
+  return ctx.db.one<CartRow>('SELECT * FROM carts WHERE id = ?', [insertId]);
 }

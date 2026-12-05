@@ -186,3 +186,95 @@ export async function removeUnseenFromOpenCarts(ctx: Ctx, stockId: number): Prom
   );
   return changes;
 }
+
+/** A shelf line as a character shops it: only lines they see, at the price they pay there. */
+export interface Ware {
+  id: number;
+  store_id: number;
+  notes: string;
+  price_cp: number;
+  quantity: number | null;
+  restricted: number;
+  item_id: number;
+  name: string;
+  weight: number;
+  description: string | null;
+  category: string;
+  category_slug: string;
+}
+
+/** The shelf lines of a store a character sees, at the prices they pay there. */
+export async function storeWares(ctx: Ctx, storeId: number, characterId: number): Promise<Ware[]> {
+  const pct = await pricePct(ctx, storeId, characterId);
+  const rows = await ctx.db.all<Ware>(
+    `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, i.weight, i.description,
+            cat.name AS category, cat.slug AS category_slug
+       FROM store_stock st
+       JOIN items i ON i.id = st.item_id
+       JOIN categories cat ON cat.id = i.category_id
+      WHERE st.store_id = ? AND ${STOCK_SEEN_SQL}
+      ORDER BY cat.sort_order, i.name, st.notes`,
+    [storeId, characterId],
+  );
+  return rows.map((r) => ({ ...r, price_cp: biasedPrice(Number(r.price_cp), pct) }));
+}
+
+/** A shelf line as stockRowFor() gives it. */
+export interface StockFor {
+  id: number;
+  store_id: number;
+  item_id: number;
+  notes: string;
+  price_cp: number;
+  quantity: number | null;
+  name: string;
+}
+
+/**
+ * One shelf line as a character sees it, at the price they pay; null if it's gone or they don't see it. With lock
+ * (inside a transaction), the line stays as read until the transaction ends, so the DM can't hide it meanwhile.
+ */
+export async function stockRowFor(ctx: Ctx, stockId: number, characterId: number, lock = false): Promise<StockFor | null> {
+  const row = await ctx.db.one<StockFor>(
+    `SELECT st.id, st.store_id, st.item_id, st.notes, st.price_cp, st.quantity, i.name
+       FROM store_stock st JOIN items i ON i.id = st.item_id
+      WHERE st.id = ? AND ${STOCK_SEEN_SQL}${lock ? ctx.db.forUpdate : ''}`,
+    [stockId, characterId],
+  );
+  if (row) {
+    row.price_cp = biasedPrice(Number(row.price_cp), await pricePct(ctx, Number(row.store_id), characterId));
+  }
+  return row;
+}
+
+/**
+ * Take out of an open cart the lines no longer for sale to its character: pulled from the shelf, or hidden from them,
+ * while the cart was with the DM. Open carts lose those as it happens. Returns how many lines went.
+ */
+export async function removeUnsoldFromCart(ctx: Ctx, cartId: number): Promise<number> {
+  const { changes } = await ctx.db.run(
+    `DELETE FROM cart_items WHERE id IN (SELECT id FROM (
+       SELECT ci.id FROM cart_items ci
+         JOIN carts c ON c.id = ci.cart_id
+         LEFT JOIN store_stock st ON st.store_id = c.store_id AND st.item_id = ci.item_id AND st.notes = ci.notes
+        WHERE c.id = ? AND c.status = 'open'
+          AND (st.id IS NULL OR (st.restricted = 1
+               AND NOT EXISTS (SELECT 1 FROM stock_viewers v WHERE v.stock_id = st.id AND v.character_id = c.character_id)))
+     ) unsold)`,
+    [cartId],
+  );
+  return changes;
+}
+
+/** Open stores this character may shop in, A–Z. */
+export function storesForCharacter(ctx: Ctx, characterId: number): Promise<Store[]> {
+  return ctx.db.all<Store>(
+    `SELECT s.* FROM stores s
+      WHERE s.is_open = 1
+        AND s.campaign_id = (SELECT campaign_id FROM characters WHERE id = ?)
+        AND (s.restricted = 0
+             OR EXISTS (SELECT 1 FROM store_access a WHERE a.store_id = s.id AND a.character_id = ?))
+      ORDER BY s.name`,
+    [characterId, characterId],
+  );
+}

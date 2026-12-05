@@ -7,8 +7,10 @@ import * as catalog from './handlers/catalog.js';
 import * as dashboard from './handlers/dashboard.js';
 import * as history from './handlers/history.js';
 import * as inventory from './handlers/inventory.js';
+import * as pack from './handlers/pack.js';
 import * as party from './handlers/party.js';
 import * as sales from './handlers/sales.js';
+import * as shop from './handlers/shop.js';
 import * as stash from './handlers/stash.js';
 import * as stores from './handlers/stores.js';
 
@@ -121,19 +123,19 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/dm/requests/{id}/close', notPorted],
 
   // Player
-  ['GET', '/shop', notPorted],
-  ['GET', '/shop/{id}', notPorted],
-  ['POST', '/shop/{id}/add', notPorted],
-  ['POST', '/shop/{id}/submit', notPorted],
-  ['POST', '/shop/{id}/withdraw', notPorted],
-  ['POST', '/shop/line/{id}', notPorted],
-  ['GET', '/pack', notPorted],
-  ['POST', '/pack/{id}/sell', notPorted],
-  ['POST', '/pack/{id}/stash', notPorted],
-  ['POST', '/pack/stash/{id}/take', notPorted],
-  ['POST', '/pack/sales/{id}/withdraw', notPorted],
-  ['POST', '/pack/sales/{id}/accept', notPorted],
-  ['POST', '/pack/sales/{id}/decline', notPorted],
+  ['GET', '/shop', shop.shopIndex],
+  ['GET', '/shop/{id}', shop.shop],
+  ['POST', '/shop/{id}/add', shop.shopAdd],
+  ['POST', '/shop/{id}/submit', shop.shopSubmit],
+  ['POST', '/shop/{id}/withdraw', shop.shopWithdraw],
+  ['POST', '/shop/line/{id}', shop.shopLineQty],
+  ['GET', '/pack', pack.playerPack],
+  ['POST', '/pack/{id}/sell', pack.packSell],
+  ['POST', '/pack/{id}/stash', pack.packToParty],
+  ['POST', '/pack/stash/{id}/take', pack.packTakeFromParty],
+  ['POST', '/pack/sales/{id}/withdraw', pack.packSaleWithdraw],
+  ['POST', '/pack/sales/{id}/accept', pack.packSaleAccept],
+  ['POST', '/pack/sales/{id}/decline', pack.packSaleDecline],
   ['GET', '/history', history.playerHistory],
   ['GET', '/requests', notPorted],
   ['POST', '/requests', notPorted],

@@ -50,7 +50,7 @@ export async function setItemTags(ctx: Ctx, itemId: number, tags: readonly strin
 }
 
 /** Give each row a `tags` list, looking up the item whose id is in $idKey. */
-export async function withItemTags<T extends Record<string, unknown>>(ctx: Ctx, rows: T[], idKey: keyof T = 'id'): Promise<(T & { tags: string[] })[]> {
+export async function withItemTags<T extends object>(ctx: Ctx, rows: T[], idKey: keyof T = 'id' as keyof T): Promise<(T & { tags: string[] })[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => Number(r[idKey]));
   const found = await ctx.db.all<{ item_id: number; tag: string }>(
