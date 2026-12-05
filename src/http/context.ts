@@ -59,7 +59,14 @@ export class Ctx {
     readonly db: Conn,
     readonly config: Config,
     private readonly renderPage: PageRenderer,
-  ) {}
+  ) {
+    // Pages show a signed-in person's own data and change with every action, so browsers mustn't keep or reuse them.
+    // Without these, Firefox also restores what was typed into a form when the page reloads, instead of showing what
+    // was saved.
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', 'Thu, 19 Nov 1981 08:52:00 GMT');
+  }
 
   get session() {
     return this.req.session;

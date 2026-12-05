@@ -1,0 +1,10 @@
+{
+  // The end-to-end tests: Node code that drives browsers, with callbacks (page.evaluate and friends) that run in them.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "noEmit": true
+  },
+  "include": [".", "../../playwright.config.ts", "../../src"],
+  "exclude": []
+}
