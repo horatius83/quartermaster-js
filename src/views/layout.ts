@@ -106,7 +106,7 @@ async function playerShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promi
 </div>`;
 }
 
-/** A full page: the shell for whoever is signed in (DM, admin, player or nobody) around $content, and any toasts. */
+/** A full page: the shell for whoever is signed in (DM, admin, player or nobody) around `content`, and any toasts. */
 export async function renderLayout(ctx: Ctx, content: Html, title: string, active: string): Promise<Html> {
   const user = await currentUser(ctx);
   // The asset URLs carry their files' modified times, so a hash of them changes whenever one of the files does. The
@@ -135,7 +135,7 @@ export async function renderLayout(ctx: Ctx, content: Html, title: string, activ
 <title>${title} · Quartermaster</title>
 <link rel="stylesheet" href="${assets.css}">
 <script src="${assets.htmx}"></script>
-<script src="${assets.js}" defer></script>
+<script type="module" src="${assets.js}"></script>
 </head>
 <body hx-boost="true" hx-headers='{"X-CSRF-Token": "${ctx.csrfToken()}"}'>
 ${body}
