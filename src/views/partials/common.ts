@@ -41,3 +41,8 @@ export function pursePill(opts: { coin: number; party?: boolean; oob?: boolean }
   <span><strong>${p.cp}</strong> cp</span>
 </span>`;
 }
+
+/** An item's category as a coloured tag. */
+export function categoryTag(name: string, slug: string): Html {
+  return html`<span class="tag tag-${slug}">${name}</span>`;
+}

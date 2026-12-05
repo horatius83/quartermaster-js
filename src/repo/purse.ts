@@ -1,6 +1,6 @@
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
-import { coins } from '../lib/money.js';
+import { coins, coinsFromParts } from '../lib/money.js';
 import { currentCampaign, ownerId } from './campaigns.js';
 import { logInventory, logParty } from './log.js';
 import type { Campaign, Character } from './types.js';
@@ -94,4 +94,51 @@ export async function setSharedPurse(ctx: Ctx, campaignId: number, on: boolean):
     await db.run('UPDATE campaigns SET shared_purse = 0, purse_cp = 0 WHERE id = ?', [campaignId]);
     return [campaign, purse];
   });
+}
+
+/**
+ * Lock a campaign's row inside a transaction. Everything that moves coin or stash items locks the campaign first,
+ * before any character or stack, so they queue up in one order instead of deadlocking.
+ */
+export function lockCampaign(ctx: Ctx, id: number): Promise<Campaign | null> {
+  return ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ?' + ctx.db.forUpdate, [id]);
+}
+
+/** The purse lockPurse() locked: the character, whether their campaign shares its purse, and the coin that counts. */
+export interface LockedPurse {
+  char: Character;
+  shared: boolean;
+  campaignId: number;
+  coin: number;
+}
+
+/**
+ * Lock the purse a character's coin comes from and goes to, inside a transaction: their campaign's row, then theirs,
+ * the order everything that moves coin locks them in.
+ */
+export async function lockPurse(ctx: Ctx, characterId: number): Promise<LockedPurse> {
+  const db = ctx.db;
+  const campaign = await lockCampaign(ctx, Number(await db.val('SELECT campaign_id FROM characters WHERE id = ?', [characterId])));
+  const char = await db.one<Character>('SELECT * FROM characters WHERE id = ?' + db.forUpdate, [characterId]);
+  if (!campaign || !char) {
+    throw new UserError('That character has left the party.');
+  }
+  const shared = campaignSharesPurse(campaign);
+  return { char, shared, campaignId: Number(campaign.id), coin: shared ? Number(campaign.purse_cp) : Number(char.coin_cp) };
+}
+
+/**
+ * The change the DM typed into a coin form (coinFields): what it says now minus what it showed, so coin spent
+ * meanwhile isn't overwritten. Null when the form had no coin fields, as a sheet drawn while the purse was shared.
+ */
+export function postedCoinDelta(ctx: Ctx): number | null {
+  if (ctx.body.gp == null || ctx.body.coin_was == null) {
+    return null;
+  }
+  return coinsFromParts(ctx.postInt('gp'), ctx.postInt('sp'), ctx.postInt('cp')) - ctx.postInt('coin_was');
+}
+
+/** A purse holding $current after postedCoinDelta()'s $delta, kept within what a purse holds. */
+export function purseAfter(current: number, delta: number | null): number {
+  return delta === null ? current : Math.min(MAX_PURSE_CP, Math.max(0, current + delta));
 }

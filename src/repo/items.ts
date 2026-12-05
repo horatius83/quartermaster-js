@@ -1,4 +1,5 @@
 import type { Ctx } from '../http/context.js';
+import { campaignRuleset } from './campaigns.js';
 import type { Category, Item } from './types.js';
 
 export const MAX_TAG_LENGTH = 30;
@@ -68,4 +69,10 @@ export async function withItemTags<T extends Record<string, unknown>>(ctx: Ctx, 
 /** The rows (from withItemTags) carrying every one of $tags. */
 export function havingTags<T extends { tags: string[] }>(rows: T[], tags: readonly string[]): T[] {
   return rows.filter((r) => tags.every((t) => r.tags.includes(t)));
+}
+
+/** Find the current campaign's item by name, or create it in that campaign's system with the given details. */
+export async function findOrCreateItem(ctx: Ctx, name: string, categoryId: number, weight: number, priceCp: number): Promise<Item> {
+  const ruleset = await campaignRuleset(ctx);
+  return (await itemByName(ctx, name, ruleset)) ?? (await createItem(ctx, ruleset, name, categoryId, weight, priceCp));
 }

@@ -2,6 +2,9 @@ import type { Ctx } from './http/context.js';
 import * as admin from './handlers/admin.js';
 import * as auth from './handlers/auth.js';
 import * as campaigns from './handlers/campaigns.js';
+import * as catalog from './handlers/catalog.js';
+import * as dashboard from './handlers/dashboard.js';
+import * as inventory from './handlers/inventory.js';
 import * as party from './handlers/party.js';
 
 export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
@@ -46,20 +49,20 @@ export const ROUTES: readonly Route[] = [
   ['POST', '/dm/campaigns/{id}/delete', campaigns.dmCampaignDelete],
 
   // DM: dashboard & party
-  ['GET', '/dm', notPorted],
+  ['GET', '/dm', dashboard.dmDashboard],
   ['GET', '/dm/party', party.dmParty],
   ['POST', '/dm/party', party.dmPartyCreate],
   ['POST', '/dm/party/{id}/password', party.dmPartyPassword],
   ['POST', '/dm/party/{id}/delete', party.dmPartyDelete],
 
   // DM: inventories
-  ['GET', '/dm/inventory', notPorted],
-  ['GET', '/dm/inventory/{id}', notPorted],
-  ['POST', '/dm/inventory/{id}/give', notPorted],
-  ['POST', '/dm/inventory/{id}/sheet', notPorted],
-  ['POST', '/dm/inv/{id}/qty', notPorted],
-  ['POST', '/dm/inv/{id}/move', notPorted],
-  ['POST', '/dm/inv/{id}/delete', notPorted],
+  ['GET', '/dm/inventory', inventory.dmInventoryIndex],
+  ['GET', '/dm/inventory/{id}', inventory.dmInventory],
+  ['POST', '/dm/inventory/{id}/give', inventory.dmInventoryGive],
+  ['POST', '/dm/inventory/{id}/sheet', inventory.dmInventorySheet],
+  ['POST', '/dm/inv/{id}/qty', inventory.dmInvQty],
+  ['POST', '/dm/inv/{id}/move', inventory.dmInvMove],
+  ['POST', '/dm/inv/{id}/delete', inventory.dmInvDelete],
   ['GET', '/dm/history', notPorted],
   ['GET', '/dm/history/party', notPorted],
   ['GET', '/dm/history/{id}', notPorted],
@@ -89,8 +92,8 @@ export const ROUTES: readonly Route[] = [
   // DM: catalog
   ['GET', '/dm/catalog', notPorted],
   ['POST', '/dm/catalog', notPorted],
-  ['GET', '/dm/catalog/suggest', notPorted],
-  ['GET', '/dm/catalog/details', notPorted],
+  ['GET', '/dm/catalog/suggest', catalog.dmCatalogSuggest],
+  ['GET', '/dm/catalog/details', catalog.dmCatalogDetails],
   ['POST', '/dm/catalog/{id}', notPorted],
   ['POST', '/dm/catalog/{id}/delete', notPorted],
 

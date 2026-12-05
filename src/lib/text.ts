@@ -51,11 +51,16 @@ export function namedWithNotes(name: string, notes: string): string {
 
 /** 2.5 → "2.5 lb", 3 → "3 lb". */
 export function fmtWeight(w: number | string): string {
+  return fmtDecimal2(w) + ' lb';
+}
+
+/** Rounded to 2 places with trailing zeros dropped: 2.50 → "2.5", 3 → "3". */
+export function fmtDecimal2(w: number | string): string {
   // Rounded through the decimal text, so 1.005 comes to 1.01 as PHP's round() makes it (1.005 * 100 is 100.4999…).
   const x = Number(w);
   const scaled = Number(`${x}e2`);
   const n = Number.isFinite(scaled) ? Number(Math.round(scaled) + 'e-2') : Math.round(x * 100) / 100;
-  return n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '') + ' lb';
+  return n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 /** "YYYY-MM-DD HH:MM:SS", in UTC, as stored in every created_at column. */

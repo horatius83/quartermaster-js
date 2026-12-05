@@ -66,3 +66,13 @@ export async function setUpDm(t: TestApp, browser = new Browser(t.app), username
 export function toasts(page: string): string[] {
   return [...page.matchAll(/<p class="toast toast-\w+">([^<]*)<\/p>/g)].map((m) => m[1]!);
 }
+
+/** An htmx post from $browser's page, as the app's hx-post buttons and forms send them. */
+export function hxPost(browser: Browser, path: string, form: Record<string, string> = {}, headers: Record<string, string> = {}) {
+  return browser.agent.post(path).type('form').set({ 'HX-Request': 'true', 'X-CSRF-Token': browser.csrf, ...headers }).send(form);
+}
+
+/** The toasts an htmx response's HX-Trigger header asks for. */
+export function toastsOf(res: { headers: Record<string, string | undefined> }): { message: string; kind: string }[] {
+  return JSON.parse(res.headers['hx-trigger'] ?? '{"qm-toast":{"items":[]}}')['qm-toast'].items;
+}
