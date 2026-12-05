@@ -18,5 +18,7 @@
     "outDir": "dist",
     "sourceMap": true
   },
-  "include": ["src", "test", "vitest.config.ts"]
+  "include": ["src", "test", "vitest.config.ts"],
+  // The end-to-end tests also run code in the browser, so they're checked with the DOM's types (test/e2e/tsconfig.json).
+  "exclude": ["test/e2e"]
 }

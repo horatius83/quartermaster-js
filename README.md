@@ -62,11 +62,31 @@ Open http://localhost:3000. A new database starts at `/setup`, which makes the f
 npm test
 ```
 
-[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, the player's shop, cart and My pack, both sides of requests, loading the SRD items (each status the dashboard shows, skipping a DM's own item, tidying and moving old rows, the refusals) and the catalog's notice, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, the player's shop, cart and My pack, both sides of requests, loading the SRD items (each status the dashboard shows, skipping a DM's own item, tidying and moving old rows, the refusals) and the catalog's notice, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, both test suites included. The *Tests* workflow runs both, and a build, on every pull request.
 
 The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
 
-The PHP repository's Playwright suite still describes the behaviour end to end; it isn't ported yet.
+### End-to-end tests
+
+[Playwright](https://playwright.dev) drives the app in Chromium and Firefox, with the PHP app's end-to-end suite ported scenario for scenario: signing in and who can see what, passwords and their limits, campaigns and their systems, the party and its purse, the DM's pack editing and the item suggestions, the catalog and its tags, stores, their shelves and copies, buying through a cart, selling from a pack, requests, pack history, the admin's pages and SRD loading, and upgrading old databases.
+
+```powershell
+npx playwright install chromium   # once; add firefox for the Firefox runs
+npm run test:e2e
+```
+
+`npm run test:e2e` runs Chromium; `npm run test:e2e:firefox` runs Firefox and `npm run test:e2e:all` both. Arguments after `--` go to Playwright, e.g. `npm run test:e2e -- test/e2e/shop.spec.ts --headed`. `npm run test:e2e:report` shows the last HTML report, with a trace of each failed test.
+
+How the harness works (`test/e2e/harness/`):
+
+- **One server per worker.** Playwright starts the app (`node --import tsx src/server.ts`) once for each of its workers, four by default (`QM_E2E_WORKERS` changes it), on ports 8199, 8200, … (`QM_E2E_PORT` moves the first), each on its own SQLite file in the temp folder (`/dev/shm` on Linux). Every setting is passed in, so a `.env` file doesn't change them. A port already in use stops the run rather than reusing whatever listens there.
+- **A fresh database for every test.** Global setup builds two template databases with the app's own code: the demo seed (`harness/seed-demo.ts`: an admin, a DM, two campaigns, five players, a catalog and five stores) and an empty install. Before each test, the worker's database is overwritten from a template with SQLite's backup API, which works while the server holds the file open; the server's next query sees the new contents. That takes milliseconds, so tests run fully in parallel.
+- **No test-only code in the app.** The alternative, one server switching databases on a request header, would put a database switch into the production app. Separate servers keep the app unchanged apart from one setting the PHP app had too, `SUGGEST_BROWSE_MAX`, which the tests lower to 4 so the demo's short categories reach "Show more". The checks that look at a database directly (upgrading old databases, the bundled SRD data, a hand-made session, misfiled SRD items) run the app's own modules inside the test process.
+
+The specs are the PHP suite's, with the same scenarios and assertions. The checks the PHP suite ran as PHP scripts are TypeScript here (`harness/harness.ts`) and return promises, so their tests `await` them. Where the port answers differently without the difference mattering (Express answers a cached asset's revalidation with `304 Not Modified`), the test says so in a comment.
+
+On Windows, Playwright's Firefox sometimes hangs for 30 seconds while closing a test's browser context, so that test fails at teardown after its steps passed ("Tearing down "context" exceeded the test timeout"). The PHP suite does the same on the same machine, and it happens more with more workers: `$env:QM_E2E_WORKERS = 2` makes it rare. Chromium did it once, in the first of several runs. The *End-to-end tests* workflow (`.github/workflows/e2e.yml`) runs both browsers on Linux, and keeps the traces of failed tests as an artifact.
+
 
 ## Deploying to Hostinger
 
@@ -104,6 +124,7 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 | `CLIENT_IP_HEADER` | none | a CDN's real-address header, e.g. `cf-connecting-ip` |
 | `PASSWORD_COST` | 10 (PHP's default) | bcrypt cost; the tests use 4 |
 | `CAMPAIGN_NAME` | none | names the campaign upgrade 002 makes |
+| `SUGGEST_BROWSE_MAX` | 300 | how many items browsing a category on the give and stock forms lists at once (the end-to-end tests use 4) |
 | `DEBUG` | off | show error details |
 
 ## Differences from the PHP app
@@ -133,6 +154,7 @@ data/              the SRD spell lists and items, as JSON
 sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-*.sql, unchanged from the PHP app
 public/assets/     CSS, app.js, htmx, fonts and the SRD notices, unchanged from the PHP app
 test/              Vitest tests, and fixtures/
+test/e2e/          Playwright tests and their harness; playwright.config.ts sits at the root
 ```
 
 ### How a request runs
