@@ -1,0 +1,65 @@
+// Rows as the queries return them. Columns are the schema's; numbers come back as numbers from both drivers.
+
+export type Role = 'admin' | 'dm' | 'player';
+
+export interface User {
+  id: number;
+  username: string;
+  role: Role;
+  session_version: number;
+}
+
+export interface UserWithHash extends User {
+  password_hash: string;
+  created_at: string;
+}
+
+export interface Campaign {
+  id: number;
+  owner_user_id: number | null;
+  name: string;
+  ruleset: string;
+  ruleset_open: number;
+  shared_purse: number;
+  purse_cp: number;
+  created_at: string;
+}
+
+export interface CampaignSummary extends Campaign {
+  character_count: number;
+  store_count: number;
+  stash_count: number;
+}
+
+export interface Character {
+  id: number;
+  campaign_id: number;
+  user_id: number | null;
+  name: string;
+  class_label: string;
+  coin_cp: number;
+  carry_capacity: number;
+  created_at: string;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  slug: string;
+}
+
+export interface Item {
+  id: number;
+  ruleset: string;
+  name: string;
+  category_id: number;
+  weight: number;
+  price_cp: number;
+  description: string | null;
+}
+
+/** An item reference as the history log takes it: its id under item_id, and its name. */
+export interface LoggedItem {
+  item_id: number;
+  name: string;
+}

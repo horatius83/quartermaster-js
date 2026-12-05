@@ -1,0 +1,10 @@
+node_modules/
+dist/
+storage/
+*.sqlite
+.env
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+coverage/

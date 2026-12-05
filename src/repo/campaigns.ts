@@ -1,0 +1,166 @@
+// Characters, stores, carts and history belong to a campaign. The lookups here only see the current one (the DM's chosen
+// campaign, or a player's own), so an id from another campaign reads as "not found". Each DM sees only the campaigns
+// they own, so another DM's campaign reads as "not found" too.
+
+import { currentUser } from '../auth/session.js';
+import type { Ctx } from '../http/context.js';
+import { DbError } from '../db/index.js';
+import { now } from '../lib/text.js';
+import { createItem, itemByName, setItemTags, withItemTags } from './items.js';
+import type { Campaign, CampaignSummary, Item } from './types.js';
+
+/** The systems a campaign can play, as stored → shown. A campaign's is chosen when it starts and never changes (but see settleCampaignSystem). */
+export const CAMPAIGN_RULESETS: Readonly<Record<string, string>> = {
+  '5e': '5e',
+  '3.5e': '3.5e',
+  pf1e: 'Pathfinder 1e',
+  pf2e: 'Pathfinder 2e',
+};
+export const DEFAULT_RULESET = '5e';
+
+export function isRuleset(value: string): boolean {
+  return Object.hasOwn(CAMPAIGN_RULESETS, value);
+}
+
+/** A system's name as shown to people. */
+export function rulesetLabel(ruleset: string): string {
+  return isRuleset(ruleset) ? CAMPAIGN_RULESETS[ruleset]! : ruleset;
+}
+
+/** The signed-in user's id, which owns the campaigns a DM sees. */
+export async function ownerId(ctx: Ctx): Promise<number> {
+  return Number((await currentUser(ctx))?.id ?? 0);
+}
+
+export async function campaigns(ctx: Ctx): Promise<CampaignSummary[]> {
+  return ctx.db.all<CampaignSummary>(
+    `SELECT c.*,
+            (SELECT COUNT(*) FROM characters ch WHERE ch.campaign_id = c.id) AS character_count,
+            (SELECT COUNT(*) FROM stores s WHERE s.campaign_id = c.id) AS store_count,
+            (SELECT COUNT(*) FROM party_items pi WHERE pi.campaign_id = c.id) AS stash_count
+       FROM campaigns c WHERE c.owner_user_id = ? ORDER BY c.name, c.id`,
+    [await ownerId(ctx)],
+  );
+}
+
+/** Id and name of every campaign this DM runs, for the sidebar's campaign menu. */
+export async function campaignNames(ctx: Ctx): Promise<{ id: number; name: string }[]> {
+  return ctx.db.all('SELECT id, name FROM campaigns WHERE owner_user_id = ? ORDER BY name, id', [await ownerId(ctx)]);
+}
+
+/** One of this DM's campaigns. */
+export async function campaignById(ctx: Ctx, id: number): Promise<Campaign | null> {
+  return ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?', [id, await ownerId(ctx)]);
+}
+
+export async function createCampaign(ctx: Ctx, name: string, ownerUserId: number, ruleset: string = DEFAULT_RULESET): Promise<number> {
+  const { insertId } = await ctx.db.run('INSERT INTO campaigns (owner_user_id, name, ruleset, ruleset_open, created_at) VALUES (?, ?, ?, 0, ?)', [
+    ownerUserId,
+    name,
+    ruleset,
+    now(),
+  ]);
+  return insertId;
+}
+
+/** The system picked on a form, if it's one a campaign can play. */
+export function postedCampaignRuleset(ctx: Ctx): string {
+  const ruleset = ctx.postStr('ruleset', 10);
+  return isRuleset(ruleset) ? ruleset : DEFAULT_RULESET;
+}
+
+/** The campaign being viewed: the one the DM last picked (or the first), or the player's character's. */
+export async function currentCampaign(ctx: Ctx): Promise<Campaign | null> {
+  if (ctx.campaignCache !== undefined) return ctx.campaignCache;
+  const user = await currentUser(ctx);
+  if (!user) {
+    return null; // not cached: login may happen later in this request
+  }
+  if (user.role === 'player') {
+    return (ctx.campaignCache = await ctx.db.one<Campaign>(
+      'SELECT cp.* FROM campaigns cp JOIN characters ch ON ch.campaign_id = cp.id WHERE ch.user_id = ?',
+      [user.id],
+    ));
+  }
+  if (user.role !== 'dm') {
+    return (ctx.campaignCache = null); // the admin runs no campaigns
+  }
+  const campaign =
+    (await campaignById(ctx, Number(ctx.session.campaign_id ?? 0))) ??
+    (await ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE owner_user_id = ? ORDER BY id LIMIT 1', [user.id]));
+  if (!campaign) {
+    // A new DM login, or one whose campaigns the admin handed on, starts one under Campaigns and picks its system there
+    // (see requireDm). Not cached, since that campaign may be created later in this request.
+    return null;
+  }
+  ctx.session.campaign_id = Number(campaign.id);
+  return (ctx.campaignCache = campaign);
+}
+
+export async function campaignId(ctx: Ctx): Promise<number> {
+  return Number((await currentCampaign(ctx))?.id ?? 0);
+}
+
+/** The system the current campaign plays. */
+export async function campaignRuleset(ctx: Ctx): Promise<string> {
+  return (await currentCampaign(ctx))?.ruleset ?? DEFAULT_RULESET;
+}
+
+/** The DM picks which campaign the other DM screens show. */
+export function switchCampaign(ctx: Ctx, id: number): void {
+  ctx.session.campaign_id = id;
+  ctx.campaignCache = undefined;
+}
+
+/**
+ * Say which system a campaign from before systems really plays, which can only happen once. Call inside a transaction.
+ * The upgrade labelled everything 5e, so the items this campaign uses (in its packs, its party stash, on its shelves, in
+ * its carts, its sales and its history) are copied into the chosen system, and the campaign moves to the copies. Only
+ * those: the shared catalog also holds other DMs' items, which aren't this campaign's to take along. The originals stay,
+ * since other campaigns may really be 5e, and a name the chosen system already has means that item. Returns how many
+ * items were copied.
+ */
+export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset: string): Promise<number> {
+  const db = ctx.db;
+  let copied = 0;
+  if (ruleset !== campaign.ruleset) {
+    const id = Number(campaign.id);
+    const used = await db.all<Item>(
+      `SELECT * FROM items WHERE ruleset = ? AND id IN (
+           SELECT inv.item_id FROM inventory inv JOIN characters ch ON ch.id = inv.character_id WHERE ch.campaign_id = ?
+           UNION SELECT pi.item_id FROM party_items pi WHERE pi.campaign_id = ?
+           UNION SELECT st.item_id FROM store_stock st JOIN stores s ON s.id = st.store_id WHERE s.campaign_id = ?
+           UNION SELECT ci.item_id FROM cart_items ci JOIN carts c ON c.id = ci.cart_id JOIN stores s ON s.id = c.store_id WHERE s.campaign_id = ?
+           UNION SELECT sa.item_id FROM sales sa JOIN characters ch ON ch.id = sa.character_id WHERE ch.campaign_id = ?
+           UNION SELECT l.item_id FROM inventory_log l WHERE l.campaign_id = ?)`,
+      [campaign.ruleset, id, id, id, id, id, id],
+    );
+    for (const item of await withItemTags(ctx, used as unknown as (Item & Record<string, unknown>)[])) {
+      let copy = await itemByName(ctx, item.name, ruleset);
+      if (!copy) {
+        try {
+          copy = await createItem(ctx, ruleset, item.name, Number(item.category_id), Number(item.weight), Number(item.price_cp), item.description ?? '');
+          await setItemTags(ctx, Number(copy.id), item.tags);
+          copied++;
+        } catch (e) {
+          // Another DM's campaign copied the same name just now: use theirs.
+          if (!(e instanceof DbError)) throw e;
+          copy = await itemByName(ctx, item.name, ruleset);
+          if (!copy) throw e;
+        }
+      }
+      const move = [Number(copy.id), Number(item.id), id];
+      await db.run('UPDATE inventory SET item_id = ? WHERE item_id = ? AND character_id IN (SELECT id FROM characters WHERE campaign_id = ?)', move);
+      await db.run('UPDATE party_items SET item_id = ? WHERE item_id = ? AND campaign_id = ?', move);
+      await db.run('UPDATE store_stock SET item_id = ? WHERE item_id = ? AND store_id IN (SELECT id FROM stores WHERE campaign_id = ?)', move);
+      await db.run(
+        'UPDATE cart_items SET item_id = ? WHERE item_id = ? AND cart_id IN (SELECT c.id FROM carts c JOIN stores s ON s.id = c.store_id WHERE s.campaign_id = ?)',
+        move,
+      );
+      await db.run('UPDATE sales SET item_id = ? WHERE item_id = ? AND character_id IN (SELECT id FROM characters WHERE campaign_id = ?)', move);
+      await db.run('UPDATE inventory_log SET item_id = ? WHERE item_id = ? AND campaign_id = ?', move);
+    }
+  }
+  await db.run('UPDATE campaigns SET ruleset = ?, ruleset_open = 0 WHERE id = ?', [ruleset, campaign.id]);
+  return copied;
+}

@@ -1,0 +1,1773 @@
+{
+  "notice": "Open Game Content from the System Reference Document, used under the Open Game License 1.0a: the whole of this file is Open Game Content, and the license and copyright notice are in public/assets/srd-notices.txt. Each item has its name, category (by slug), weight in lb, price, tags and description. Weights and damage are for Medium versions. The SRD's magic item tables also price some masterwork weapons and armor of special materials (adamantine, mithral, darkwood, cold iron, alchemical silver, dragonhide) that it marks as nonmagical. They're here, after the other weapons and armor, at the tables' full prices, with their base item's stats; masterwork takes 1 off armor's check penalty.",
+  "items": [
+    {
+      "name": "Gauntlet",
+      "category": "weapon",
+      "weight": 1,
+      "price": "2 gp",
+      "tags": ["light", "melee", "simple"],
+      "description": "1d3 bludgeoning (Small: 1d2). Critical ×2. Lets unarmed strikes deal lethal damage. Cost and weight are for one gauntlet."
+    },
+    {
+      "name": "Dagger",
+      "category": "weapon",
+      "weight": 1,
+      "price": "2 gp",
+      "tags": ["light", "melee", "simple", "thrown"],
+      "description": "1d4 piercing or slashing (Small: 1d3). Critical 19-20/×2. Range increment 10 ft. +2 on Sleight of Hand checks to conceal it."
+    },
+    {
+      "name": "Punching dagger",
+      "category": "weapon",
+      "weight": 1,
+      "price": "2 gp",
+      "tags": ["light", "melee", "simple"],
+      "description": "1d4 piercing (Small: 1d3). Critical ×3."
+    },
+    {
+      "name": "Spiked gauntlet",
+      "category": "weapon",
+      "weight": 1,
+      "price": "5 gp",
+      "tags": ["light", "melee", "simple"],
+      "description": "1d4 piercing (Small: 1d3). Critical ×2. Can’t be disarmed. Counts as an armed attack."
+    },
+    {
+      "name": "Light mace",
+      "category": "weapon",
+      "weight": 4,
+      "price": "5 gp",
+      "tags": ["light", "melee", "simple"],
+      "description": "1d6 bludgeoning (Small: 1d4). Critical ×2."
+    },
+    {
+      "name": "Sickle",
+      "category": "weapon",
+      "weight": 2,
+      "price": "6 gp",
+      "tags": ["light", "melee", "simple"],
+      "description": "1d6 slashing (Small: 1d4). Critical ×2."
+    },
+    {
+      "name": "Club",
+      "category": "weapon",
+      "weight": 3,
+      "price": "0",
+      "tags": ["melee", "one-handed", "simple", "thrown"],
+      "description": "1d6 bludgeoning (Small: 1d4). Critical ×2. Range increment 10 ft."
+    },
+    {
+      "name": "Heavy mace",
+      "category": "weapon",
+      "weight": 8,
+      "price": "12 gp",
+      "tags": ["melee", "one-handed", "simple"],
+      "description": "1d8 bludgeoning (Small: 1d6). Critical ×2."
+    },
+    {
+      "name": "Morningstar",
+      "category": "weapon",
+      "weight": 6,
+      "price": "8 gp",
+      "tags": ["melee", "one-handed", "simple"],
+      "description": "1d8 bludgeoning and piercing (Small: 1d6). Critical ×2."
+    },
+    {
+      "name": "Shortspear",
+      "category": "weapon",
+      "weight": 3,
+      "price": "1 gp",
+      "tags": ["melee", "one-handed", "simple", "thrown"],
+      "description": "1d6 piercing (Small: 1d4). Critical ×2. Range increment 20 ft."
+    },
+    {
+      "name": "Longspear",
+      "category": "weapon",
+      "weight": 9,
+      "price": "5 gp",
+      "tags": ["melee", "reach", "simple", "two-handed"],
+      "description": "1d8 piercing (Small: 1d6). Critical ×3. Reach. Double damage when set against a charge."
+    },
+    {
+      "name": "Quarterstaff",
+      "category": "weapon",
+      "weight": 4,
+      "price": "0",
+      "tags": ["double", "melee", "simple", "two-handed"],
+      "description": "1d6/1d6 bludgeoning (Small: 1d4/1d4). Critical ×2. Double weapon."
+    },
+    {
+      "name": "Spear",
+      "category": "weapon",
+      "weight": 6,
+      "price": "2 gp",
+      "tags": ["melee", "simple", "thrown", "two-handed"],
+      "description": "1d8 piercing (Small: 1d6). Critical ×3. Range increment 20 ft. Double damage when set against a charge."
+    },
+    {
+      "name": "Heavy crossbow",
+      "category": "weapon",
+      "weight": 8,
+      "price": "50 gp",
+      "tags": ["ranged", "simple"],
+      "description": "1d10 piercing (Small: 1d8). Critical 19-20/×2. Range increment 120 ft. Loading is a full-round action."
+    },
+    {
+      "name": "Light crossbow",
+      "category": "weapon",
+      "weight": 4,
+      "price": "35 gp",
+      "tags": ["ranged", "simple"],
+      "description": "1d8 piercing (Small: 1d6). Critical 19-20/×2. Range increment 80 ft. Loading is a move action."
+    },
+    {
+      "name": "Dart",
+      "category": "weapon",
+      "weight": 0.5,
+      "price": "5 sp",
+      "tags": ["ranged", "simple", "thrown"],
+      "description": "1d4 piercing (Small: 1d3). Critical ×2. Range increment 20 ft."
+    },
+    {
+      "name": "Javelin",
+      "category": "weapon",
+      "weight": 2,
+      "price": "1 gp",
+      "tags": ["ranged", "simple", "thrown"],
+      "description": "1d6 piercing (Small: 1d4). Critical ×2. Range increment 30 ft."
+    },
+    {
+      "name": "Sling",
+      "category": "weapon",
+      "weight": 0,
+      "price": "0",
+      "tags": ["ranged", "simple"],
+      "description": "1d4 bludgeoning (Small: 1d3). Critical ×2. Range increment 50 ft."
+    },
+    {
+      "name": "Throwing axe",
+      "category": "weapon",
+      "weight": 2,
+      "price": "8 gp",
+      "tags": ["light", "martial", "melee", "thrown"],
+      "description": "1d6 slashing (Small: 1d4). Critical ×2. Range increment 10 ft."
+    },
+    {
+      "name": "Light hammer",
+      "category": "weapon",
+      "weight": 2,
+      "price": "1 gp",
+      "tags": ["light", "martial", "melee", "thrown"],
+      "description": "1d4 bludgeoning (Small: 1d3). Critical ×2. Range increment 20 ft."
+    },
+    {
+      "name": "Handaxe",
+      "category": "weapon",
+      "weight": 3,
+      "price": "6 gp",
+      "tags": ["light", "martial", "melee"],
+      "description": "1d6 slashing (Small: 1d4). Critical ×3."
+    },
+    {
+      "name": "Kukri",
+      "category": "weapon",
+      "weight": 2,
+      "price": "8 gp",
+      "tags": ["light", "martial", "melee"],
+      "description": "1d4 slashing (Small: 1d3). Critical 18-20/×2."
+    },
+    {
+      "name": "Light pick",
+      "category": "weapon",
+      "weight": 3,
+      "price": "4 gp",
+      "tags": ["light", "martial", "melee"],
+      "description": "1d4 piercing (Small: 1d3). Critical ×4."
+    },
+    {
+      "name": "Sap",
+      "category": "weapon",
+      "weight": 2,
+      "price": "1 gp",
+      "tags": ["light", "martial", "melee"],
+      "description": "1d6 bludgeoning (Small: 1d4). Critical ×2. Deals nonlethal damage."
+    },
+    {
+      "name": "Short sword",
+      "category": "weapon",
+      "weight": 2,
+      "price": "10 gp",
+      "tags": ["light", "martial", "melee"],
+      "description": "1d6 piercing (Small: 1d4). Critical 19-20/×2."
+    },
+    {
+      "name": "Battleaxe",
+      "category": "weapon",
+      "weight": 6,
+      "price": "10 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d8 slashing (Small: 1d6). Critical ×3."
+    },
+    {
+      "name": "Flail",
+      "category": "weapon",
+      "weight": 5,
+      "price": "8 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d8 bludgeoning (Small: 1d6). Critical ×2. +2 on opposed disarm rolls. Can make trip attacks."
+    },
+    {
+      "name": "Longsword",
+      "category": "weapon",
+      "weight": 4,
+      "price": "15 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d8 slashing (Small: 1d6). Critical 19-20/×2."
+    },
+    {
+      "name": "Heavy pick",
+      "category": "weapon",
+      "weight": 6,
+      "price": "8 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d6 piercing (Small: 1d4). Critical ×4."
+    },
+    {
+      "name": "Rapier",
+      "category": "weapon",
+      "weight": 2,
+      "price": "20 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d6 piercing (Small: 1d4). Critical 18-20/×2. Usable with Weapon Finesse."
+    },
+    {
+      "name": "Scimitar",
+      "category": "weapon",
+      "weight": 4,
+      "price": "15 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d6 slashing (Small: 1d4). Critical 18-20/×2."
+    },
+    {
+      "name": "Trident",
+      "category": "weapon",
+      "weight": 4,
+      "price": "15 gp",
+      "tags": ["martial", "melee", "one-handed", "thrown"],
+      "description": "1d8 piercing (Small: 1d6). Critical ×2. Range increment 10 ft."
+    },
+    {
+      "name": "Warhammer",
+      "category": "weapon",
+      "weight": 5,
+      "price": "12 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d8 bludgeoning (Small: 1d6). Critical ×3."
+    },
+    {
+      "name": "Falchion",
+      "category": "weapon",
+      "weight": 8,
+      "price": "75 gp",
+      "tags": ["martial", "melee", "two-handed"],
+      "description": "2d4 slashing (Small: 1d6). Critical 18-20/×2."
+    },
+    {
+      "name": "Glaive",
+      "category": "weapon",
+      "weight": 10,
+      "price": "8 gp",
+      "tags": ["martial", "melee", "reach", "two-handed"],
+      "description": "1d10 slashing (Small: 1d8). Critical ×3. Reach."
+    },
+    {
+      "name": "Greataxe",
+      "category": "weapon",
+      "weight": 12,
+      "price": "20 gp",
+      "tags": ["martial", "melee", "two-handed"],
+      "description": "1d12 slashing (Small: 1d10). Critical ×3."
+    },
+    {
+      "name": "Greatclub",
+      "category": "weapon",
+      "weight": 8,
+      "price": "5 gp",
+      "tags": ["martial", "melee", "two-handed"],
+      "description": "1d10 bludgeoning (Small: 1d8). Critical ×2."
+    },
+    {
+      "name": "Heavy flail",
+      "category": "weapon",
+      "weight": 10,
+      "price": "15 gp",
+      "tags": ["martial", "melee", "two-handed"],
+      "description": "1d10 bludgeoning (Small: 1d8). Critical 19-20/×2. +2 on opposed disarm rolls. Can make trip attacks."
+    },
+    {
+      "name": "Greatsword",
+      "category": "weapon",
+      "weight": 8,
+      "price": "50 gp",
+      "tags": ["martial", "melee", "two-handed"],
+      "description": "2d6 slashing (Small: 1d10). Critical 19-20/×2."
+    },
+    {
+      "name": "Guisarme",
+      "category": "weapon",
+      "weight": 12,
+      "price": "9 gp",
+      "tags": ["martial", "melee", "reach", "two-handed"],
+      "description": "2d4 slashing (Small: 1d6). Critical ×3. Reach. Can make trip attacks."
+    },
+    {
+      "name": "Halberd",
+      "category": "weapon",
+      "weight": 12,
+      "price": "10 gp",
+      "tags": ["martial", "melee", "two-handed"],
+      "description": "1d10 piercing or slashing (Small: 1d8). Critical ×3. Double damage when set against a charge. Can make trip attacks."
+    },
+    {
+      "name": "Lance",
+      "category": "weapon",
+      "weight": 10,
+      "price": "10 gp",
+      "tags": ["martial", "melee", "reach", "two-handed"],
+      "description": "1d8 piercing (Small: 1d6). Critical ×3. Reach. Double damage from a charging mount. One-handed while mounted."
+    },
+    {
+      "name": "Ranseur",
+      "category": "weapon",
+      "weight": 12,
+      "price": "10 gp",
+      "tags": ["martial", "melee", "reach", "two-handed"],
+      "description": "2d4 piercing (Small: 1d6). Critical ×3. Reach. +2 on opposed disarm rolls."
+    },
+    {
+      "name": "Scythe",
+      "category": "weapon",
+      "weight": 10,
+      "price": "18 gp",
+      "tags": ["martial", "melee", "two-handed"],
+      "description": "2d4 piercing or slashing (Small: 1d6). Critical ×4. Can make trip attacks."
+    },
+    {
+      "name": "Longbow",
+      "category": "weapon",
+      "weight": 3,
+      "price": "75 gp",
+      "tags": ["martial", "ranged"],
+      "description": "1d8 piercing (Small: 1d6). Critical ×3. Range increment 100 ft."
+    },
+    {
+      "name": "Composite longbow",
+      "category": "weapon",
+      "weight": 3,
+      "price": "100 gp",
+      "tags": ["martial", "ranged"],
+      "description": "1d8 piercing (Small: 1d6). Critical ×3. Range increment 110 ft. Each point of Strength bonus the bow is built for adds 100 gp."
+    },
+    {
+      "name": "Shortbow",
+      "category": "weapon",
+      "weight": 2,
+      "price": "30 gp",
+      "tags": ["martial", "ranged"],
+      "description": "1d6 piercing (Small: 1d4). Critical ×3. Range increment 60 ft."
+    },
+    {
+      "name": "Composite shortbow",
+      "category": "weapon",
+      "weight": 2,
+      "price": "75 gp",
+      "tags": ["martial", "ranged"],
+      "description": "1d6 piercing (Small: 1d4). Critical ×3. Range increment 70 ft. Each point of Strength bonus the bow is built for adds 75 gp."
+    },
+    {
+      "name": "Kama",
+      "category": "weapon",
+      "weight": 2,
+      "price": "2 gp",
+      "tags": ["exotic", "light", "melee"],
+      "description": "1d6 slashing (Small: 1d4). Critical ×2. Monk weapon. Can make trip attacks."
+    },
+    {
+      "name": "Nunchaku",
+      "category": "weapon",
+      "weight": 2,
+      "price": "2 gp",
+      "tags": ["exotic", "light", "melee"],
+      "description": "1d6 bludgeoning (Small: 1d4). Critical ×2. Monk weapon. +2 on opposed disarm rolls."
+    },
+    {
+      "name": "Sai",
+      "category": "weapon",
+      "weight": 1,
+      "price": "1 gp",
+      "tags": ["exotic", "light", "melee", "thrown"],
+      "description": "1d4 bludgeoning (Small: 1d3). Critical ×2. Range increment 10 ft. Monk weapon. +4 on opposed disarm rolls."
+    },
+    {
+      "name": "Siangham",
+      "category": "weapon",
+      "weight": 1,
+      "price": "3 gp",
+      "tags": ["exotic", "light", "melee"],
+      "description": "1d6 piercing (Small: 1d4). Critical ×2. Monk weapon."
+    },
+    {
+      "name": "Bastard sword",
+      "category": "weapon",
+      "weight": 6,
+      "price": "35 gp",
+      "tags": ["exotic", "melee", "one-handed"],
+      "description": "1d10 slashing (Small: 1d8). Critical 19-20/×2."
+    },
+    {
+      "name": "Dwarven waraxe",
+      "category": "weapon",
+      "weight": 8,
+      "price": "30 gp",
+      "tags": ["exotic", "melee", "one-handed"],
+      "description": "1d10 slashing (Small: 1d8). Critical ×3."
+    },
+    {
+      "name": "Whip",
+      "category": "weapon",
+      "weight": 2,
+      "price": "1 gp",
+      "tags": ["exotic", "melee", "one-handed", "reach"],
+      "description": "1d3 slashing (Small: 1d2). Critical ×2. Deals nonlethal damage. Reach."
+    },
+    {
+      "name": "Orc double axe",
+      "category": "weapon",
+      "weight": 15,
+      "price": "60 gp",
+      "tags": ["double", "exotic", "melee", "two-handed"],
+      "description": "1d8/1d8 slashing (Small: 1d6/1d6). Critical ×3. Double weapon."
+    },
+    {
+      "name": "Spiked chain",
+      "category": "weapon",
+      "weight": 10,
+      "price": "25 gp",
+      "tags": ["exotic", "melee", "reach", "two-handed"],
+      "description": "2d4 piercing (Small: 1d6). Critical ×2. Reach, and usable against adjacent foes. +2 on opposed disarm rolls. Can make trip attacks."
+    },
+    {
+      "name": "Dire flail",
+      "category": "weapon",
+      "weight": 10,
+      "price": "90 gp",
+      "tags": ["double", "exotic", "melee", "two-handed"],
+      "description": "1d8/1d8 bludgeoning (Small: 1d6/1d6). Critical ×2. Double weapon. +2 on opposed disarm rolls. Can make trip attacks."
+    },
+    {
+      "name": "Gnome hooked hammer",
+      "category": "weapon",
+      "weight": 6,
+      "price": "20 gp",
+      "tags": ["double", "exotic", "melee", "two-handed"],
+      "description": "1d8/1d6 bludgeoning/piercing (Small: 1d6/1d4). Critical ×3/×4. Double weapon. Can make trip attacks."
+    },
+    {
+      "name": "Two-bladed sword",
+      "category": "weapon",
+      "weight": 10,
+      "price": "100 gp",
+      "tags": ["double", "exotic", "melee", "two-handed"],
+      "description": "1d8/1d8 slashing (Small: 1d6/1d6). Critical 19-20/×2. Double weapon."
+    },
+    {
+      "name": "Dwarven urgrosh",
+      "category": "weapon",
+      "weight": 12,
+      "price": "50 gp",
+      "tags": ["double", "exotic", "melee", "two-handed"],
+      "description": "1d8/1d6 slashing or piercing (Small: 1d6/1d4). Critical ×3. Double weapon."
+    },
+    {
+      "name": "Bolas",
+      "category": "weapon",
+      "weight": 2,
+      "price": "5 gp",
+      "tags": ["exotic", "ranged", "thrown"],
+      "description": "1d4 bludgeoning (Small: 1d3). Critical ×2. Range increment 10 ft. Deals nonlethal damage. Can make ranged trip attacks."
+    },
+    {
+      "name": "Hand crossbow",
+      "category": "weapon",
+      "weight": 2,
+      "price": "100 gp",
+      "tags": ["exotic", "ranged"],
+      "description": "1d4 piercing (Small: 1d3). Critical 19-20/×2. Range increment 30 ft. Loading is a move action."
+    },
+    {
+      "name": "Repeating heavy crossbow",
+      "category": "weapon",
+      "weight": 12,
+      "price": "400 gp",
+      "tags": ["exotic", "ranged"],
+      "description": "1d10 piercing (Small: 1d8). Critical 19-20/×2. Range increment 120 ft. Holds 5 bolts. Reloads with a free action."
+    },
+    {
+      "name": "Repeating light crossbow",
+      "category": "weapon",
+      "weight": 6,
+      "price": "250 gp",
+      "tags": ["exotic", "ranged"],
+      "description": "1d8 piercing (Small: 1d6). Critical 19-20/×2. Range increment 80 ft. Holds 5 bolts. Reloads with a free action."
+    },
+    {
+      "name": "Net",
+      "category": "weapon",
+      "weight": 6,
+      "price": "20 gp",
+      "tags": ["exotic", "ranged", "thrown"],
+      "description": "Ranged touch attack, 10 ft maximum range. Entangles the target. Escape Artist DC 20, or burst with Strength DC 25."
+    },
+    {
+      "name": "Shuriken (5)",
+      "category": "weapon",
+      "weight": 0.5,
+      "price": "1 gp",
+      "tags": ["exotic", "ranged", "thrown"],
+      "description": "1d2 piercing (Small: 1). Critical ×2. Range increment 10 ft. Treated as ammunition for drawing and for what happens after throwing."
+    },
+    {
+      "name": "Silver dagger, masterwork",
+      "category": "weapon",
+      "weight": 1,
+      "price": "322 gp",
+      "tags": ["light", "melee", "simple", "thrown"],
+      "description": "1d4 piercing or slashing (Small: 1d3), with -1 on damage rolls for alchemical silver (minimum 1). Critical 19-20/×2. Range increment 10 ft. This masterwork alchemical silver dagger is nonmagical. As a masterwork weapon, it has a +1 enhancement bonus on attack rolls."
+    },
+    {
+      "name": "Cold iron longsword, masterwork",
+      "category": "weapon",
+      "weight": 4,
+      "price": "330 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d8 slashing (Small: 1d6). Critical 19-20/×2. This nonmagical longsword is crafted out of cold iron. As a masterwork weapon, it has a +1 enhancement bonus on attack rolls."
+    },
+    {
+      "name": "Adamantine dagger",
+      "category": "weapon",
+      "weight": 1,
+      "price": "3002 gp",
+      "tags": ["light", "melee", "simple", "thrown"],
+      "description": "1d4 piercing or slashing (Small: 1d3). Critical 19-20/×2. Range increment 10 ft. This nonmagical dagger is made out of adamantine. As a masterwork weapon, it has a +1 enhancement bonus on attack rolls."
+    },
+    {
+      "name": "Adamantine battleaxe",
+      "category": "weapon",
+      "weight": 6,
+      "price": "3010 gp",
+      "tags": ["martial", "melee", "one-handed"],
+      "description": "1d8 slashing (Small: 1d6). Critical ×3. This nonmagical axe is made out of adamantine. As a masterwork weapon, it has a +1 enhancement bonus on attack rolls."
+    },
+    {
+      "name": "Padded armor",
+      "category": "armor",
+      "weight": 10,
+      "price": "5 gp",
+      "tags": ["light"],
+      "description": "+1 AC. Max Dex +8. Armor check penalty 0. Arcane spell failure 5%. Speed 30 ft (Medium), 20 ft (Small)."
+    },
+    {
+      "name": "Leather armor",
+      "category": "armor",
+      "weight": 15,
+      "price": "10 gp",
+      "tags": ["light"],
+      "description": "+2 AC. Max Dex +6. Armor check penalty 0. Arcane spell failure 10%. Speed 30 ft (Medium), 20 ft (Small)."
+    },
+    {
+      "name": "Studded leather armor",
+      "category": "armor",
+      "weight": 20,
+      "price": "25 gp",
+      "tags": ["light"],
+      "description": "+3 AC. Max Dex +5. Armor check penalty -1. Arcane spell failure 15%. Speed 30 ft (Medium), 20 ft (Small)."
+    },
+    {
+      "name": "Chain shirt",
+      "category": "armor",
+      "weight": 25,
+      "price": "100 gp",
+      "tags": ["light"],
+      "description": "+4 AC. Max Dex +4. Armor check penalty -2. Arcane spell failure 20%. Speed 30 ft (Medium), 20 ft (Small)."
+    },
+    {
+      "name": "Hide armor",
+      "category": "armor",
+      "weight": 25,
+      "price": "15 gp",
+      "tags": ["medium"],
+      "description": "+3 AC. Max Dex +4. Armor check penalty -3. Arcane spell failure 20%. Speed 20 ft (Medium), 15 ft (Small)."
+    },
+    {
+      "name": "Scale mail",
+      "category": "armor",
+      "weight": 30,
+      "price": "50 gp",
+      "tags": ["medium"],
+      "description": "+4 AC. Max Dex +3. Armor check penalty -4. Arcane spell failure 25%. Speed 20 ft (Medium), 15 ft (Small)."
+    },
+    {
+      "name": "Chain mail",
+      "category": "armor",
+      "weight": 40,
+      "price": "150 gp",
+      "tags": ["medium"],
+      "description": "+5 AC. Max Dex +2. Armor check penalty -5. Arcane spell failure 30%. Speed 20 ft (Medium), 15 ft (Small)."
+    },
+    {
+      "name": "Breastplate",
+      "category": "armor",
+      "weight": 30,
+      "price": "200 gp",
+      "tags": ["medium"],
+      "description": "+5 AC. Max Dex +3. Armor check penalty -4. Arcane spell failure 25%. Speed 20 ft (Medium), 15 ft (Small)."
+    },
+    {
+      "name": "Splint mail",
+      "category": "armor",
+      "weight": 45,
+      "price": "200 gp",
+      "tags": ["heavy"],
+      "description": "+6 AC. Max Dex +0. Armor check penalty -7. Arcane spell failure 40%. Speed 20 ft (Medium), 15 ft (Small)."
+    },
+    {
+      "name": "Banded mail",
+      "category": "armor",
+      "weight": 35,
+      "price": "250 gp",
+      "tags": ["heavy"],
+      "description": "+6 AC. Max Dex +1. Armor check penalty -6. Arcane spell failure 35%. Speed 20 ft (Medium), 15 ft (Small)."
+    },
+    {
+      "name": "Half-plate",
+      "category": "armor",
+      "weight": 50,
+      "price": "600 gp",
+      "tags": ["heavy"],
+      "description": "+7 AC. Max Dex +0. Armor check penalty -7. Arcane spell failure 40%. Speed 20 ft (Medium), 15 ft (Small)."
+    },
+    {
+      "name": "Full plate",
+      "category": "armor",
+      "weight": 50,
+      "price": "1500 gp",
+      "tags": ["heavy"],
+      "description": "+8 AC. Max Dex +1. Armor check penalty -6. Arcane spell failure 35%. Speed 20 ft (Medium), 15 ft (Small)."
+    },
+    {
+      "name": "Buckler",
+      "category": "armor",
+      "weight": 5,
+      "price": "15 gp",
+      "tags": ["shield"],
+      "description": "+1 AC. Armor check penalty -1. Arcane spell failure 5%."
+    },
+    {
+      "name": "Light wooden shield",
+      "category": "armor",
+      "weight": 5,
+      "price": "3 gp",
+      "tags": ["shield"],
+      "description": "+1 AC. Armor check penalty -1. Arcane spell failure 5%."
+    },
+    {
+      "name": "Light steel shield",
+      "category": "armor",
+      "weight": 6,
+      "price": "9 gp",
+      "tags": ["shield"],
+      "description": "+1 AC. Armor check penalty -1. Arcane spell failure 5%."
+    },
+    {
+      "name": "Heavy wooden shield",
+      "category": "armor",
+      "weight": 10,
+      "price": "7 gp",
+      "tags": ["shield"],
+      "description": "+2 AC. Armor check penalty -2. Arcane spell failure 15%."
+    },
+    {
+      "name": "Heavy steel shield",
+      "category": "armor",
+      "weight": 15,
+      "price": "20 gp",
+      "tags": ["shield"],
+      "description": "+2 AC. Armor check penalty -2. Arcane spell failure 15%."
+    },
+    {
+      "name": "Tower shield",
+      "category": "armor",
+      "weight": 45,
+      "price": "30 gp",
+      "tags": ["shield"],
+      "description": "+4 AC. Max Dex +2. Armor check penalty -10. Arcane spell failure 50%. Can grant cover instead."
+    },
+    {
+      "name": "Armor spikes",
+      "category": "armor",
+      "weight": 10,
+      "price": "50 gp",
+      "tags": [],
+      "description": "Added to armor: the cost and weight are on top of the armor’s. Deals 1d6 piercing (Small: 1d4) on a grapple or attack, critical ×2."
+    },
+    {
+      "name": "Shield spikes",
+      "category": "armor",
+      "weight": 5,
+      "price": "10 gp",
+      "tags": [],
+      "description": "Added to a shield: the cost and weight are on top of the shield’s. A shield bash then deals piercing damage, as for a shield one size larger. Not for bucklers or tower shields."
+    },
+    {
+      "name": "Locked gauntlet",
+      "category": "armor",
+      "weight": 5,
+      "price": "8 gp",
+      "tags": [],
+      "description": "Holds a weapon in place: +10 on rolls to keep from being disarmed. Attaching or removing a weapon is a full-round action. Cost is for one gauntlet."
+    },
+    {
+      "name": "Darkwood buckler",
+      "category": "armor",
+      "weight": 2.5,
+      "price": "205 gp",
+      "tags": ["shield"],
+      "description": "+1 AC. Armor check penalty 0. Arcane spell failure 5%. This nonmagical light wooden shield is made out of darkwood. It has no enhancement bonus, but its construction material makes it lighter than a normal wooden shield."
+    },
+    {
+      "name": "Darkwood shield",
+      "category": "armor",
+      "weight": 5,
+      "price": "257 gp",
+      "tags": ["shield"],
+      "description": "+2 AC. Armor check penalty 0. Arcane spell failure 15%. This nonmagical heavy wooden shield is made out of darkwood. It has no enhancement bonus, but its construction material makes it lighter than a normal wooden shield."
+    },
+    {
+      "name": "Mithral heavy shield",
+      "category": "armor",
+      "weight": 5,
+      "price": "1020 gp",
+      "tags": ["shield"],
+      "description": "+2 AC. Armor check penalty 0. Arcane spell failure 5%. This heavy shield is made of mithral and thus is much lighter than a standard steel shield."
+    },
+    {
+      "name": "Mithral shirt",
+      "category": "armor",
+      "weight": 10,
+      "price": "1100 gp",
+      "tags": ["light"],
+      "description": "+4 AC. Max Dex +6. Armor check penalty 0. Arcane spell failure 10%. Speed 30 ft (Medium), 20 ft (Small). This extremely light chain shirt is made of very fine mithral links."
+    },
+    {
+      "name": "Dragonhide plate",
+      "category": "armor",
+      "weight": 50,
+      "price": "3300 gp",
+      "tags": ["heavy"],
+      "description": "+8 AC. Max Dex +1. Armor check penalty -5. Arcane spell failure 35%. Speed 20 ft (Medium), 15 ft (Small). This suit of full plate is made of dragonhide, rather than metal, so druids can wear it. It is otherwise identical to masterwork full plate."
+    },
+    {
+      "name": "Elven chain",
+      "category": "armor",
+      "weight": 20,
+      "price": "4150 gp",
+      "tags": ["light"],
+      "description": "+5 AC. Max Dex +4. Armor check penalty -2. Arcane spell failure 20%. Speed 30 ft (Medium), 20 ft (Small). This extremely light chainmail is made of very fine mithral links. It is considered light armor."
+    },
+    {
+      "name": "Adamantine breastplate",
+      "category": "armor",
+      "weight": 30,
+      "price": "10200 gp",
+      "tags": ["medium"],
+      "description": "+5 AC. Max Dex +3. Armor check penalty -3. Arcane spell failure 25%. Speed 20 ft (Medium), 15 ft (Small). This nonmagical breastplate is made of adamantine, giving its wearer damage reduction of 2/-."
+    },
+    {
+      "name": "Dwarven plate",
+      "category": "armor",
+      "weight": 50,
+      "price": "16500 gp",
+      "tags": ["heavy"],
+      "description": "+8 AC. Max Dex +1. Armor check penalty -5. Arcane spell failure 35%. Speed 20 ft (Medium), 15 ft (Small). This full plate is made of adamantine, giving its wearer damage reduction of 3/-."
+    },
+    {
+      "name": "Arrows (20)",
+      "category": "ammunition",
+      "weight": 3,
+      "price": "1 gp",
+      "tags": [],
+      "description": "Comes in a leather quiver."
+    },
+    {
+      "name": "Crossbow bolts (10)",
+      "category": "ammunition",
+      "weight": 1,
+      "price": "1 gp",
+      "tags": [],
+      "description": "Comes in a wooden case."
+    },
+    {
+      "name": "Repeating crossbow bolts (5)",
+      "category": "ammunition",
+      "weight": 1,
+      "price": "1 gp",
+      "tags": [],
+      "description": "Comes in a wooden case."
+    },
+    {
+      "name": "Sling bullets (10)",
+      "category": "ammunition",
+      "weight": 5,
+      "price": "1 sp",
+      "tags": [],
+      "description": "Comes in a leather pouch."
+    },
+    {
+      "name": "Acid (flask)",
+      "category": "consumable",
+      "weight": 1,
+      "price": "10 gp",
+      "tags": [],
+      "description": "Thrown splash weapon: ranged touch, range increment 10 ft. 1d6 acid on a direct hit, 1 to creatures within 5 ft."
+    },
+    {
+      "name": "Alchemist’s fire",
+      "category": "consumable",
+      "weight": 1,
+      "price": "20 gp",
+      "tags": [],
+      "description": "Thrown splash weapon: ranged touch, range increment 10 ft. 1d6 fire on a direct hit and 1d6 more the next round, 1 to creatures within 5 ft. A full-round action and DC 15 Reflex save put it out."
+    },
+    {
+      "name": "Antitoxin",
+      "category": "consumable",
+      "weight": 0,
+      "price": "50 gp",
+      "tags": [],
+      "description": "+5 alchemical bonus on Fortitude saves against poison for 1 hour."
+    },
+    {
+      "name": "Holy water (flask)",
+      "category": "consumable",
+      "weight": 1,
+      "price": "25 gp",
+      "tags": [],
+      "description": "Thrown splash weapon: ranged touch, range increment 10 ft. 2d4 to an undead creature or evil outsider on a direct hit, 1 to such creatures within 5 ft."
+    },
+    {
+      "name": "Smokestick",
+      "category": "consumable",
+      "weight": 0.5,
+      "price": "20 gp",
+      "tags": [],
+      "description": "Fills a 10-ft cube with opaque smoke when lit, as fog cloud."
+    },
+    {
+      "name": "Tanglefoot bag",
+      "category": "consumable",
+      "weight": 4,
+      "price": "50 gp",
+      "tags": [],
+      "description": "Thrown: ranged touch, range increment 10 ft. Entangles the target, and a DC 15 Reflex save avoids being glued to the floor. Break free with DC 17 Strength or 15 slashing damage."
+    },
+    {
+      "name": "Thunderstone",
+      "category": "consumable",
+      "weight": 1,
+      "price": "30 gp",
+      "tags": [],
+      "description": "Thrown: range increment 20 ft. Creatures in a 10-ft-radius spread must make a DC 15 Fortitude save or be deafened for 1 hour."
+    },
+    {
+      "name": "Ale (gallon)",
+      "category": "consumable",
+      "weight": 8,
+      "price": "2 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Ale (mug)",
+      "category": "consumable",
+      "weight": 1,
+      "price": "4 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Bread (loaf)",
+      "category": "consumable",
+      "weight": 0.5,
+      "price": "2 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Cheese (hunk)",
+      "category": "consumable",
+      "weight": 0.5,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Meal, good",
+      "category": "consumable",
+      "weight": 0,
+      "price": "5 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Meal, common",
+      "category": "consumable",
+      "weight": 0,
+      "price": "3 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Meal, poor",
+      "category": "consumable",
+      "weight": 0,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Meat (chunk)",
+      "category": "consumable",
+      "weight": 0.5,
+      "price": "3 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Trail rations (1 day)",
+      "category": "consumable",
+      "weight": 1,
+      "price": "5 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Wine, common (pitcher)",
+      "category": "consumable",
+      "weight": 6,
+      "price": "2 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Wine, fine (bottle)",
+      "category": "consumable",
+      "weight": 1.5,
+      "price": "10 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Oil (1-pint flask)",
+      "category": "consumable",
+      "weight": 1,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Backpack",
+      "category": "gear",
+      "weight": 2,
+      "price": "2 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Barrel",
+      "category": "gear",
+      "weight": 30,
+      "price": "2 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Basket",
+      "category": "gear",
+      "weight": 1,
+      "price": "4 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Bedroll",
+      "category": "gear",
+      "weight": 5,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Bell",
+      "category": "gear",
+      "weight": 0,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Winter blanket",
+      "category": "gear",
+      "weight": 3,
+      "price": "5 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Block and tackle",
+      "category": "gear",
+      "weight": 5,
+      "price": "5 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Glass wine bottle",
+      "category": "gear",
+      "weight": 0,
+      "price": "2 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Bucket",
+      "category": "gear",
+      "weight": 2,
+      "price": "5 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Caltrops",
+      "category": "gear",
+      "weight": 2,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Candle",
+      "category": "gear",
+      "weight": 0,
+      "price": "1 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Canvas (sq yd)",
+      "category": "gear",
+      "weight": 1,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Map or scroll case",
+      "category": "gear",
+      "weight": 0.5,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Chain (10 ft)",
+      "category": "gear",
+      "weight": 2,
+      "price": "30 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Chalk (1 piece)",
+      "category": "gear",
+      "weight": 0,
+      "price": "1 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Chest",
+      "category": "gear",
+      "weight": 25,
+      "price": "2 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Crowbar",
+      "category": "gear",
+      "weight": 5,
+      "price": "2 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Firewood (1 day)",
+      "category": "gear",
+      "weight": 20,
+      "price": "1 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Fishhook",
+      "category": "gear",
+      "weight": 0,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Fishing net (25 sq ft)",
+      "category": "gear",
+      "weight": 5,
+      "price": "4 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Flask",
+      "category": "gear",
+      "weight": 1.5,
+      "price": "3 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Flint and steel",
+      "category": "gear",
+      "weight": 0,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Grappling hook",
+      "category": "gear",
+      "weight": 4,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Hammer",
+      "category": "gear",
+      "weight": 2,
+      "price": "5 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Ink (1 oz vial)",
+      "category": "gear",
+      "weight": 0,
+      "price": "8 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Inkpen",
+      "category": "gear",
+      "weight": 0,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Clay jug",
+      "category": "gear",
+      "weight": 9,
+      "price": "3 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Ladder (10 ft)",
+      "category": "gear",
+      "weight": 20,
+      "price": "5 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Common lamp",
+      "category": "gear",
+      "weight": 1,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Bullseye lantern",
+      "category": "gear",
+      "weight": 3,
+      "price": "12 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Hooded lantern",
+      "category": "gear",
+      "weight": 2,
+      "price": "7 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Lock, very simple",
+      "category": "gear",
+      "weight": 1,
+      "price": "20 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Lock, average",
+      "category": "gear",
+      "weight": 1,
+      "price": "40 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Lock, good",
+      "category": "gear",
+      "weight": 1,
+      "price": "80 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Lock, amazing",
+      "category": "gear",
+      "weight": 1,
+      "price": "150 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Manacles",
+      "category": "gear",
+      "weight": 2,
+      "price": "15 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Masterwork manacles",
+      "category": "gear",
+      "weight": 2,
+      "price": "50 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Small steel mirror",
+      "category": "gear",
+      "weight": 0.5,
+      "price": "10 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Clay mug or tankard",
+      "category": "gear",
+      "weight": 1,
+      "price": "2 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Paper (sheet)",
+      "category": "gear",
+      "weight": 0,
+      "price": "4 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Parchment (sheet)",
+      "category": "gear",
+      "weight": 0,
+      "price": "2 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Miner’s pick",
+      "category": "gear",
+      "weight": 10,
+      "price": "3 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Clay pitcher",
+      "category": "gear",
+      "weight": 5,
+      "price": "2 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Piton",
+      "category": "gear",
+      "weight": 0.5,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Pole (10 ft)",
+      "category": "gear",
+      "weight": 8,
+      "price": "2 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Iron pot",
+      "category": "gear",
+      "weight": 10,
+      "price": "5 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Belt pouch",
+      "category": "gear",
+      "weight": 0.5,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Portable ram",
+      "category": "gear",
+      "weight": 20,
+      "price": "10 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Hempen rope (50 ft)",
+      "category": "gear",
+      "weight": 10,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Silk rope (50 ft)",
+      "category": "gear",
+      "weight": 5,
+      "price": "10 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Sack",
+      "category": "gear",
+      "weight": 0.5,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Sealing wax",
+      "category": "gear",
+      "weight": 1,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Sewing needle",
+      "category": "gear",
+      "weight": 0,
+      "price": "5 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Signal whistle",
+      "category": "gear",
+      "weight": 0,
+      "price": "8 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Signet ring",
+      "category": "gear",
+      "weight": 0,
+      "price": "5 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Sledge",
+      "category": "gear",
+      "weight": 10,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Soap (1 lb)",
+      "category": "gear",
+      "weight": 1,
+      "price": "5 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Spade or shovel",
+      "category": "gear",
+      "weight": 8,
+      "price": "2 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Spyglass",
+      "category": "gear",
+      "weight": 1,
+      "price": "1000 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Tent",
+      "category": "gear",
+      "weight": 20,
+      "price": "10 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Torch",
+      "category": "gear",
+      "weight": 1,
+      "price": "1 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Vial",
+      "category": "gear",
+      "weight": 0.1,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Waterskin",
+      "category": "gear",
+      "weight": 4,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Whetstone",
+      "category": "gear",
+      "weight": 1,
+      "price": "2 cp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Artisan’s outfit",
+      "category": "gear",
+      "weight": 4,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Cleric’s vestments",
+      "category": "gear",
+      "weight": 6,
+      "price": "5 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Cold weather outfit",
+      "category": "gear",
+      "weight": 7,
+      "price": "8 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Courtier’s outfit",
+      "category": "gear",
+      "weight": 6,
+      "price": "30 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Entertainer’s outfit",
+      "category": "gear",
+      "weight": 4,
+      "price": "3 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Explorer’s outfit",
+      "category": "gear",
+      "weight": 8,
+      "price": "10 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Monk’s outfit",
+      "category": "gear",
+      "weight": 2,
+      "price": "5 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Noble’s outfit",
+      "category": "gear",
+      "weight": 10,
+      "price": "75 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Peasant’s outfit",
+      "category": "gear",
+      "weight": 2,
+      "price": "1 sp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Royal outfit",
+      "category": "gear",
+      "weight": 15,
+      "price": "200 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Scholar’s outfit",
+      "category": "gear",
+      "weight": 6,
+      "price": "5 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Traveler’s outfit",
+      "category": "gear",
+      "weight": 5,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Everburning torch",
+      "category": "gear",
+      "weight": 1,
+      "price": "110 gp",
+      "tags": [],
+      "description": "A torch with continual flame cast on it. Bright light in a 20-ft radius, shadowy out to 40 ft."
+    },
+    {
+      "name": "Sunrod",
+      "category": "gear",
+      "weight": 1,
+      "price": "2 gp",
+      "tags": [],
+      "description": "Glows when struck, for 6 hours. Bright light in a 30-ft radius, shadowy out to 60 ft."
+    },
+    {
+      "name": "Tindertwig",
+      "category": "gear",
+      "weight": 0,
+      "price": "1 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Alchemist’s lab",
+      "category": "tool",
+      "weight": 40,
+      "price": "500 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Artisan’s tools",
+      "category": "tool",
+      "weight": 5,
+      "price": "5 gp",
+      "tags": ["artisan"],
+      "description": ""
+    },
+    {
+      "name": "Masterwork artisan’s tools",
+      "category": "tool",
+      "weight": 5,
+      "price": "55 gp",
+      "tags": ["artisan"],
+      "description": ""
+    },
+    {
+      "name": "Climber’s kit",
+      "category": "tool",
+      "weight": 5,
+      "price": "80 gp",
+      "tags": ["kit"],
+      "description": ""
+    },
+    {
+      "name": "Disguise kit",
+      "category": "tool",
+      "weight": 8,
+      "price": "50 gp",
+      "tags": ["kit"],
+      "description": ""
+    },
+    {
+      "name": "Healer’s kit",
+      "category": "tool",
+      "weight": 1,
+      "price": "50 gp",
+      "tags": ["kit"],
+      "description": ""
+    },
+    {
+      "name": "Wooden holy symbol",
+      "category": "tool",
+      "weight": 0,
+      "price": "1 gp",
+      "tags": ["focus"],
+      "description": ""
+    },
+    {
+      "name": "Silver holy symbol",
+      "category": "tool",
+      "weight": 1,
+      "price": "25 gp",
+      "tags": ["focus"],
+      "description": ""
+    },
+    {
+      "name": "Hourglass",
+      "category": "tool",
+      "weight": 1,
+      "price": "25 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Magnifying glass",
+      "category": "tool",
+      "weight": 0,
+      "price": "100 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Common musical instrument",
+      "category": "tool",
+      "weight": 3,
+      "price": "5 gp",
+      "tags": ["instrument"],
+      "description": ""
+    },
+    {
+      "name": "Masterwork musical instrument",
+      "category": "tool",
+      "weight": 3,
+      "price": "100 gp",
+      "tags": ["instrument"],
+      "description": ""
+    },
+    {
+      "name": "Merchant’s scale",
+      "category": "tool",
+      "weight": 1,
+      "price": "2 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Spell component pouch",
+      "category": "tool",
+      "weight": 2,
+      "price": "5 gp",
+      "tags": ["focus"],
+      "description": ""
+    },
+    {
+      "name": "Wizard’s spellbook (blank)",
+      "category": "tool",
+      "weight": 3,
+      "price": "15 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Thieves’ tools",
+      "category": "tool",
+      "weight": 1,
+      "price": "30 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Masterwork thieves’ tools",
+      "category": "tool",
+      "weight": 2,
+      "price": "100 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Masterwork tool",
+      "category": "tool",
+      "weight": 1,
+      "price": "50 gp",
+      "tags": [],
+      "description": ""
+    },
+    {
+      "name": "Water clock",
+      "category": "tool",
+      "weight": 200,
+      "price": "1000 gp",
+      "tags": [],
+      "description": ""
+    }
+  ]
+}

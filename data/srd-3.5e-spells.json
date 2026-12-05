@@ -1,0 +1,2718 @@
+{
+  "notice": "Open Game Content from the System Reference Document, used under the Open Game License 1.0a: the whole of this file is Open Game Content, and the license and copyright notice are in public/assets/srd-notices.txt. The SRD's bard, cleric, druid, paladin, ranger and sorcerer/wizard spell lists and its cleric domains, by spell level (0 is a 0-level spell): each spell under each level it has, with the lists that have it at that level. The spells that cover four alignments (Protection from Chaos/Evil/Good/Law, Magic Circle against …) are listed one per alignment, as a scroll holds one. Taken from the SRD's spell lists by way of d20srd.org. They're suggested for a scroll's notes on the stock form, and aren't loaded into the catalog.",
+  "levels": {
+    "0": {
+      "Acid Splash": [
+        "Sor/Wiz"
+      ],
+      "Arcane Mark": [
+        "Sor/Wiz"
+      ],
+      "Create Water": [
+        "Clr",
+        "Drd"
+      ],
+      "Cure Minor Wounds": [
+        "Clr",
+        "Drd"
+      ],
+      "Dancing Lights": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Daze": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Detect Magic": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Detect Poison": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Disrupt Undead": [
+        "Sor/Wiz"
+      ],
+      "Flare": [
+        "Brd",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Ghost Sound": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Guidance": [
+        "Clr",
+        "Drd"
+      ],
+      "Inflict Minor Wounds": [
+        "Clr"
+      ],
+      "Know Direction": [
+        "Brd",
+        "Drd"
+      ],
+      "Light": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Lullaby": [
+        "Brd"
+      ],
+      "Mage Hand": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Mending": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Message": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Open/Close": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Prestidigitation": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Purify Food and Drink": [
+        "Clr",
+        "Drd"
+      ],
+      "Ray of Frost": [
+        "Sor/Wiz"
+      ],
+      "Read Magic": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Resistance": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Summon Instrument": [
+        "Brd"
+      ],
+      "Touch of Fatigue": [
+        "Sor/Wiz"
+      ],
+      "Virtue": [
+        "Clr",
+        "Drd"
+      ]
+    },
+    "1": {
+      "Alarm": [
+        "Brd",
+        "Rgr",
+        "Sor/Wiz"
+      ],
+      "Animal Messenger": [
+        "Rgr"
+      ],
+      "Animate Rope": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Bane": [
+        "Clr"
+      ],
+      "Bless": [
+        "Clr",
+        "Pal"
+      ],
+      "Bless Water": [
+        "Clr",
+        "Pal"
+      ],
+      "Bless Weapon": [
+        "Pal"
+      ],
+      "Burning Hands": [
+        "Sor/Wiz",
+        "Fire domain"
+      ],
+      "Calm Animals": [
+        "Drd",
+        "Rgr",
+        "Animal domain"
+      ],
+      "Cause Fear": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz",
+        "Death domain"
+      ],
+      "Charm Animal": [
+        "Drd",
+        "Rgr"
+      ],
+      "Charm Person": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Chill Touch": [
+        "Sor/Wiz"
+      ],
+      "Color Spray": [
+        "Sor/Wiz"
+      ],
+      "Command": [
+        "Clr"
+      ],
+      "Comprehend Languages": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Confusion, Lesser": [
+        "Brd"
+      ],
+      "Create Water": [
+        "Pal"
+      ],
+      "Cure Light Wounds": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Pal",
+        "Healing domain"
+      ],
+      "Curse Water": [
+        "Clr"
+      ],
+      "Deathwatch": [
+        "Clr"
+      ],
+      "Delay Poison": [
+        "Rgr"
+      ],
+      "Detect Animals or Plants": [
+        "Drd",
+        "Rgr"
+      ],
+      "Detect Chaos": [
+        "Clr"
+      ],
+      "Detect Evil": [
+        "Clr"
+      ],
+      "Detect Good": [
+        "Clr"
+      ],
+      "Detect Law": [
+        "Clr"
+      ],
+      "Detect Poison": [
+        "Pal",
+        "Rgr"
+      ],
+      "Detect Secret Doors": [
+        "Brd",
+        "Sor/Wiz",
+        "Knowledge domain"
+      ],
+      "Detect Snares and Pits": [
+        "Drd",
+        "Rgr"
+      ],
+      "Detect Undead": [
+        "Clr",
+        "Pal",
+        "Sor/Wiz"
+      ],
+      "Disguise Self": [
+        "Brd",
+        "Sor/Wiz",
+        "Trickery domain"
+      ],
+      "Divine Favor": [
+        "Clr",
+        "Pal"
+      ],
+      "Doom": [
+        "Clr"
+      ],
+      "Endure Elements": [
+        "Clr",
+        "Drd",
+        "Pal",
+        "Rgr",
+        "Sor/Wiz",
+        "Sun domain"
+      ],
+      "Enlarge Person": [
+        "Sor/Wiz",
+        "Strength domain"
+      ],
+      "Entangle": [
+        "Drd",
+        "Rgr",
+        "Plant domain"
+      ],
+      "Entropic Shield": [
+        "Clr",
+        "Luck domain"
+      ],
+      "Erase": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Expeditious Retreat": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Faerie Fire": [
+        "Drd"
+      ],
+      "Feather Fall": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Floating Disk": [
+        "Sor/Wiz"
+      ],
+      "Goodberry": [
+        "Drd"
+      ],
+      "Grease": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Hide from Animals": [
+        "Drd",
+        "Rgr"
+      ],
+      "Hide from Undead": [
+        "Clr"
+      ],
+      "Hideous Laughter": [
+        "Brd"
+      ],
+      "Hold Portal": [
+        "Sor/Wiz"
+      ],
+      "Hypnotism": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Identify": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Inflict Light Wounds": [
+        "Clr",
+        "Destruction domain"
+      ],
+      "Jump": [
+        "Drd",
+        "Rgr",
+        "Sor/Wiz"
+      ],
+      "Longstrider": [
+        "Drd",
+        "Rgr",
+        "Travel domain"
+      ],
+      "Mage Armor": [
+        "Sor/Wiz"
+      ],
+      "Magic Aura": [
+        "Brd",
+        "Sor/Wiz",
+        "Magic domain"
+      ],
+      "Magic Fang": [
+        "Drd",
+        "Rgr"
+      ],
+      "Magic Missile": [
+        "Sor/Wiz"
+      ],
+      "Magic Mouth": [
+        "Brd"
+      ],
+      "Magic Stone": [
+        "Clr",
+        "Drd",
+        "Earth domain"
+      ],
+      "Magic Weapon": [
+        "Clr",
+        "Pal",
+        "Sor/Wiz",
+        "War domain"
+      ],
+      "Mount": [
+        "Sor/Wiz"
+      ],
+      "Obscure Object": [
+        "Brd"
+      ],
+      "Obscuring Mist": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz",
+        "Air domain",
+        "Water domain"
+      ],
+      "Pass without Trace": [
+        "Drd",
+        "Rgr"
+      ],
+      "Produce Flame": [
+        "Drd"
+      ],
+      "Protection from Chaos": [
+        "Clr",
+        "Pal",
+        "Sor/Wiz",
+        "Law domain"
+      ],
+      "Protection from Evil": [
+        "Clr",
+        "Pal",
+        "Sor/Wiz",
+        "Good domain"
+      ],
+      "Protection from Good": [
+        "Clr",
+        "Sor/Wiz",
+        "Evil domain"
+      ],
+      "Protection from Law": [
+        "Clr",
+        "Sor/Wiz",
+        "Chaos domain"
+      ],
+      "Ray of Enfeeblement": [
+        "Sor/Wiz"
+      ],
+      "Read Magic": [
+        "Pal",
+        "Rgr"
+      ],
+      "Reduce Person": [
+        "Sor/Wiz"
+      ],
+      "Remove Fear": [
+        "Brd",
+        "Clr"
+      ],
+      "Resist Energy": [
+        "Rgr"
+      ],
+      "Resistance": [
+        "Pal"
+      ],
+      "Restoration, Lesser": [
+        "Pal"
+      ],
+      "Sanctuary": [
+        "Clr",
+        "Protection domain"
+      ],
+      "Shield": [
+        "Sor/Wiz"
+      ],
+      "Shield of Faith": [
+        "Clr"
+      ],
+      "Shillelagh": [
+        "Drd"
+      ],
+      "Shocking Grasp": [
+        "Sor/Wiz"
+      ],
+      "Silent Image": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Sleep": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Speak with Animals": [
+        "Drd",
+        "Rgr"
+      ],
+      "Summon Monster I": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Summon Nature’s Ally I": [
+        "Drd",
+        "Rgr"
+      ],
+      "True Strike": [
+        "Sor/Wiz"
+      ],
+      "Undetectable Alignment": [
+        "Brd"
+      ],
+      "Unseen Servant": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Ventriloquism": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Virtue": [
+        "Pal"
+      ]
+    },
+    "2": {
+      "Acid Arrow": [
+        "Sor/Wiz"
+      ],
+      "Aid": [
+        "Clr",
+        "Good domain",
+        "Luck domain"
+      ],
+      "Align Weapon": [
+        "Clr"
+      ],
+      "Alter Self": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Animal Messenger": [
+        "Brd",
+        "Drd"
+      ],
+      "Animal Trance": [
+        "Brd",
+        "Drd"
+      ],
+      "Arcane Lock": [
+        "Sor/Wiz"
+      ],
+      "Augury": [
+        "Clr"
+      ],
+      "Barkskin": [
+        "Drd",
+        "Rgr",
+        "Plant domain"
+      ],
+      "Bear’s Endurance": [
+        "Clr",
+        "Drd",
+        "Rgr",
+        "Sor/Wiz"
+      ],
+      "Blindness/Deafness": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Blur": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Bull’s Strength": [
+        "Clr",
+        "Drd",
+        "Pal",
+        "Sor/Wiz",
+        "Strength domain"
+      ],
+      "Calm Emotions": [
+        "Brd",
+        "Clr",
+        "Law domain"
+      ],
+      "Cat’s Grace": [
+        "Brd",
+        "Drd",
+        "Rgr",
+        "Sor/Wiz"
+      ],
+      "Chill Metal": [
+        "Drd"
+      ],
+      "Command Undead": [
+        "Sor/Wiz"
+      ],
+      "Consecrate": [
+        "Clr"
+      ],
+      "Continual Flame": [
+        "Sor/Wiz"
+      ],
+      "Cure Light Wounds": [
+        "Rgr"
+      ],
+      "Cure Moderate Wounds": [
+        "Brd",
+        "Clr",
+        "Healing domain"
+      ],
+      "Darkness": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Darkvision": [
+        "Sor/Wiz"
+      ],
+      "Daze Monster": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Death Knell": [
+        "Clr",
+        "Death domain"
+      ],
+      "Delay Poison": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Pal"
+      ],
+      "Desecrate": [
+        "Clr",
+        "Evil domain"
+      ],
+      "Detect Thoughts": [
+        "Brd",
+        "Sor/Wiz",
+        "Knowledge domain"
+      ],
+      "Eagle’s Splendor": [
+        "Brd",
+        "Clr",
+        "Pal",
+        "Sor/Wiz"
+      ],
+      "Enthrall": [
+        "Brd",
+        "Clr"
+      ],
+      "False Life": [
+        "Sor/Wiz"
+      ],
+      "Find Traps": [
+        "Clr"
+      ],
+      "Fire Trap": [
+        "Drd"
+      ],
+      "Flame Blade": [
+        "Drd"
+      ],
+      "Flaming Sphere": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Fog Cloud": [
+        "Drd",
+        "Sor/Wiz",
+        "Water domain"
+      ],
+      "Fox’s Cunning": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Gentle Repose": [
+        "Clr"
+      ],
+      "Ghoul Touch": [
+        "Sor/Wiz"
+      ],
+      "Glitterdust": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Gust of Wind": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Heat Metal": [
+        "Drd",
+        "Sun domain"
+      ],
+      "Heroism": [
+        "Brd"
+      ],
+      "Hideous Laughter": [
+        "Sor/Wiz"
+      ],
+      "Hold Animal": [
+        "Drd",
+        "Rgr",
+        "Animal domain"
+      ],
+      "Hold Person": [
+        "Brd",
+        "Clr"
+      ],
+      "Hypnotic Pattern": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Identify": [
+        "Magic domain"
+      ],
+      "Inflict Moderate Wounds": [
+        "Clr"
+      ],
+      "Invisibility": [
+        "Brd",
+        "Sor/Wiz",
+        "Trickery domain"
+      ],
+      "Knock": [
+        "Sor/Wiz"
+      ],
+      "Levitate": [
+        "Sor/Wiz"
+      ],
+      "Locate Object": [
+        "Brd",
+        "Sor/Wiz",
+        "Travel domain"
+      ],
+      "Magic Mouth": [
+        "Sor/Wiz"
+      ],
+      "Make Whole": [
+        "Clr"
+      ],
+      "Minor Image": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Mirror Image": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Misdirection": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Obscure Object": [
+        "Sor/Wiz"
+      ],
+      "Owl’s Wisdom": [
+        "Clr",
+        "Drd",
+        "Pal",
+        "Rgr",
+        "Sor/Wiz"
+      ],
+      "Phantom Trap": [
+        "Sor/Wiz"
+      ],
+      "Produce Flame": [
+        "Fire domain"
+      ],
+      "Protection from Arrows": [
+        "Sor/Wiz"
+      ],
+      "Protection from Energy": [
+        "Rgr"
+      ],
+      "Pyrotechnics": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Rage": [
+        "Brd"
+      ],
+      "Reduce Animal": [
+        "Drd"
+      ],
+      "Remove Paralysis": [
+        "Clr",
+        "Pal"
+      ],
+      "Resist Energy": [
+        "Clr",
+        "Drd",
+        "Pal",
+        "Sor/Wiz"
+      ],
+      "Restoration, Lesser": [
+        "Clr",
+        "Drd"
+      ],
+      "Rope Trick": [
+        "Sor/Wiz"
+      ],
+      "Scare": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Scorching Ray": [
+        "Sor/Wiz"
+      ],
+      "See Invisibility": [
+        "Sor/Wiz"
+      ],
+      "Shatter": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz",
+        "Chaos domain",
+        "Destruction domain"
+      ],
+      "Shield Other": [
+        "Clr",
+        "Pal",
+        "Protection domain"
+      ],
+      "Silence": [
+        "Brd",
+        "Clr"
+      ],
+      "Snare": [
+        "Rgr"
+      ],
+      "Soften Earth and Stone": [
+        "Drd",
+        "Earth domain"
+      ],
+      "Sound Burst": [
+        "Brd",
+        "Clr"
+      ],
+      "Speak with Plants": [
+        "Rgr"
+      ],
+      "Spectral Hand": [
+        "Sor/Wiz"
+      ],
+      "Spider Climb": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Spike Growth": [
+        "Rgr"
+      ],
+      "Spiritual Weapon": [
+        "Clr",
+        "War domain"
+      ],
+      "Status": [
+        "Clr"
+      ],
+      "Suggestion": [
+        "Brd"
+      ],
+      "Summon Monster II": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Summon Nature’s Ally II": [
+        "Drd",
+        "Rgr"
+      ],
+      "Summon Swarm": [
+        "Brd",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Tongues": [
+        "Brd"
+      ],
+      "Touch of Idiocy": [
+        "Sor/Wiz"
+      ],
+      "Tree Shape": [
+        "Drd"
+      ],
+      "Undetectable Alignment": [
+        "Clr",
+        "Pal"
+      ],
+      "Warp Wood": [
+        "Drd"
+      ],
+      "Web": [
+        "Sor/Wiz"
+      ],
+      "Whispering Wind": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Wind Wall": [
+        "Rgr",
+        "Air domain"
+      ],
+      "Wood Shape": [
+        "Drd"
+      ],
+      "Zone of Truth": [
+        "Clr",
+        "Pal"
+      ]
+    },
+    "3": {
+      "Animate Dead": [
+        "Clr",
+        "Death domain"
+      ],
+      "Arcane Sight": [
+        "Sor/Wiz"
+      ],
+      "Bestow Curse": [
+        "Clr"
+      ],
+      "Blindness/Deafness": [
+        "Clr"
+      ],
+      "Blink": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Call Lightning": [
+        "Drd"
+      ],
+      "Charm Monster": [
+        "Brd"
+      ],
+      "Clairaudience/Clairvoyance": [
+        "Brd",
+        "Sor/Wiz",
+        "Knowledge domain"
+      ],
+      "Command Plants": [
+        "Rgr"
+      ],
+      "Confusion": [
+        "Brd"
+      ],
+      "Contagion": [
+        "Clr",
+        "Drd",
+        "Destruction domain"
+      ],
+      "Continual Flame": [
+        "Clr"
+      ],
+      "Create Food and Water": [
+        "Clr"
+      ],
+      "Crushing Despair": [
+        "Brd"
+      ],
+      "Cure Moderate Wounds": [
+        "Drd",
+        "Pal",
+        "Rgr"
+      ],
+      "Cure Serious Wounds": [
+        "Brd",
+        "Clr",
+        "Healing domain"
+      ],
+      "Darkvision": [
+        "Rgr"
+      ],
+      "Daylight": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Pal",
+        "Sor/Wiz"
+      ],
+      "Deep Slumber": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Deeper Darkness": [
+        "Clr"
+      ],
+      "Diminish Plants": [
+        "Drd",
+        "Rgr"
+      ],
+      "Discern Lies": [
+        "Pal"
+      ],
+      "Dispel Magic": [
+        "Brd",
+        "Clr",
+        "Pal",
+        "Sor/Wiz",
+        "Magic domain"
+      ],
+      "Displacement": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Dominate Animal": [
+        "Drd",
+        "Animal domain"
+      ],
+      "Explosive Runes": [
+        "Sor/Wiz"
+      ],
+      "Fear": [
+        "Brd"
+      ],
+      "Fireball": [
+        "Sor/Wiz"
+      ],
+      "Flame Arrow": [
+        "Sor/Wiz"
+      ],
+      "Fly": [
+        "Sor/Wiz",
+        "Travel domain"
+      ],
+      "Gaseous Form": [
+        "Brd",
+        "Sor/Wiz",
+        "Air domain"
+      ],
+      "Geas, Lesser": [
+        "Brd"
+      ],
+      "Gentle Repose": [
+        "Sor/Wiz"
+      ],
+      "Glibness": [
+        "Brd"
+      ],
+      "Glyph of Warding": [
+        "Clr"
+      ],
+      "Good Hope": [
+        "Brd"
+      ],
+      "Halt Undead": [
+        "Sor/Wiz"
+      ],
+      "Haste": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Heal Mount": [
+        "Pal"
+      ],
+      "Helping Hand": [
+        "Clr"
+      ],
+      "Heroism": [
+        "Sor/Wiz"
+      ],
+      "Hold Person": [
+        "Sor/Wiz"
+      ],
+      "Illusory Script": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Inflict Serious Wounds": [
+        "Clr"
+      ],
+      "Invisibility Purge": [
+        "Clr"
+      ],
+      "Invisibility Sphere": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Keen Edge": [
+        "Sor/Wiz"
+      ],
+      "Lightning Bolt": [
+        "Sor/Wiz"
+      ],
+      "Locate Object": [
+        "Clr"
+      ],
+      "Magic Circle against Chaos": [
+        "Clr",
+        "Pal",
+        "Sor/Wiz",
+        "Law domain"
+      ],
+      "Magic Circle against Evil": [
+        "Clr",
+        "Pal",
+        "Sor/Wiz",
+        "Good domain"
+      ],
+      "Magic Circle against Good": [
+        "Clr",
+        "Sor/Wiz",
+        "Evil domain"
+      ],
+      "Magic Circle against Law": [
+        "Clr",
+        "Sor/Wiz",
+        "Chaos domain"
+      ],
+      "Magic Fang, Greater": [
+        "Drd",
+        "Rgr"
+      ],
+      "Magic Vestment": [
+        "Clr",
+        "Strength domain",
+        "War domain"
+      ],
+      "Magic Weapon, Greater": [
+        "Pal",
+        "Sor/Wiz"
+      ],
+      "Major Image": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Meld into Stone": [
+        "Clr",
+        "Drd"
+      ],
+      "Neutralize Poison": [
+        "Drd",
+        "Rgr"
+      ],
+      "Nondetection": [
+        "Sor/Wiz",
+        "Trickery domain"
+      ],
+      "Obscure Object": [
+        "Clr"
+      ],
+      "Phantom Steed": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Plant Growth": [
+        "Drd",
+        "Rgr",
+        "Plant domain"
+      ],
+      "Poison": [
+        "Drd"
+      ],
+      "Prayer": [
+        "Clr",
+        "Pal"
+      ],
+      "Protection from Energy": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz",
+        "Luck domain",
+        "Protection domain"
+      ],
+      "Quench": [
+        "Drd"
+      ],
+      "Rage": [
+        "Sor/Wiz"
+      ],
+      "Ray of Exhaustion": [
+        "Sor/Wiz"
+      ],
+      "Reduce Animal": [
+        "Rgr"
+      ],
+      "Remove Blindness/Deafness": [
+        "Clr",
+        "Pal"
+      ],
+      "Remove Curse": [
+        "Brd",
+        "Clr",
+        "Pal"
+      ],
+      "Remove Disease": [
+        "Clr",
+        "Drd",
+        "Rgr"
+      ],
+      "Repel Vermin": [
+        "Rgr"
+      ],
+      "Resist Energy": [
+        "Fire domain"
+      ],
+      "Scrying": [
+        "Brd"
+      ],
+      "Sculpt Sound": [
+        "Brd"
+      ],
+      "Searing Light": [
+        "Clr",
+        "Sun domain"
+      ],
+      "Secret Page": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "See Invisibility": [
+        "Brd"
+      ],
+      "Sepia Snake Sigil": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Shrink Item": [
+        "Sor/Wiz"
+      ],
+      "Sleet Storm": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Slow": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Snare": [
+        "Drd"
+      ],
+      "Speak with Animals": [
+        "Brd"
+      ],
+      "Speak with Dead": [
+        "Clr"
+      ],
+      "Speak with Plants": [
+        "Drd"
+      ],
+      "Spike Growth": [
+        "Drd"
+      ],
+      "Stinking Cloud": [
+        "Sor/Wiz"
+      ],
+      "Stone Shape": [
+        "Clr",
+        "Drd",
+        "Earth domain"
+      ],
+      "Suggestion": [
+        "Sor/Wiz"
+      ],
+      "Summon Monster III": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Summon Nature’s Ally III": [
+        "Drd",
+        "Rgr"
+      ],
+      "Tiny Hut": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Tongues": [
+        "Sor/Wiz"
+      ],
+      "Tree Shape": [
+        "Rgr"
+      ],
+      "Vampiric Touch": [
+        "Sor/Wiz"
+      ],
+      "Water Breathing": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz",
+        "Water domain"
+      ],
+      "Water Walk": [
+        "Clr",
+        "Rgr"
+      ],
+      "Wind Wall": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ]
+    },
+    "4": {
+      "Air Walk": [
+        "Clr",
+        "Drd",
+        "Air domain"
+      ],
+      "Animal Growth": [
+        "Rgr"
+      ],
+      "Animate Dead": [
+        "Sor/Wiz"
+      ],
+      "Antiplant Shell": [
+        "Drd"
+      ],
+      "Arcane Eye": [
+        "Sor/Wiz"
+      ],
+      "Bestow Curse": [
+        "Sor/Wiz"
+      ],
+      "Black Tentacles": [
+        "Sor/Wiz"
+      ],
+      "Blight": [
+        "Drd"
+      ],
+      "Break Enchantment": [
+        "Brd",
+        "Pal"
+      ],
+      "Chaos Hammer": [
+        "Chaos domain"
+      ],
+      "Charm Monster": [
+        "Sor/Wiz"
+      ],
+      "Command Plants": [
+        "Drd",
+        "Plant domain"
+      ],
+      "Commune with Nature": [
+        "Rgr"
+      ],
+      "Confusion": [
+        "Sor/Wiz",
+        "Trickery domain"
+      ],
+      "Contagion": [
+        "Sor/Wiz"
+      ],
+      "Control Water": [
+        "Clr",
+        "Drd",
+        "Water domain"
+      ],
+      "Crushing Despair": [
+        "Sor/Wiz"
+      ],
+      "Cure Critical Wounds": [
+        "Brd",
+        "Clr",
+        "Healing domain"
+      ],
+      "Cure Serious Wounds": [
+        "Drd",
+        "Pal",
+        "Rgr"
+      ],
+      "Death Ward": [
+        "Clr",
+        "Pal",
+        "Death domain"
+      ],
+      "Detect Scrying": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Dimension Door": [
+        "Brd",
+        "Sor/Wiz",
+        "Travel domain"
+      ],
+      "Dimensional Anchor": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Discern Lies": [
+        "Clr"
+      ],
+      "Dismissal": [
+        "Clr"
+      ],
+      "Dispel Chaos": [
+        "Pal"
+      ],
+      "Dispel Evil": [
+        "Pal"
+      ],
+      "Dispel Magic": [
+        "Drd"
+      ],
+      "Divination": [
+        "Clr",
+        "Knowledge domain"
+      ],
+      "Divine Power": [
+        "Clr",
+        "War domain"
+      ],
+      "Dominate Person": [
+        "Brd"
+      ],
+      "Enervation": [
+        "Sor/Wiz"
+      ],
+      "Enlarge Person, Mass": [
+        "Sor/Wiz"
+      ],
+      "Fear": [
+        "Sor/Wiz"
+      ],
+      "Fire Shield": [
+        "Sor/Wiz",
+        "Sun domain"
+      ],
+      "Fire Trap": [
+        "Sor/Wiz"
+      ],
+      "Flame Strike": [
+        "Drd"
+      ],
+      "Freedom of Movement": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Rgr",
+        "Luck domain"
+      ],
+      "Geas, Lesser": [
+        "Sor/Wiz"
+      ],
+      "Giant Vermin": [
+        "Clr",
+        "Drd"
+      ],
+      "Globe of Invulnerability, Lesser": [
+        "Sor/Wiz"
+      ],
+      "Hallucinatory Terrain": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Hold Monster": [
+        "Brd"
+      ],
+      "Holy Smite": [
+        "Good domain"
+      ],
+      "Holy Sword": [
+        "Pal"
+      ],
+      "Ice Storm": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Illusory Wall": [
+        "Sor/Wiz"
+      ],
+      "Imbue with Spell Ability": [
+        "Clr",
+        "Magic domain"
+      ],
+      "Inflict Critical Wounds": [
+        "Clr",
+        "Destruction domain"
+      ],
+      "Invisibility, Greater": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Legend Lore": [
+        "Brd"
+      ],
+      "Locate Creature": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Magic Weapon, Greater": [
+        "Clr"
+      ],
+      "Mark of Justice": [
+        "Pal"
+      ],
+      "Minor Creation": [
+        "Sor/Wiz"
+      ],
+      "Mnemonic Enhancer": [
+        "Sor/Wiz"
+      ],
+      "Modify Memory": [
+        "Brd"
+      ],
+      "Neutralize Poison": [
+        "Brd",
+        "Clr",
+        "Pal"
+      ],
+      "Nondetection": [
+        "Rgr"
+      ],
+      "Order’s Wrath": [
+        "Law domain"
+      ],
+      "Phantasmal Killer": [
+        "Sor/Wiz"
+      ],
+      "Planar Ally, Lesser": [
+        "Clr"
+      ],
+      "Poison": [
+        "Clr"
+      ],
+      "Polymorph": [
+        "Sor/Wiz"
+      ],
+      "Rainbow Pattern": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Reduce Person, Mass": [
+        "Sor/Wiz"
+      ],
+      "Reincarnate": [
+        "Drd"
+      ],
+      "Remove Curse": [
+        "Sor/Wiz"
+      ],
+      "Repel Vermin": [
+        "Brd",
+        "Clr",
+        "Drd"
+      ],
+      "Resilient Sphere": [
+        "Sor/Wiz"
+      ],
+      "Restoration": [
+        "Clr",
+        "Pal"
+      ],
+      "Rusting Grasp": [
+        "Drd"
+      ],
+      "Scrying": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Secure Shelter": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Sending": [
+        "Clr"
+      ],
+      "Shadow Conjuration": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Shout": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Solid Fog": [
+        "Sor/Wiz"
+      ],
+      "Speak with Plants": [
+        "Brd"
+      ],
+      "Spell Immunity": [
+        "Clr",
+        "Protection domain",
+        "Strength domain"
+      ],
+      "Spike Stones": [
+        "Drd",
+        "Earth domain"
+      ],
+      "Stone Shape": [
+        "Sor/Wiz"
+      ],
+      "Stoneskin": [
+        "Sor/Wiz"
+      ],
+      "Summon Monster IV": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Summon Nature’s Ally IV": [
+        "Drd",
+        "Rgr",
+        "Animal domain"
+      ],
+      "Tongues": [
+        "Clr"
+      ],
+      "Tree Stride": [
+        "Rgr"
+      ],
+      "Unholy Blight": [
+        "Evil domain"
+      ],
+      "Wall of Fire": [
+        "Sor/Wiz",
+        "Fire domain"
+      ],
+      "Wall of Ice": [
+        "Sor/Wiz"
+      ],
+      "Zone of Silence": [
+        "Brd"
+      ]
+    },
+    "5": {
+      "Animal Growth": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Atonement": [
+        "Clr",
+        "Drd"
+      ],
+      "Awaken": [
+        "Drd"
+      ],
+      "Baleful Polymorph": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Blight": [
+        "Sor/Wiz"
+      ],
+      "Break Enchantment": [
+        "Clr",
+        "Sor/Wiz",
+        "Luck domain"
+      ],
+      "Call Lightning Storm": [
+        "Drd"
+      ],
+      "Cloudkill": [
+        "Sor/Wiz"
+      ],
+      "Command, Greater": [
+        "Clr"
+      ],
+      "Commune": [
+        "Clr"
+      ],
+      "Commune with Nature": [
+        "Drd",
+        "Animal domain"
+      ],
+      "Cone of Cold": [
+        "Sor/Wiz"
+      ],
+      "Contact Other Plane": [
+        "Sor/Wiz"
+      ],
+      "Control Winds": [
+        "Drd",
+        "Air domain"
+      ],
+      "Cure Critical Wounds": [
+        "Drd"
+      ],
+      "Cure Light Wounds, Mass": [
+        "Brd",
+        "Clr",
+        "Healing domain"
+      ],
+      "Death Ward": [
+        "Drd"
+      ],
+      "Dismissal": [
+        "Sor/Wiz"
+      ],
+      "Dispel Chaos": [
+        "Clr",
+        "Law domain"
+      ],
+      "Dispel Evil": [
+        "Clr",
+        "Good domain"
+      ],
+      "Dispel Good": [
+        "Clr",
+        "Evil domain"
+      ],
+      "Dispel Law": [
+        "Clr",
+        "Chaos domain"
+      ],
+      "Dispel Magic, Greater": [
+        "Brd"
+      ],
+      "Disrupting Weapon": [
+        "Clr"
+      ],
+      "Dominate Person": [
+        "Sor/Wiz"
+      ],
+      "Dream": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Fabricate": [
+        "Sor/Wiz"
+      ],
+      "False Vision": [
+        "Brd",
+        "Sor/Wiz",
+        "Trickery domain"
+      ],
+      "Feeblemind": [
+        "Sor/Wiz"
+      ],
+      "Fire Shield": [
+        "Fire domain"
+      ],
+      "Flame Strike": [
+        "Clr",
+        "Sun domain",
+        "War domain"
+      ],
+      "Hallow": [
+        "Clr",
+        "Drd"
+      ],
+      "Heroism, Greater": [
+        "Brd"
+      ],
+      "Hold Monster": [
+        "Sor/Wiz"
+      ],
+      "Ice Storm": [
+        "Water domain"
+      ],
+      "Inflict Light Wounds, Mass": [
+        "Clr",
+        "Destruction domain"
+      ],
+      "Insect Plague": [
+        "Clr",
+        "Drd"
+      ],
+      "Interposing Hand": [
+        "Sor/Wiz"
+      ],
+      "Mage’s Faithful Hound": [
+        "Sor/Wiz"
+      ],
+      "Mage’s Private Sanctum": [
+        "Sor/Wiz"
+      ],
+      "Magic Jar": [
+        "Sor/Wiz"
+      ],
+      "Major Creation": [
+        "Sor/Wiz"
+      ],
+      "Mark of Justice": [
+        "Clr"
+      ],
+      "Mind Fog": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Mirage Arcana": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Mislead": [
+        "Brd"
+      ],
+      "Nightmare": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Overland Flight": [
+        "Sor/Wiz"
+      ],
+      "Passwall": [
+        "Sor/Wiz"
+      ],
+      "Permanency": [
+        "Sor/Wiz"
+      ],
+      "Persistent Image": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Planar Binding, Lesser": [
+        "Sor/Wiz"
+      ],
+      "Plane Shift": [
+        "Clr"
+      ],
+      "Prying Eyes": [
+        "Sor/Wiz"
+      ],
+      "Raise Dead": [
+        "Clr"
+      ],
+      "Righteous Might": [
+        "Clr",
+        "Strength domain"
+      ],
+      "Scrying": [
+        "Clr"
+      ],
+      "Secret Chest": [
+        "Sor/Wiz"
+      ],
+      "Seeming": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Sending": [
+        "Sor/Wiz"
+      ],
+      "Shadow Evocation": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Shadow Walk": [
+        "Brd"
+      ],
+      "Slay Living": [
+        "Clr",
+        "Death domain"
+      ],
+      "Song of Discord": [
+        "Brd"
+      ],
+      "Spell Resistance": [
+        "Clr",
+        "Magic domain",
+        "Protection domain"
+      ],
+      "Stoneskin": [
+        "Drd"
+      ],
+      "Suggestion, Mass": [
+        "Brd"
+      ],
+      "Summon Monster V": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Summon Nature’s Ally V": [
+        "Drd"
+      ],
+      "Symbol of Pain": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Symbol of Sleep": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Telekinesis": [
+        "Sor/Wiz"
+      ],
+      "Telepathic Bond": [
+        "Sor/Wiz"
+      ],
+      "Teleport": [
+        "Sor/Wiz",
+        "Travel domain"
+      ],
+      "Transmute Mud to Rock": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Transmute Rock to Mud": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Tree Stride": [
+        "Drd"
+      ],
+      "True Seeing": [
+        "Clr",
+        "Knowledge domain"
+      ],
+      "Unhallow": [
+        "Clr",
+        "Drd"
+      ],
+      "Wall of Fire": [
+        "Drd"
+      ],
+      "Wall of Force": [
+        "Sor/Wiz"
+      ],
+      "Wall of Stone": [
+        "Clr",
+        "Sor/Wiz",
+        "Earth domain"
+      ],
+      "Wall of Thorns": [
+        "Drd",
+        "Plant domain"
+      ],
+      "Waves of Fatigue": [
+        "Sor/Wiz"
+      ]
+    },
+    "6": {
+      "Acid Fog": [
+        "Sor/Wiz"
+      ],
+      "Analyze Dweomer": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Animate Objects": [
+        "Brd",
+        "Clr",
+        "Chaos domain"
+      ],
+      "Antilife Shell": [
+        "Clr",
+        "Drd",
+        "Animal domain"
+      ],
+      "Antimagic Field": [
+        "Sor/Wiz",
+        "Magic domain",
+        "Protection domain"
+      ],
+      "Banishment": [
+        "Clr"
+      ],
+      "Bear’s Endurance, Mass": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Blade Barrier": [
+        "Clr",
+        "Good domain",
+        "War domain"
+      ],
+      "Bull’s Strength, Mass": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Cat’s Grace, Mass": [
+        "Brd",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Chain Lightning": [
+        "Sor/Wiz",
+        "Air domain"
+      ],
+      "Charm Monster, Mass": [
+        "Brd"
+      ],
+      "Circle of Death": [
+        "Sor/Wiz"
+      ],
+      "Cone of Cold": [
+        "Water domain"
+      ],
+      "Contingency": [
+        "Sor/Wiz"
+      ],
+      "Control Water": [
+        "Sor/Wiz"
+      ],
+      "Create Undead": [
+        "Clr",
+        "Sor/Wiz",
+        "Death domain",
+        "Evil domain"
+      ],
+      "Cure Light Wounds, Mass": [
+        "Drd"
+      ],
+      "Cure Moderate Wounds, Mass": [
+        "Brd",
+        "Clr"
+      ],
+      "Disintegrate": [
+        "Sor/Wiz"
+      ],
+      "Dispel Magic, Greater": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Eagle’s Splendor, Mass": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Eyebite": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Find the Path": [
+        "Brd",
+        "Clr",
+        "Drd",
+        "Knowledge domain",
+        "Travel domain"
+      ],
+      "Fire Seeds": [
+        "Drd",
+        "Fire domain",
+        "Sun domain"
+      ],
+      "Flesh to Stone": [
+        "Sor/Wiz"
+      ],
+      "Forbiddance": [
+        "Clr"
+      ],
+      "Forceful Hand": [
+        "Sor/Wiz"
+      ],
+      "Fox’s Cunning, Mass": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Freezing Sphere": [
+        "Sor/Wiz"
+      ],
+      "Geas/Quest": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Globe of Invulnerability": [
+        "Sor/Wiz"
+      ],
+      "Glyph of Warding, Greater": [
+        "Clr"
+      ],
+      "Guards and Wards": [
+        "Sor/Wiz"
+      ],
+      "Harm": [
+        "Clr",
+        "Destruction domain"
+      ],
+      "Heal": [
+        "Clr",
+        "Healing domain"
+      ],
+      "Heroes’ Feast": [
+        "Brd",
+        "Clr"
+      ],
+      "Heroism, Greater": [
+        "Sor/Wiz"
+      ],
+      "Hold Monster": [
+        "Law domain"
+      ],
+      "Inflict Moderate Wounds, Mass": [
+        "Clr"
+      ],
+      "Ironwood": [
+        "Drd"
+      ],
+      "Irresistible Dance": [
+        "Brd"
+      ],
+      "Legend Lore": [
+        "Sor/Wiz"
+      ],
+      "Liveoak": [
+        "Drd"
+      ],
+      "Mage’s Lucubration": [
+        "Sor/Wiz"
+      ],
+      "Mislead": [
+        "Sor/Wiz",
+        "Luck domain",
+        "Trickery domain"
+      ],
+      "Move Earth": [
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Owl’s Wisdom, Mass": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Permanent Image": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Planar Ally": [
+        "Clr"
+      ],
+      "Planar Binding": [
+        "Sor/Wiz"
+      ],
+      "Programmed Image": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Project Image": [
+        "Brd"
+      ],
+      "Repel Wood": [
+        "Drd",
+        "Plant domain"
+      ],
+      "Repulsion": [
+        "Sor/Wiz"
+      ],
+      "Scrying, Greater": [
+        "Brd"
+      ],
+      "Shadow Walk": [
+        "Sor/Wiz"
+      ],
+      "Shout, Greater": [
+        "Brd"
+      ],
+      "Spellstaff": [
+        "Drd"
+      ],
+      "Stone Tell": [
+        "Drd"
+      ],
+      "Stone to Flesh": [
+        "Sor/Wiz"
+      ],
+      "Stoneskin": [
+        "Earth domain",
+        "Strength domain"
+      ],
+      "Suggestion, Mass": [
+        "Sor/Wiz"
+      ],
+      "Summon Monster VI": [
+        "Brd",
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Summon Nature’s Ally VI": [
+        "Drd"
+      ],
+      "Symbol of Fear": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Symbol of Persuasion": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Sympathetic Vibration": [
+        "Brd"
+      ],
+      "Transformation": [
+        "Sor/Wiz"
+      ],
+      "Transport via Plants": [
+        "Drd"
+      ],
+      "True Seeing": [
+        "Sor/Wiz"
+      ],
+      "Undeath to Death": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Veil": [
+        "Brd",
+        "Sor/Wiz"
+      ],
+      "Wall of Iron": [
+        "Sor/Wiz"
+      ],
+      "Wall of Stone": [
+        "Drd"
+      ],
+      "Wind Walk": [
+        "Clr"
+      ],
+      "Word of Recall": [
+        "Clr"
+      ]
+    },
+    "7": {
+      "Acid Fog": [
+        "Water domain"
+      ],
+      "Animal Shapes": [
+        "Animal domain"
+      ],
+      "Animate Plants": [
+        "Drd",
+        "Plant domain"
+      ],
+      "Arcane Sight, Greater": [
+        "Sor/Wiz"
+      ],
+      "Banishment": [
+        "Sor/Wiz"
+      ],
+      "Blasphemy": [
+        "Clr",
+        "Evil domain"
+      ],
+      "Changestaff": [
+        "Drd"
+      ],
+      "Control Undead": [
+        "Sor/Wiz"
+      ],
+      "Control Weather": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz",
+        "Air domain"
+      ],
+      "Creeping Doom": [
+        "Drd"
+      ],
+      "Cure Moderate Wounds, Mass": [
+        "Drd"
+      ],
+      "Cure Serious Wounds, Mass": [
+        "Clr"
+      ],
+      "Delayed Blast Fireball": [
+        "Sor/Wiz"
+      ],
+      "Destruction": [
+        "Clr",
+        "Death domain"
+      ],
+      "Dictum": [
+        "Clr",
+        "Law domain"
+      ],
+      "Disintegrate": [
+        "Destruction domain"
+      ],
+      "Earthquake": [
+        "Earth domain"
+      ],
+      "Ethereal Jaunt": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Finger of Death": [
+        "Sor/Wiz"
+      ],
+      "Fire Storm": [
+        "Drd",
+        "Fire domain"
+      ],
+      "Forcecage": [
+        "Sor/Wiz"
+      ],
+      "Grasping Hand": [
+        "Sor/Wiz",
+        "Strength domain"
+      ],
+      "Heal": [
+        "Drd"
+      ],
+      "Hold Person, Mass": [
+        "Sor/Wiz"
+      ],
+      "Holy Word": [
+        "Clr",
+        "Good domain"
+      ],
+      "Inflict Serious Wounds, Mass": [
+        "Clr"
+      ],
+      "Insanity": [
+        "Sor/Wiz"
+      ],
+      "Instant Summons": [
+        "Sor/Wiz"
+      ],
+      "Invisibility, Mass": [
+        "Sor/Wiz"
+      ],
+      "Legend Lore": [
+        "Knowledge domain"
+      ],
+      "Limited Wish": [
+        "Sor/Wiz"
+      ],
+      "Mage’s Magnificent Mansion": [
+        "Sor/Wiz"
+      ],
+      "Mage’s Sword": [
+        "Sor/Wiz"
+      ],
+      "Phase Door": [
+        "Sor/Wiz"
+      ],
+      "Plane Shift": [
+        "Sor/Wiz"
+      ],
+      "Power Word Blind": [
+        "Sor/Wiz",
+        "War domain"
+      ],
+      "Prismatic Spray": [
+        "Sor/Wiz"
+      ],
+      "Project Image": [
+        "Sor/Wiz"
+      ],
+      "Refuge": [
+        "Clr"
+      ],
+      "Regenerate": [
+        "Clr",
+        "Healing domain"
+      ],
+      "Repulsion": [
+        "Clr",
+        "Protection domain"
+      ],
+      "Restoration, Greater": [
+        "Clr"
+      ],
+      "Resurrection": [
+        "Clr"
+      ],
+      "Reverse Gravity": [
+        "Sor/Wiz"
+      ],
+      "Screen": [
+        "Trickery domain"
+      ],
+      "Scrying, Greater": [
+        "Clr",
+        "Drd",
+        "Sor/Wiz"
+      ],
+      "Sequester": [
+        "Sor/Wiz"
+      ],
+      "Shadow Conjuration, Greater": [
+        "Sor/Wiz"
+      ],
+      "Simulacrum": [
+        "Sor/Wiz"
+      ],
+      "Spell Turning": [
+        "Sor/Wiz",
+        "Luck domain",
+        "Magic domain"
+      ],
+      "Statue": [
+        "Sor/Wiz"
+      ],
+      "Summon Monster VII": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Summon Nature’s Ally VII": [
+        "Drd"
+      ],
+      "Sunbeam": [
+        "Drd",
+        "Sun domain"
+      ],
+      "Symbol of Stunning": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Symbol of Weakness": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Teleport Object": [
+        "Sor/Wiz"
+      ],
+      "Teleport, Greater": [
+        "Sor/Wiz",
+        "Travel domain"
+      ],
+      "Transmute Metal to Wood": [
+        "Drd"
+      ],
+      "True Seeing": [
+        "Drd"
+      ],
+      "Vision": [
+        "Sor/Wiz"
+      ],
+      "Waves of Exhaustion": [
+        "Sor/Wiz"
+      ],
+      "Wind Walk": [
+        "Drd"
+      ],
+      "Word of Chaos": [
+        "Clr",
+        "Chaos domain"
+      ]
+    },
+    "8": {
+      "Animal Shapes": [
+        "Drd"
+      ],
+      "Antimagic Field": [
+        "Clr"
+      ],
+      "Antipathy": [
+        "Sor/Wiz"
+      ],
+      "Binding": [
+        "Sor/Wiz"
+      ],
+      "Charm Monster, Mass": [
+        "Sor/Wiz"
+      ],
+      "Clenched Fist": [
+        "Sor/Wiz",
+        "Strength domain"
+      ],
+      "Cloak of Chaos": [
+        "Clr",
+        "Chaos domain"
+      ],
+      "Clone": [
+        "Sor/Wiz"
+      ],
+      "Control Plants": [
+        "Drd",
+        "Plant domain"
+      ],
+      "Create Greater Undead": [
+        "Clr",
+        "Sor/Wiz",
+        "Death domain"
+      ],
+      "Cure Critical Wounds, Mass": [
+        "Clr",
+        "Healing domain"
+      ],
+      "Cure Serious Wounds, Mass": [
+        "Drd"
+      ],
+      "Demand": [
+        "Sor/Wiz"
+      ],
+      "Dimensional Lock": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Discern Location": [
+        "Clr",
+        "Sor/Wiz",
+        "Knowledge domain"
+      ],
+      "Earthquake": [
+        "Clr",
+        "Drd",
+        "Destruction domain"
+      ],
+      "Finger of Death": [
+        "Drd"
+      ],
+      "Fire Storm": [
+        "Clr"
+      ],
+      "Holy Aura": [
+        "Clr",
+        "Good domain"
+      ],
+      "Horrid Wilting": [
+        "Sor/Wiz",
+        "Water domain"
+      ],
+      "Incendiary Cloud": [
+        "Sor/Wiz",
+        "Fire domain"
+      ],
+      "Inflict Critical Wounds, Mass": [
+        "Clr"
+      ],
+      "Iron Body": [
+        "Sor/Wiz",
+        "Earth domain"
+      ],
+      "Irresistible Dance": [
+        "Sor/Wiz"
+      ],
+      "Maze": [
+        "Sor/Wiz"
+      ],
+      "Mind Blank": [
+        "Sor/Wiz",
+        "Protection domain"
+      ],
+      "Moment of Prescience": [
+        "Sor/Wiz",
+        "Luck domain"
+      ],
+      "Phase Door": [
+        "Travel domain"
+      ],
+      "Planar Ally, Greater": [
+        "Clr"
+      ],
+      "Planar Binding, Greater": [
+        "Sor/Wiz"
+      ],
+      "Polar Ray": [
+        "Sor/Wiz"
+      ],
+      "Polymorph Any Object": [
+        "Sor/Wiz",
+        "Trickery domain"
+      ],
+      "Power Word Stun": [
+        "Sor/Wiz",
+        "War domain"
+      ],
+      "Prismatic Wall": [
+        "Sor/Wiz"
+      ],
+      "Protection from Spells": [
+        "Sor/Wiz",
+        "Magic domain"
+      ],
+      "Prying Eyes, Greater": [
+        "Sor/Wiz"
+      ],
+      "Repel Metal or Stone": [
+        "Drd"
+      ],
+      "Reverse Gravity": [
+        "Drd"
+      ],
+      "Scintillating Pattern": [
+        "Sor/Wiz"
+      ],
+      "Screen": [
+        "Sor/Wiz"
+      ],
+      "Shadow Evocation, Greater": [
+        "Sor/Wiz"
+      ],
+      "Shield of Law": [
+        "Clr",
+        "Law domain"
+      ],
+      "Shout, Greater": [
+        "Sor/Wiz"
+      ],
+      "Spell Immunity, Greater": [
+        "Clr"
+      ],
+      "Summon Monster VIII": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Summon Nature’s Ally VIII": [
+        "Drd",
+        "Animal domain"
+      ],
+      "Sunburst": [
+        "Drd",
+        "Sor/Wiz",
+        "Sun domain"
+      ],
+      "Symbol of Death": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Symbol of Insanity": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Sympathy": [
+        "Sor/Wiz"
+      ],
+      "Telekinetic Sphere": [
+        "Sor/Wiz"
+      ],
+      "Temporal Stasis": [
+        "Sor/Wiz"
+      ],
+      "Trap the Soul": [
+        "Sor/Wiz"
+      ],
+      "Unholy Aura": [
+        "Clr",
+        "Evil domain"
+      ],
+      "Whirlwind": [
+        "Drd",
+        "Air domain"
+      ],
+      "Word of Recall": [
+        "Drd"
+      ]
+    },
+    "9": {
+      "Antipathy": [
+        "Drd"
+      ],
+      "Astral Projection": [
+        "Clr",
+        "Sor/Wiz",
+        "Travel domain"
+      ],
+      "Crushing Hand": [
+        "Sor/Wiz",
+        "Strength domain"
+      ],
+      "Cure Critical Wounds, Mass": [
+        "Drd"
+      ],
+      "Dominate Monster": [
+        "Sor/Wiz"
+      ],
+      "Elemental Swarm": [
+        "Drd",
+        "Air domain",
+        "Earth domain",
+        "Fire domain",
+        "Water domain"
+      ],
+      "Energy Drain": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Etherealness": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Foresight": [
+        "Drd",
+        "Sor/Wiz",
+        "Knowledge domain"
+      ],
+      "Freedom": [
+        "Sor/Wiz"
+      ],
+      "Gate": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Heal, Mass": [
+        "Clr",
+        "Healing domain"
+      ],
+      "Hold Monster, Mass": [
+        "Sor/Wiz"
+      ],
+      "Implosion": [
+        "Clr",
+        "Destruction domain"
+      ],
+      "Imprisonment": [
+        "Sor/Wiz"
+      ],
+      "Mage’s Disjunction": [
+        "Sor/Wiz",
+        "Magic domain"
+      ],
+      "Meteor Swarm": [
+        "Sor/Wiz"
+      ],
+      "Miracle": [
+        "Clr",
+        "Luck domain"
+      ],
+      "Power Word Kill": [
+        "Sor/Wiz",
+        "War domain"
+      ],
+      "Prismatic Sphere": [
+        "Sor/Wiz",
+        "Protection domain",
+        "Sun domain"
+      ],
+      "Refuge": [
+        "Sor/Wiz"
+      ],
+      "Regenerate": [
+        "Drd"
+      ],
+      "Shades": [
+        "Sor/Wiz"
+      ],
+      "Shambler": [
+        "Drd",
+        "Plant domain"
+      ],
+      "Shapechange": [
+        "Drd",
+        "Sor/Wiz",
+        "Animal domain"
+      ],
+      "Soul Bind": [
+        "Clr",
+        "Sor/Wiz"
+      ],
+      "Storm of Vengeance": [
+        "Clr",
+        "Drd"
+      ],
+      "Summon Monster IX": [
+        "Clr",
+        "Sor/Wiz",
+        "Chaos domain",
+        "Evil domain",
+        "Good domain",
+        "Law domain"
+      ],
+      "Summon Nature’s Ally IX": [
+        "Drd"
+      ],
+      "Sympathy": [
+        "Drd"
+      ],
+      "Teleportation Circle": [
+        "Sor/Wiz"
+      ],
+      "Time Stop": [
+        "Sor/Wiz",
+        "Trickery domain"
+      ],
+      "True Resurrection": [
+        "Clr"
+      ],
+      "Wail of the Banshee": [
+        "Sor/Wiz",
+        "Death domain"
+      ],
+      "Weird": [
+        "Sor/Wiz"
+      ],
+      "Wish": [
+        "Sor/Wiz"
+      ]
+    }
+  }
+}
