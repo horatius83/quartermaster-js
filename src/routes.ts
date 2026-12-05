@@ -1,0 +1,175 @@
+import type { Ctx } from './http/context.js';
+import * as auth from './handlers/auth.js';
+import * as campaigns from './handlers/campaigns.js';
+
+export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
+export type Route = readonly [method: 'GET' | 'POST', pattern: string, handler: Handler];
+
+/** A page the PHP app has that this port doesn't yet. Says so, rather than "nothing on this shelf". */
+const notPorted: Handler = async (ctx) => {
+  await ctx.abort(501, 'This page hasn’t been ported to the new app yet.');
+};
+
+/** Every route, as in the PHP app's public/index.php. Patterns use {name} for integer ids, passed to the handler in order. */
+export const ROUTES: readonly Route[] = [
+  // Auth & setup
+  ['GET', '/', auth.home],
+  ['GET', '/login', auth.loginForm],
+  ['POST', '/login', auth.loginSubmit],
+  ['POST', '/logout', auth.logoutSubmit],
+  ['GET', '/setup', auth.setupForm],
+  ['POST', '/setup', auth.setupSubmit],
+  ['GET', '/account/password', auth.accountPasswordForm],
+  ['POST', '/account/password', auth.accountPasswordSubmit],
+
+  // Admin: the dashboard, logins and the account log
+  ['GET', '/admin', notPorted],
+  ['POST', '/admin/srd', notPorted],
+  ['GET', '/admin/users', notPorted],
+  ['POST', '/admin/users', notPorted],
+  ['POST', '/admin/users/{id}/delete', notPorted],
+  ['POST', '/admin/users/{id}/password', notPorted],
+  ['POST', '/admin/campaigns/{id}/owner', notPorted],
+  ['GET', '/admin/log', notPorted],
+  ['GET', '/dm/admin-account', notPorted],
+  ['POST', '/dm/admin-account', notPorted],
+
+  // DM: campaigns
+  ['GET', '/dm/campaigns', campaigns.dmCampaigns],
+  ['POST', '/dm/campaigns', campaigns.dmCampaignCreate],
+  ['POST', '/dm/campaigns/{id}/ruleset', campaigns.dmCampaignSetRuleset],
+  ['POST', '/dm/campaigns/{id}/purse', campaigns.dmCampaignPurse],
+  ['POST', '/dm/campaigns/switch', campaigns.dmCampaignSwitch],
+  ['POST', '/dm/campaigns/{id}', campaigns.dmCampaignUpdate],
+  ['POST', '/dm/campaigns/{id}/delete', campaigns.dmCampaignDelete],
+
+  // DM: dashboard & party
+  ['GET', '/dm', notPorted],
+  ['GET', '/dm/party', notPorted],
+  ['POST', '/dm/party', notPorted],
+  ['POST', '/dm/party/{id}/password', notPorted],
+  ['POST', '/dm/party/{id}/delete', notPorted],
+
+  // DM: inventories
+  ['GET', '/dm/inventory', notPorted],
+  ['GET', '/dm/inventory/{id}', notPorted],
+  ['POST', '/dm/inventory/{id}/give', notPorted],
+  ['POST', '/dm/inventory/{id}/sheet', notPorted],
+  ['POST', '/dm/inv/{id}/qty', notPorted],
+  ['POST', '/dm/inv/{id}/move', notPorted],
+  ['POST', '/dm/inv/{id}/delete', notPorted],
+  ['GET', '/dm/history', notPorted],
+  ['GET', '/dm/history/party', notPorted],
+  ['GET', '/dm/history/{id}', notPorted],
+
+  // DM: the party purse and stash, when a campaign shares one
+  ['GET', '/dm/party-stash', notPorted],
+  ['POST', '/dm/party-stash/purse', notPorted],
+  ['POST', '/dm/party-stash/give', notPorted],
+  ['POST', '/dm/stash/{id}/qty', notPorted],
+  ['POST', '/dm/stash/{id}/move', notPorted],
+  ['POST', '/dm/stash/{id}/delete', notPorted],
+
+  // DM: stores
+  ['GET', '/dm/stores', notPorted],
+  ['POST', '/dm/stores', notPorted],
+  ['GET', '/dm/stores/{id}', notPorted],
+  ['POST', '/dm/stores/{id}', notPorted],
+  ['POST', '/dm/stores/{id}/toggle', notPorted],
+  ['POST', '/dm/stores/{id}/delete', notPorted],
+  ['POST', '/dm/stores/{id}/copy', notPorted],
+  ['POST', '/dm/stores/{id}/stock', notPorted],
+  ['GET', '/dm/stock/spells', notPorted],
+  ['POST', '/dm/stock/{id}', notPorted],
+  ['POST', '/dm/stock/{id}/viewers', notPorted],
+  ['POST', '/dm/stock/{id}/delete', notPorted],
+
+  // DM: catalog
+  ['GET', '/dm/catalog', notPorted],
+  ['POST', '/dm/catalog', notPorted],
+  ['GET', '/dm/catalog/suggest', notPorted],
+  ['GET', '/dm/catalog/details', notPorted],
+  ['POST', '/dm/catalog/{id}', notPorted],
+  ['POST', '/dm/catalog/{id}/delete', notPorted],
+
+  // DM: carts
+  ['GET', '/dm/carts', notPorted],
+  ['POST', '/dm/carts/{id}/approve', notPorted],
+  ['POST', '/dm/carts/{id}/decline', notPorted],
+  ['POST', '/dm/cart-items/{id}', notPorted],
+  ['POST', '/dm/cart-items/{id}/price', notPorted],
+
+  // DM: offers to sell from a pack
+  ['GET', '/dm/sales', notPorted],
+  ['POST', '/dm/sales/{id}/accept', notPorted],
+  ['POST', '/dm/sales/{id}/counter', notPorted],
+  ['POST', '/dm/sales/{id}/reject', notPorted],
+
+  // DM: players' requests and comments
+  ['GET', '/dm/requests', notPorted],
+  ['POST', '/dm/requests/{id}/reply', notPorted],
+  ['POST', '/dm/requests/{id}/close', notPorted],
+
+  // Player
+  ['GET', '/shop', notPorted],
+  ['GET', '/shop/{id}', notPorted],
+  ['POST', '/shop/{id}/add', notPorted],
+  ['POST', '/shop/{id}/submit', notPorted],
+  ['POST', '/shop/{id}/withdraw', notPorted],
+  ['POST', '/shop/line/{id}', notPorted],
+  ['GET', '/pack', notPorted],
+  ['POST', '/pack/{id}/sell', notPorted],
+  ['POST', '/pack/{id}/stash', notPorted],
+  ['POST', '/pack/stash/{id}/take', notPorted],
+  ['POST', '/pack/sales/{id}/withdraw', notPorted],
+  ['POST', '/pack/sales/{id}/accept', notPorted],
+  ['POST', '/pack/sales/{id}/decline', notPorted],
+  ['GET', '/history', notPorted],
+  ['GET', '/requests', notPorted],
+  ['POST', '/requests', notPorted],
+  ['POST', '/requests/{id}/withdraw', notPorted],
+];
+
+interface CompiledRoute {
+  method: string;
+  regex: RegExp;
+  handler: Handler;
+}
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export function compileRoutes(routes: readonly Route[]): CompiledRoute[] {
+  return routes.map(([method, pattern, handler]) => ({
+    method,
+    regex: new RegExp('^' + pattern.split(/\{\w+\}/).map(escapeRegex).join('(\\d+)') + '$'),
+    handler,
+  }));
+}
+
+/**
+ * Find the route for a request and run it, as the PHP app's tiny router did: the first pattern that matches wins, every
+ * POST is CSRF-checked before its handler runs, a path that matches only under another method is a 405, and anything
+ * else a 404.
+ */
+export async function dispatch(ctx: Ctx, routes: CompiledRoute[]): Promise<void> {
+  const method = ctx.req.method === 'HEAD' ? 'GET' : ctx.req.method;
+  const path = ctx.path;
+  let allowed = false;
+  for (const route of routes) {
+    const m = route.regex.exec(path);
+    if (!m) continue;
+    if (route.method !== method) {
+      allowed = true;
+      continue;
+    }
+    if (method === 'POST') {
+      await ctx.verifyCsrf();
+    }
+    await route.handler(ctx, ...m.slice(1).map((id) => parseInt(id, 10)));
+    return;
+  }
+  if (allowed) {
+    await ctx.abort(405, 'That action is not allowed here.');
+  }
+  await ctx.abort(404, 'There is nothing on this shelf.');
+}

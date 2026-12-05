@@ -1,0 +1,153 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT_DIR, type Config } from '../config.js';
+import { MysqlDatabase } from './mysql.js';
+import { SqliteDatabase } from './sqlite.js';
+import { DbError, type Conn, type Database } from './types.js';
+
+export * from './types.js';
+
+const SQL_DIR = path.join(ROOT_DIR, 'sql');
+
+/**
+ * Upgrades in sql/upgrade-<name>.<driver>.sql, oldest first, each with a query that only succeeds once that upgrade has
+ * been applied. The same files and probes as the PHP app's, so either app can open the other's database.
+ */
+export const UPGRADES: ReadonlyArray<readonly [name: string, probe: string]> = [
+  ['001-inventory-log', 'SELECT 1 FROM inventory_log LIMIT 1'],
+  ['002-campaigns', 'SELECT campaign_id FROM inventory_log LIMIT 1'],
+  ['003-admin', 'SELECT 1 FROM user_log LIMIT 1'],
+  ['004-sign-in', 'SELECT 1 FROM login_attempts LIMIT 1'],
+  ['005-item-tags', 'SELECT 1 FROM item_tags LIMIT 1'],
+  ['006-rulesets', 'SELECT ruleset FROM campaigns LIMIT 1'],
+  ['007-system-choice', 'SELECT ruleset_open FROM campaigns LIMIT 1'],
+  ['008-sales', 'SELECT 1 FROM sales LIMIT 1'],
+  ['009-stock-notes', 'SELECT notes FROM store_stock LIMIT 1'],
+  ['010-requests', 'SELECT 1 FROM requests LIMIT 1'],
+  ['011-party-purse', 'SELECT 1 FROM party_items LIMIT 1'],
+  ['012-haggled-prices', 'SELECT list_price_cp FROM cart_items LIMIT 1'],
+  ['013-store-bias', 'SELECT 1 FROM store_prices LIMIT 1'],
+];
+
+/** A .sql file's statements: comment lines dropped, split on semicolons. */
+export function sqlStatements(sql: string): string[] {
+  return sql
+    .replace(/^\s*--.*$/gm, '')
+    .split(';')
+    .map((s) => s.trim())
+    .filter((s) => s !== '');
+}
+
+async function probe(conn: Conn, sql: string): Promise<boolean> {
+  try {
+    await conn.all(sql);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** True when an upgrade statement failed only because an earlier, interrupted run already made that change. */
+export function alreadyApplied(e: unknown): boolean {
+  if (!(e instanceof DbError)) return false;
+  // MySQL/MariaDB: duplicate column, duplicate index name, dropped index already gone, duplicate foreign key name.
+  if (e.errno !== null && [1060, 1061, 1091, 1826].includes(e.errno)) return true;
+  // MariaDB reports a duplicate foreign key name as "Can't create table (errno: 121 ...)".
+  if (e.errno === 1005 && e.message.includes('errno: 121')) return true;
+  return e.message.includes('duplicate column name'); // SQLite
+}
+
+/**
+ * Bring a database created by an older version up to date by running the upgrades it is missing. Runs once when the app
+ * starts (the PHP app checked on every request, since a deploy there doesn't restart anything).
+ *
+ * MySQL can't roll back schema changes, so an upgrade that stops partway is finished by the next run: statements that
+ * fail only because their change is already there are skipped. A named lock keeps two processes from upgrading at once.
+ * SQLite runs the upgrades in one transaction instead.
+ */
+export async function applyUpgrades(conn: Conn, campaignName: string | null = null): Promise<string[]> {
+  const last = UPGRADES[UPGRADES.length - 1]!;
+  if (await probe(conn, last[1])) return [];
+  const mysql = conn.driver === 'mysql';
+  const applied: string[] = [];
+  const run = async () => {
+    for (const [name, probeSql] of UPGRADES) {
+      if (await probe(conn, probeSql)) continue; // includes upgrades another process finished while we waited
+      const file = path.join(SQL_DIR, `upgrade-${name}.${conn.driver}.sql`);
+      for (const statement of sqlStatements(fs.readFileSync(file, 'utf8'))) {
+        try {
+          await conn.run(statement);
+        } catch (e) {
+          if (!alreadyApplied(e)) throw e;
+        }
+      }
+      // The upgrade names the campaign holding the existing data "My Campaign"; use the name the old config used.
+      if (name === '002-campaigns' && campaignName) {
+        await conn.run('UPDATE campaigns SET name = ? WHERE id = 1', [[...campaignName].slice(0, 100).join('')]);
+      }
+      applied.push(name);
+    }
+  };
+  if (mysql) {
+    if (Number(await conn.val("SELECT GET_LOCK('quartermaster_upgrade', 60)")) !== 1) {
+      throw new Error('Timed out waiting for another process to finish upgrading the database.');
+    }
+    try {
+      await run();
+    } finally {
+      await conn.val("SELECT RELEASE_LOCK('quartermaster_upgrade')");
+    }
+  } else {
+    await conn.transaction(run);
+  }
+  return applied;
+}
+
+/** Where express-session keeps sessions. Not part of the PHP schema, which used PHP's own session files. */
+const SESSIONS_TABLE = {
+  mysql: `CREATE TABLE IF NOT EXISTS qm_sessions (
+    sid        VARCHAR(128) NOT NULL PRIMARY KEY,
+    data       MEDIUMTEXT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    INDEX ix_qm_sessions_expires (expires_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  sqlite: `CREATE TABLE IF NOT EXISTS qm_sessions (
+    sid        TEXT NOT NULL PRIMARY KEY,
+    data       TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+} as const;
+
+/**
+ * Open the database and get it ready: a new database gets the schema, an old one its missing upgrades, and either the
+ * sessions table.
+ */
+export async function openDatabase(config: Config): Promise<Database> {
+  const db = config.driver === 'sqlite' ? await SqliteDatabase.open(config.sqlitePath) : await MysqlDatabase.open(config.mysql);
+  const conn = db.connect();
+  try {
+    if (!(await probe(conn, 'SELECT 1 FROM users LIMIT 1'))) {
+      // An empty database. (The PHP app needed the MySQL schema imported by hand through phpMyAdmin.)
+      const schema = fs.readFileSync(path.join(SQL_DIR, `schema.${config.driver}.sql`), 'utf8');
+      for (const statement of sqlStatements(schema)) {
+        await conn.run(statement);
+      }
+    }
+    if (db instanceof SqliteDatabase) db.allowSchemaEdits(true);
+    try {
+      await applyUpgrades(conn, config.campaignName);
+    } finally {
+      if (db instanceof SqliteDatabase) db.allowSchemaEdits(false);
+    }
+    await conn.run(SESSIONS_TABLE[config.driver]);
+    if (config.driver === 'sqlite') {
+      await conn.run('CREATE INDEX IF NOT EXISTS ix_qm_sessions_expires ON qm_sessions (expires_at)');
+    }
+  } catch (e) {
+    conn.release();
+    await db.close().catch(() => undefined);
+    throw e;
+  }
+  conn.release();
+  return db;
+}

@@ -1,0 +1,142 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Sqlite from 'better-sqlite3';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+import { DbError, UPGRADES, alreadyApplied, openDatabase, sqlStatements, type Database } from '../src/db/index.js';
+
+const FIXTURES = path.join(import.meta.dirname, 'fixtures');
+const SQL = path.join(import.meta.dirname, '..', 'sql');
+
+let opened: Database | null = null;
+let dir: string | null = null;
+
+afterEach(async () => {
+  await opened?.close();
+  opened = null;
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  dir = null;
+});
+
+function tempFile(): string {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qm-test-'));
+  return path.join(dir, 'qm.sqlite');
+}
+
+async function open(file: string): Promise<Database> {
+  opened = await openDatabase(loadConfig({ DB_DRIVER: 'sqlite', SQLITE_PATH: file, SESSION_SECRET: 'x' }));
+  return opened;
+}
+
+describe('sqlStatements', () => {
+  it('drops comment lines and splits on semicolons', () => {
+    expect(sqlStatements('-- a comment; with a semicolon\nCREATE TABLE a (x INT);\n  -- indented\nINSERT INTO a VALUES (1);\n')).toEqual([
+      'CREATE TABLE a (x INT)',
+      'INSERT INTO a VALUES (1)',
+    ]);
+  });
+});
+
+describe('alreadyApplied', () => {
+  it('knows the errors a half-finished upgrade leaves', () => {
+    expect(alreadyApplied(new DbError('Duplicate column name', 1060, 'ER_DUP_FIELDNAME'))).toBe(true);
+    expect(alreadyApplied(new DbError("Can't create table (errno: 121 \"Duplicate key\")", 1005, null))).toBe(true);
+    expect(alreadyApplied(new DbError('duplicate column name: notes', null, 'SQLITE_ERROR'))).toBe(true);
+    expect(alreadyApplied(new DbError('no such table: x', null, 'SQLITE_ERROR'))).toBe(false);
+    expect(alreadyApplied(new Error('duplicate column name'))).toBe(false);
+  });
+});
+
+describe('openDatabase', () => {
+  it('gives a new database the whole schema, with every upgrade already in it', async () => {
+    const db = await open(':memory:');
+    const conn = db.connect();
+    for (const [, probe] of UPGRADES) {
+      await expect(conn.all(probe)).resolves.toBeDefined();
+    }
+    expect(Number(await conn.val('SELECT COUNT(*) FROM categories'))).toBeGreaterThan(0);
+    expect(Number(await conn.val('SELECT COUNT(*) FROM qm_sessions'))).toBe(0);
+  });
+
+  it('upgrades a database from before campaigns, keeping its data', async () => {
+    // As the PHP app's upgrade test does: the old schema, upgrade 001, a little data.
+    const file = tempFile();
+    const old = new Sqlite(file);
+    old.exec(fs.readFileSync(path.join(FIXTURES, 'schema-before-campaigns.sqlite.sql'), 'utf8'));
+    old.exec(fs.readFileSync(path.join(SQL, 'upgrade-001-inventory-log.sqlite.sql'), 'utf8'));
+    old.exec(`
+      INSERT INTO users (username, password_hash, role, created_at) VALUES ('dm', 'x', 'dm', '2026-01-01 00:00:00'), ('bryn', 'x', 'player', '2026-01-01 00:00:00');
+      INSERT INTO characters (user_id, name, coin_cp, created_at) VALUES (2, 'Bryn', 100, '2026-01-01 00:00:00'), (NULL, 'Hireling', 0, '2026-01-01 00:00:00');
+      INSERT INTO stores (name, is_open, created_at) VALUES ('Anvil', 1, '2026-01-01 00:00:00');
+      INSERT INTO inventory_log (character_id, character_name, action, quantity, created_at) VALUES (1, 'Bryn', 'give', 1, '2026-01-01 00:00:00');`);
+    old.close();
+
+    const db = await open(file);
+    const conn = db.connect();
+    for (const [, probe] of UPGRADES) {
+      await expect(conn.all(probe)).resolves.toBeDefined();
+    }
+    const campaigns = await conn.all('SELECT id, name, owner_user_id FROM campaigns');
+    expect(campaigns).toEqual([{ id: 1, name: 'My Campaign', owner_user_id: 1 }]);
+    expect((await conn.all('SELECT campaign_id FROM characters ORDER BY id')).map((r) => r.campaign_id)).toEqual([1, 1]);
+    expect((await conn.all('SELECT campaign_id FROM stores')).map((r) => r.campaign_id)).toEqual([1]);
+    // Upgrade 003 widened the role check, so an admin can be added.
+    await conn.run("INSERT INTO users (username, password_hash, role, created_at) VALUES ('admin', 'x', 'admin', '2026-01-01 00:00:00')");
+    expect(Number(await conn.val("SELECT COUNT(*) FROM users WHERE role = 'admin'"))).toBe(1);
+  });
+
+  it('names the upgraded campaign from CAMPAIGN_NAME', async () => {
+    const file = tempFile();
+    const old = new Sqlite(file);
+    old.exec(fs.readFileSync(path.join(FIXTURES, 'schema-before-campaigns.sqlite.sql'), 'utf8'));
+    old.close();
+    opened = await openDatabase(loadConfig({ DB_DRIVER: 'sqlite', SQLITE_PATH: file, SESSION_SECRET: 'x', CAMPAIGN_NAME: 'The Old Game' }));
+    expect(await opened.connect().val('SELECT name FROM campaigns WHERE id = 1')).toBe('The Old Game');
+  });
+});
+
+describe('SQLite connections', () => {
+  it('rolls a failed transaction back', async () => {
+    const db = await open(':memory:');
+    const conn = db.connect();
+    await expect(
+      conn.transaction(async () => {
+        await conn.run("INSERT INTO users (username, password_hash, role, created_at) VALUES ('x', 'x', 'dm', '2026-01-01 00:00:00')");
+        throw new Error('stop');
+      }),
+    ).rejects.toThrow('stop');
+    expect(Number(await conn.val('SELECT COUNT(*) FROM users'))).toBe(0);
+  });
+
+  it('keeps another request out while a transaction is open', async () => {
+    const db = await open(':memory:');
+    const a = db.connect();
+    const b = db.connect();
+    const order: string[] = [];
+    let inside!: () => void;
+    const entered = new Promise<void>((resolve) => (inside = resolve));
+    const tx = a.transaction(async () => {
+      inside();
+      await new Promise((r) => setTimeout(r, 20));
+      order.push('a writes');
+      await a.run("INSERT INTO users (username, password_hash, role, created_at) VALUES ('a', 'x', 'dm', '2026-01-01 00:00:00')");
+    });
+    await entered;
+    const read = b.val('SELECT COUNT(*) FROM users').then((n) => order.push(`b reads ${n}`));
+    await Promise.all([tx, read]);
+    expect(order).toEqual(['a writes', 'b reads 1']);
+  });
+
+  it('refuses nested transactions and reports duplicates', async () => {
+    const db = await open(':memory:');
+    const conn = db.connect();
+    await expect(conn.transaction(() => conn.transaction(async () => 1))).rejects.toThrow('do not nest');
+    await conn.run("INSERT INTO users (username, password_hash, role, created_at) VALUES ('dup', 'x', 'dm', '2026-01-01 00:00:00')");
+    const err = await conn
+      .run("INSERT INTO users (username, password_hash, role, created_at) VALUES ('DUP', 'x', 'dm', '2026-01-01 00:00:00')")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DbError);
+    expect((err as DbError).isDuplicate).toBe(true);
+  });
+});

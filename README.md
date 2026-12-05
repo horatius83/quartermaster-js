@@ -1,2 +1,125 @@
 # quartermaster-js
-Express JS port of quartermaster
+
+An Express + TypeScript port of [Quartermaster](https://github.com/horatius83/quartermaster), a small web app for running a tabletop RPG's economy: the DM keeps every player's pack and purse, opens shops with their own stock, and approves what players put in their carts.
+
+The PHP app's README describes how the app behaves (money, carts, sales, the party purse, campaigns, logins). This port keeps that behaviour, the same database schema and the same htmx front end, so it can run against the PHP app's existing database.
+
+## Status
+
+The port is happening in slices. Done so far:
+
+| Area | State |
+| --- | --- |
+| Database layer (MySQL + SQLite), schema, automatic upgrades 001–013 | ported |
+| Sessions (stored in the database), CSRF, flash messages, kept form input | ported |
+| Sign in / out, wrong-password limits and the account log, first-run setup | ported |
+| Change password | ported |
+| Layout: DM sidebar, admin sidebar, player top bar, badges, toasts | ported |
+| DM → Campaigns: start, rename, switch, delete, set an older campaign's system, share / split the party purse | ported |
+| Admin pages, DM dashboard, party, inventories, history, party stash, stores, catalog, carts, sales, requests, player pages, SRD loading | **not yet**: the routes exist and answer *501 This page hasn't been ported to the new app yet* |
+
+## Stack
+
+- **Express 5** on Node, written in **TypeScript** (compiled to `dist/` with `tsc`).
+- **htmx 2** and the original CSS, JS and fonts, served from `public/assets`.
+- **Views are typed functions**: each returns an `html` tagged template (`src/lib/html.ts`) that escapes every value it interpolates, as the PHP views' `e()` did. Markup from another template passes through untouched; `raw()` is for the few strings built by hand.
+- **MySQL/MariaDB** in production through `mysql2`, **SQLite** locally and in the tests through `better-sqlite3` (a dev dependency).
+- **bcryptjs** for passwords. New hashes are written with PHP's `$2y$` prefix, so PHP's `password_verify()` accepts them and existing PHP hashes keep working here.
+
+## Running locally
+
+Node 22 or newer (the app itself runs on 20.12+, but the dev tools need 22).
+
+```powershell
+npm install
+Copy-Item .env.example .env   # then set SESSION_SECRET; DB_DRIVER=sqlite needs nothing else
+npm run dev
+```
+
+Open http://localhost:3000. A new database starts at `/setup`, which makes the first DM and campaign. `npm run dev` restarts on every change; `npm run build` then `npm start` runs the compiled app, as production does.
+
+## Tests
+
+```powershell
+npm test
+```
+
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
+
+The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
+
+The PHP repository's Playwright suite still describes the behaviour end to end; it isn't ported, since half its pages don't exist here yet.
+
+## Deploying to Hostinger
+
+This runs as a **Node.js Web App**, which needs a Business or Cloud web hosting plan (or a VPS). The settings follow [Hostinger's Express guide](https://docs.hostinger.com/node.js/overview-1/express).
+
+1. **Create the database** in hPanel under *Databases → MySQL Databases*, and note its name, user and password. The app loads the schema into an empty database by itself on first start, so there's nothing to import. To keep the PHP app's data instead, point it at that database: the schema is the same, any missing upgrades run on start, and everyone's passwords still work.
+2. **Add the app** in hPanel under *Websites → Add website → Node.js Apps*, importing this repository from GitHub. Use:
+   - framework / application type: **Express**
+   - Node version: **22** (or newer)
+   - build command: **`npm run build`**; output directory: **`dist`**; entry file: **`dist/server.js`** (`npm start` runs the same)
+3. **Set the environment variables** in the app's settings (see `.env.example` for all of them):
+   - `DB_DRIVER=mysql`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`
+   - `SESSION_SECRET`: a long random string that stays the same between deploys (changing it signs everyone out)
+   - `TRUST_PROXY=loopback` (or `1`): the app sits behind Hostinger's proxy, so this lets it see each visitor's address for the wrong-password limits, and mark cookies secure over HTTPS. Check the account log after a few wrong passwords: if every pause shows the same internal address, this needs changing.
+   - `PORT` is set by Hostinger; leave it.
+4. **Deploy.** Visit the site: a new database goes to `/setup`.
+
+The PHP app's FTP workflow isn't needed: Hostinger builds and deploys the Node app from GitHub itself.
+
+Not yet checked against a real Hostinger account: whether its build installs dev dependencies (the build needs `typescript`; if it says `tsc: not found`, move `typescript` into `dependencies`), and which proxy setting it needs.
+
+## Configuration
+
+Everything is read from environment variables (`src/config.ts`); locally a `.env` file next to `package.json` can hold them, and real environment variables win over it.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `DB_DRIVER` | `mysql` | `mysql` or `sqlite` |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `localhost`, `3306` | MySQL / MariaDB |
+| `SQLITE_PATH` | `storage/quartermaster.sqlite` | `:memory:` for a throwaway database |
+| `SESSION_SECRET` | random, with a warning | signs the session cookie |
+| `PORT` | `3000` | |
+| `BASE_PATH` | none | for an app in a sub-folder, e.g. `/quartermaster` |
+| `TRUST_PROXY` | off | Express's `trust proxy`: `loopback`, a hop count, `true`, or addresses |
+| `CLIENT_IP_HEADER` | none | a CDN's real-address header, e.g. `cf-connecting-ip` |
+| `PASSWORD_COST` | 10 (PHP's default) | bcrypt cost; the tests use 4 |
+| `CAMPAIGN_NAME` | none | names the campaign upgrade 002 makes |
+| `DEBUG` | off | show error details |
+
+## Differences from the PHP app
+
+- **Upgrades run when the app starts**, not on each request (a deploy restarts a Node app). An empty MySQL database also gets the schema, which the PHP app left to phpMyAdmin.
+- **Sessions are stored in the database**, in a `qm_sessions` table the app creates. It isn't part of the PHP schema and the PHP app ignores it, so both can share a database, though a session signed in on one isn't signed in on the other.
+- **The proxy is configured with `TRUST_PROXY`** as well as `CLIENT_IP_HEADER` (the PHP app's `client_ip_header`), since a Node app on Hostinger sits behind a proxy where the PHP app didn't.
+- **Config is environment variables** instead of `app/config.php`.
+
+## Project layout
+
+```
+src/server.ts      starts the app: loads .env, opens the database, listens on PORT
+src/app.ts         the Express app: security headers, assets, sessions, then the router
+src/routes.ts      every route, as in the PHP app's public/index.php, and its tiny dispatcher
+src/config.ts      reads the environment
+src/db/            MySQL and SQLite connections (one per request, like PHP's PDO), schema and upgrades
+src/http/          the per-request context (redirects, pages, fragments, toasts, CSRF, input) and the session store
+src/auth/          passwords and their limits, signing in and out, the require* guards
+src/repo/          the shared queries, from the PHP app's lib/repo.php, by area
+src/handlers/      one file per area of pages
+src/views/         typed views; layout.ts is the page shell
+src/lib/           html templates, money, text helpers
+sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-*.sql, unchanged from the PHP app
+public/assets/     CSS, app.js, htmx, fonts and the SRD notices, unchanged from the PHP app
+test/              Vitest tests, and fixtures/
+```
+
+### How a request runs
+
+`app.ts` gives each request a `Ctx` (`src/http/context.ts`) holding the request, the response, a database connection of its own and the config. Handlers are `async (ctx, ...ids) => void`. As in PHP, where `redirect()` and `abort()` ended the script, `ctx.redirect()`, `ctx.page()`, `ctx.fragment()`, `ctx.htmxFail()` and `ctx.abort()` send the response and throw `Halt`, which the router catches, so code after them never runs. A refusal meant for the person (the PHP app's `RuntimeException`) is a `UserError`; database errors are `DbError`.
+
+On MySQL, a request's connection is taken from the pool on its first query and handed back when the response ends, so a transaction or `GET_LOCK()` covers everything the request does in between. SQLite shares one handle, and a mutex keeps one request's transaction from interleaving with another's statements.
+
+## License
+
+MIT, as the PHP app. The SRD data isn't ported yet; when it is, it keeps its own licences (CC BY 4.0 for SRD 5.1, the OGL 1.0a for the 3.5e SRD), and `public/assets/srd-notices.txt` has the notices.
