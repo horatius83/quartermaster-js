@@ -37,6 +37,14 @@ export function createApp({ config, db }: AppOptions): express.Express {
 
   app.use(base + '/assets', express.static(path.join(ROOT_DIR, 'public', 'assets'), { index: false }));
 
+  // Everything past the assets depends on who's signed in, so nothing may keep a copy. Hostinger's CDN caches a response
+  // that doesn't say so, redirects included, and serves it to every visitor whatever their cookie: a signed-out visit's
+  // "/ → /login" then met a signed-in one's "/login → /", and signing in looped.
+  app.use((_req, res, next) => {
+    res.set('Cache-Control', 'private, no-store');
+    next();
+  });
+
   app.use(express.text({ type: 'application/x-www-form-urlencoded', limit: '1mb' }));
   app.use((req: Request, _res: Response, next: NextFunction) => {
     req.body = typeof req.body === 'string' ? parseForm(req.body) : {};

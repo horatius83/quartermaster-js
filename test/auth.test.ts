@@ -188,9 +188,13 @@ describe('requests', () => {
     expect(page.text).toMatch(/href="\/assets\/app\.css\?v=\d+"/);
     expect(page.headers['x-frame-options']).toBe('SAMEORIGIN');
     expect(page.headers['x-content-type-options']).toBe('nosniff');
+    // Pages and redirects depend on the session, so no cache (Hostinger's CDN, say) may keep them; assets may be kept.
+    expect(page.headers['cache-control']).toBe('private, no-store');
+    expect((await b.get('/')).headers['cache-control']).toBe('private, no-store');
     const css = await b.get('/assets/app.css');
     expect(css.status).toBe(200);
     expect(css.headers['content-type']).toContain('text/css');
+    expect(css.headers['cache-control']).not.toContain('no-store');
   });
 
   it('lives under a base path', async () => {
