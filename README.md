@@ -87,7 +87,9 @@ This runs as a **Node.js Web App**, which needs a Business or Cloud web hosting 
 
 The PHP app's FTP workflow isn't needed: Hostinger builds and deploys the Node app from GitHub itself.
 
-Not yet checked against a real Hostinger account: whether its build installs dev dependencies (the build needs `typescript`; if it says `tsc: not found`, move `typescript` into `dependencies`), and which proxy setting it needs.
+Hostinger starts the app through LiteSpeed's `lsnode.js`, which `require()`s the entry file. Node can `require()` an ES module only if nothing it loads uses top-level `await`, so `src/server.ts` keeps its startup in an async `main()`: a top-level `await` anywhere in the app makes every request answer 503, with `ERR_REQUIRE_ASYNC_MODULE` in the app's *Runtime logs*. Check those logs first when the site won't come up.
+
+Not yet checked against a real Hostinger account: which proxy setting it needs.
 
 ## Configuration
 
