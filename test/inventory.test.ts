@@ -111,6 +111,18 @@ describe('giving an item', () => {
     });
   });
 
+  it('won’t give a service, from the catalog or typed in new', async () => {
+    const service = Number(await t.conn.val("SELECT id FROM categories WHERE slug = 'service'"));
+    await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Hot bath', ?, 0, 50)", [service]);
+    await dm.get(`/dm/inventory/${bryn}`);
+    let res = await give(bryn, { item: 'hot bath', quantity: '1', category_id: '1' });
+    expect(toastsOf(res)).toEqual([{ message: 'Hot bath is a service, which can’t be put in a pack or the stash. Stock it in a store instead.', kind: 'error' }]);
+    res = await give(bryn, { item: 'Ferry ride', quantity: '1', category_id: String(service) });
+    expect(toastsOf(res)[0]!.message).toBe('Ferry ride is a service, which can’t be put in a pack or the stash. Stock it in a store instead.');
+    expect(Number(await t.conn.val("SELECT COUNT(*) FROM items WHERE name = 'Ferry ride'"))).toBe(0);
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory'))).toBe(0);
+  });
+
   it('marks the pack encumbered past its capacity', async () => {
     await dm.get(`/dm/inventory/${bryn}`);
     const res = await give(bryn, { item: 'Rope, hempen (50 feet)', quantity: '3' });

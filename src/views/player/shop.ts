@@ -5,6 +5,7 @@ import { attr, html, join, raw, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
 import { fmtWeight, namedWithNotes } from '../../lib/text.js';
 import type { CartDetail } from '../../repo/carts.js';
+import { SERVICE_SLUG } from '../../repo/items.js';
 import type { Store, Ware } from '../../repo/stores.js';
 import { categoryTag } from '../partials/common.js';
 
@@ -56,7 +57,7 @@ export function shopWares(ctx: Ctx, p: WaresView): Html {
         }
         ${w.tags.length ? html`<div class="item-tags">${join(w.tags.map((tag) => html`<span class="item-tag">${tag}</span>`))}</div>` : ''}
         <div class="row-between muted small">
-          <span>${fmtWeight(w.weight)}</span>
+          <span>${w.category_slug === SERVICE_SLUG ? 'Nothing to carry' : fmtWeight(w.weight)}</span>
           <span>${w.quantity === null ? 'Plenty' : soldOut ? 'Sold out' : `${Number(w.quantity)} left`}</span>
         </div>
         <div class="ware-foot">

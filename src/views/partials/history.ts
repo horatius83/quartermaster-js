@@ -13,6 +13,7 @@ const LABELS: Readonly<Record<string, string>> = {
   move_out: 'Handed over',
   move_in: 'Received',
   purchase: 'Bought',
+  service: 'Paid for a service',
   sell: 'Sold',
   coin: 'Purse changed',
 };
@@ -37,7 +38,11 @@ export function historyRows(ctx: Ctx, o: HistoryRowsOpts): Html {
       const qty = Number(l.quantity);
       const coin = Number(l.coin_cp);
       const up = qty > 0 || coin > 0;
-      const delta = html`<span class="delta ${up ? 'delta-up' : 'delta-down'}">${up ? '+' : '−'}${l.item_name !== '' ? Math.abs(qty) : coins(Math.abs(coin))}</span>`;
+      // A service never went into the pack, so it's a count rather than a change to it.
+      const delta =
+        l.action === 'service'
+          ? html`<span class="delta">${Math.abs(qty)} ×</span>`
+          : html`<span class="delta ${up ? 'delta-up' : 'delta-down'}">${up ? '+' : '−'}${l.item_name !== '' ? Math.abs(qty) : coins(Math.abs(coin))}</span>`;
       return html`
   <tr>
     <td class="nowrap" title="${l.created_at} UTC">${timeAgo(l.created_at)}</td>

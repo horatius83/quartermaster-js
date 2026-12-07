@@ -103,6 +103,24 @@ export async function applyUpgrades(conn: Conn, campaignName: string | null = nu
   return applied;
 }
 
+/**
+ * Add the Service category to a database from before it, which the schema now seeds. A row rather than a schema change,
+ * so it isn't an upgrade (those are told apart by a query that fails until they run): it's checked on every start
+ * instead, and safe to run again.
+ *
+ * Two processes starting at once could both find it missing and both add it, and the second would stop on the unique
+ * name. So the adding happens under the lock the upgrades take, checking again once it's held; a database that has the
+ * row already (every start after the first) doesn't wait for the lock.
+ */
+export async function ensureServiceCategory(conn: Conn): Promise<void> {
+  const missing = "SELECT COUNT(*) FROM categories WHERE slug = 'service' OR name = 'Service'";
+  if (Number(await conn.val(missing)) > 0) return;
+  await conn.withLock('upgrade', async () => {
+    if (Number(await conn.val(missing)) > 0) return;
+    await conn.run("INSERT INTO categories (name, slug, sort_order) VALUES ('Service', 'service', 9)");
+  });
+}
+
 /** Where express-session keeps sessions. Not in sql/schema.*.sql, so a database the PHP app also uses is unaffected. */
 const SESSIONS_TABLE = {
   mysql: `CREATE TABLE IF NOT EXISTS qm_sessions (
@@ -139,6 +157,7 @@ export async function openDatabase(config: Config): Promise<Database> {
     } finally {
       if (db instanceof SqliteDatabase) db.allowSchemaEdits(false);
     }
+    await ensureServiceCategory(conn);
     await conn.run(SESSIONS_TABLE[config.driver]);
     if (config.driver === 'sqlite') {
       await conn.run('CREATE INDEX IF NOT EXISTS ix_qm_sessions_expires ON qm_sessions (expires_at)');

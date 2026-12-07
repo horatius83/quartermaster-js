@@ -15,7 +15,8 @@ import {
   takeFromStack,
   type PackRow,
 } from '../repo/inventory.js';
-import { categories, findOrCreateItem } from '../repo/items.js';
+import { campaignRuleset } from '../repo/campaigns.js';
+import { categories, categoryById, findOrCreateItem, itemByName, SERVICE_SLUG } from '../repo/items.js';
 import { logInventory } from '../repo/log.js';
 import { lockPurse, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
 import type { Item } from '../repo/types.js';
@@ -100,7 +101,13 @@ export async function postedGive(ctx: Ctx): Promise<[Item, number, string]> {
   if (name === '') {
     ctx.htmxFail('Type the name of the item to give.');
   }
-  const item = await findOrCreateItem(ctx, name, ctx.postInt('category_id'), ctx.postFloat('weight'), parsePrice(ctx.postStr('price', 40)) ?? 0);
+  // A service has nothing to carry: it's only bought at a store. Checked before a new item goes in the catalog.
+  const known = await itemByName(ctx, name, await campaignRuleset(ctx));
+  const categoryId = known ? Number(known.category_id) : ctx.postInt('category_id');
+  if ((await categoryById(ctx, categoryId))?.slug === SERVICE_SLUG) {
+    ctx.htmxFail(`${known?.name ?? name} is a service, which can’t be put in a pack or the stash. Stock it in a store instead.`);
+  }
+  const item = await findOrCreateItem(ctx, name, categoryId, ctx.postFloat('weight'), parsePrice(ctx.postStr('price', 40)) ?? 0);
   return [item, Math.max(1, ctx.postInt('quantity', 1)), ctx.postStr('notes', 255)];
 }
 
