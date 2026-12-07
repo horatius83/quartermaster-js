@@ -30,6 +30,11 @@ export async function charactersWithLoad(ctx: Ctx): Promise<CharacterWithLoad[]>
   );
 }
 
+/** Id and name of everyone in the current campaign's party with a login (players, not the DM's NPCs), for pickers. */
+export async function playerNames(ctx: Ctx): Promise<{ id: number; name: string }[]> {
+  return ctx.db.all('SELECT id, name FROM characters WHERE campaign_id = ? AND user_id IS NOT NULL ORDER BY name', [await campaignId(ctx)]);
+}
+
 /** Id and name of everyone in the current campaign's party, for pickers. */
 export async function partyNames(ctx: Ctx): Promise<{ id: number; name: string }[]> {
   return ctx.db.all('SELECT id, name FROM characters WHERE campaign_id = ? ORDER BY name', [await campaignId(ctx)]);

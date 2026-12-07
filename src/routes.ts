@@ -159,6 +159,7 @@ export function appRouter(): Router {
   router.get('/pack', run(pack.playerPack));
   router.post('/pack/:id/sell', run(pack.packSell));
   router.post('/pack/:id/stash', run(pack.packToParty));
+  router.post('/pack/:id/give', run(pack.packGive));
   router.post('/pack/stash/:id/take', run(pack.packTakeFromParty));
   router.post('/pack/sales/:id/withdraw', run(pack.packSaleWithdraw));
   router.post('/pack/sales/:id/accept', run(pack.packSaleAccept));
@@ -246,6 +247,7 @@ export function appRouter(): Router {
     '/pack',
     '/pack/:id/sell',
     '/pack/:id/stash',
+    '/pack/:id/give',
     '/pack/stash/:id/take',
     '/pack/sales/:id/withdraw',
     '/pack/sales/:id/accept',

@@ -206,6 +206,19 @@ describe('a pack’s rows', () => {
     expect(Number(await t.conn.val('SELECT quantity FROM inventory'))).toBe(2);
   });
 
+  it('leaves what is on offer to sell, to another pack or the party stash', async () => {
+    await t.conn.run('UPDATE campaigns SET shared_purse = 1');
+    await t.conn.run("INSERT INTO sales (character_id, item_id, notes, quantity, asking_cp, status, created_at) VALUES (?, 1, '', 1, 100, 'pending', '2026-01-01')", [bryn]);
+    let res = await hxPost(dm, `/dm/inv/${rope}/move`, { to: String(sela) });
+    expect(toastsOf(res)).toEqual([{ message: 'Moved 1 × Rope, hempen (50 feet) to Sela.', kind: 'ok' }]);
+    res = await hxPost(dm, `/dm/inv/${rope}/move`, { to: 'party' });
+    expect(toastsOf(res)).toEqual([{ message: 'All of those are on offer to sell.', kind: 'error' }]);
+    expect(await t.conn.all('SELECT character_id, quantity FROM inventory ORDER BY character_id')).toEqual([
+      { character_id: bryn, quantity: 1 },
+      { character_id: sela, quantity: 1 },
+    ]);
+  });
+
   it('moves a stack to the party stash while the campaign shares one', async () => {
     await t.conn.run('UPDATE campaigns SET shared_purse = 1');
     const page = await dm.get(`/dm/inventory/${bryn}`);
