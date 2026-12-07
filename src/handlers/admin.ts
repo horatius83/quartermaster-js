@@ -184,12 +184,13 @@ export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
           for (const c of campaigns) {
             const inUse = await db.val(
               `SELECT 1 FROM characters WHERE campaign_id = ? UNION ALL SELECT 1 FROM stores WHERE campaign_id = ?
-               UNION ALL SELECT 1 FROM party_items WHERE campaign_id = ? LIMIT 1`,
-              [c.id, c.id, c.id],
+               UNION ALL SELECT 1 FROM party_items WHERE campaign_id = ?
+         UNION ALL SELECT 1 FROM loot_box WHERE campaign_id = ? UNION ALL SELECT 1 FROM loot WHERE campaign_id = ? AND status <> 'done' LIMIT 1`,
+              [c.id, c.id, c.id, c.id, c.id],
             );
             if (inUse) {
               throw new UserError(
-                `${user.username} still runs ${c.name}. Hand it to another DM, or they need to remove its characters, stores and party stash first.`,
+                `${user.username} still runs ${c.name}. Hand it to another DM, or they need to remove its characters, stores, party stash and loot first.`,
               );
             }
           }

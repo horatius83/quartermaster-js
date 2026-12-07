@@ -191,11 +191,12 @@ export async function dmCatalogDelete(ctx: Ctx, id: number): Promise<void> {
   await requireDm(ctx);
   const item = (await catalogItem(ctx, id)) ?? (await ctx.abort(404, 'No such item.'));
   if (Number(item.uses) > 0) {
-    ctx.htmxFail(`${item.name} is in a pack, a party stash, a store, a cart or an open offer to sell, so it can’t be deleted.`);
+    ctx.htmxFail(`${item.name} is in a pack, a party stash, a store, a cart, an open offer to sell, loot still to hand out or the loot box, so it can’t be deleted.`);
   }
-  // Settled offers to sell go with it; the pack history keeps what was sold.
+  // Settled offers to sell, and loot lines already handed out, go with it; the pack history keeps what was sold or given.
   await ctx.db.transaction(async () => {
     await ctx.db.run('DELETE FROM sales WHERE item_id = ?', [id]);
+    await ctx.db.run("DELETE FROM loot_items WHERE item_id = ? AND status <> 'open'", [id]);
     await ctx.db.run('DELETE FROM items WHERE id = ?', [id]);
   });
   if (item.tags.length) {

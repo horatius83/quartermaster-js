@@ -118,7 +118,7 @@ describe('a catalog row', () => {
     await dm.post('/dm/party', { name: 'Bryn' });
     await t.conn.run('INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (1, ?, 1, ?)', [id, '']);
     expect(toastsOf(await hxPost(dm, `/dm/catalog/${id}/delete`))[0]!.message).toBe(
-      'Longsword is in a pack, a party stash, a store, a cart or an open offer to sell, so it can’t be deleted.',
+      'Longsword is in a pack, a party stash, a store, a cart, an open offer to sell, loot still to hand out or the loot box, so it can’t be deleted.',
     );
     await t.conn.run('DELETE FROM inventory');
     const res = await hxPost(dm, `/dm/catalog/${id}/delete`);
