@@ -1,4 +1,5 @@
-// The player's own pack: offering stacks for sale and answering the DM's counter-offers, and the party stash.
+// The player's own pack: offering stacks for sale and answering the DM's counter-offers, handing things to others in
+// the party, and the party stash.
 
 import { requirePlayer } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
@@ -6,11 +7,13 @@ import { UserError } from '../lib/errors.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { now } from '../lib/text.js';
 import { cartDetail, type CartDetail } from '../repo/carts.js';
+import { characterById, playerNames } from '../repo/characters.js';
 import {
   carriedWeight,
   inventoryRow,
   inventoryRows,
   offeredQuantities,
+  packToPack,
   packToStash,
   partyStashRow,
   partyStashRows,
@@ -50,6 +53,7 @@ export async function playerPack(ctx: Ctx): Promise<void> {
     offers: await saleList(ctx, mine + "sa.status IN ('countered','pending')", [charId], "CASE sa.status WHEN 'countered' THEN 0 ELSE 1 END, sa.created_at"),
     sold: await saleList(ctx, mine + "sa.status IN ('sold','rejected','declined')", [charId], 'sa.decided_at DESC', 8),
     shared,
+    others: (await playerNames(ctx)).filter((c) => Number(c.id) !== charId),
     coin: await spendableCp(ctx, char),
     stash: shared ? await partyStashRows(ctx) : [],
   });
@@ -92,6 +96,21 @@ export async function packToParty(ctx: Ctx, rowId: number): Promise<void> {
   const row = await ownStack(ctx, char, rowId);
   const qty = await orBack(ctx, () => packToStash(ctx, row, ctx.postInt('quantity', 1), true));
   backToPack(ctx, `Put ${qty} × ${row.name} in the party stash.`);
+}
+
+/** Hand some of a pack stack to another player in the party. Items on offer to sell stay. */
+export async function packGive(ctx: Ctx, rowId: number): Promise<void> {
+  const char = await requirePlayer(ctx);
+  const row = await ownStack(ctx, char, rowId);
+  const to = await characterById(ctx, ctx.postInt('to'));
+  if (!to || to.user_id == null) {
+    backToPack(ctx, 'Pick who should get it.', 'error');
+  }
+  if (Number(to.id) === Number(char.id)) {
+    backToPack(ctx, 'That’s already in your pack.', 'error');
+  }
+  const qty = await orBack(ctx, () => packToPack(ctx, row, Number(to.id), ctx.postInt('quantity', 1), true));
+  backToPack(ctx, `Gave ${qty} × ${row.name} to ${to.name}.`);
 }
 
 /** Take some of a party stash stack into the pack. */

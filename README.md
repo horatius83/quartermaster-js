@@ -32,7 +32,7 @@ The port happened in slices, and every page of the PHP app is ported now:
 | DM → Cart review: approve (paying from the purse or the party purse, filling the pack, lowering the stock), decline with a note, change a quantity or haggle a price in place, refusing a cart that changed since the page showed it | ported |
 | DM → Sale offers: accept the asking price, counter or change a counter-offer, reject or withdraw | ported |
 | Player → Shops: the stores open to them, wares filtered by category and tag at the prices they pay, the cart (add, − / +, send to the DM with a note, withdraw to change it) | ported |
-| Player → My pack: the pack and purse, offering stacks for sale, withdrawing an offer, accepting or declining a counter-offer, putting things in and taking them from the party stash, their orders | ported |
+| Player → My pack: the pack and purse, offering stacks for sale, withdrawing an offer, accepting or declining a counter-offer, giving things to another player in the party, putting things in and taking them from the party stash, their orders | ported |
 | DM → Player requests: reply (closing the request) or close without one | ported |
 | Player → Requests: write to the DM (up to 20 waiting), withdraw one, see replies marked New once | ported |
 
