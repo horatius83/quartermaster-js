@@ -283,4 +283,6 @@ INSERT INTO categories (name, slug, sort_order) VALUES
   ('Adventuring Gear', 'gear', 5),
   ('Tool', 'tool', 6),
   ('Magic Item', 'magic', 7),
-  ('Treasure', 'treasure', 8);
+  ('Treasure', 'treasure', 8),
+  -- Services (a night at the inn, a healer's spell) are bought like items but never go into a pack.
+  ('Service', 'service', 9);

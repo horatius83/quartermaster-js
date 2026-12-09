@@ -35,6 +35,7 @@ The port happened in slices, and every page of the PHP app is ported now:
 | Player → My pack: the pack and purse, offering stacks for sale, withdrawing an offer, accepting or declining a counter-offer, giving things to another player in the party, putting things in and taking them from the party stash, their orders | ported |
 | DM → Player requests: reply (closing the request) or close without one | ported |
 | Player → Requests: write to the DM (up to 20 waiting), withdraw one, see replies marked New once | ported |
+| Services (new here, not in the PHP app): catalog items in the Service category, stocked and bought like any other, charged to the purse and kept in the history, never put in a pack | added |
 
 ## Stack
 
@@ -116,6 +117,7 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 - **The proxy is configured with `TRUST_PROXY`** as well as `CLIENT_IP_HEADER` (the PHP app's `client_ip_header`), since a Node app on Hostinger sits behind a proxy where the PHP app didn't.
 - **Config is environment variables** instead of `app/config.php`.
 - **Forms are parsed the way PHP parses them** (`src/http/form.ts`): `name[]` appends, `name[key]` keeps its key (a character's id in `pct[12]`), and a plain name posted twice keeps the last. Express's usual `qs` parser renumbers keyed lists, which loses those ids.
+- **Services**: the catalog has a Service category (a night at the inn, a ferry ride, a healer's spell). A store stocks them like items and players add them to carts, but approving the cart only charges for them and logs them in the history ("Paid for a service"); nothing goes in the pack, and the give forms refuse them. The schema seeds the category, and the app adds it to an older database when it starts. The PHP app knows nothing of this: it would put a service it approves into the pack like any item.
 - **The SRD data is JSON** in `data/`, converted from the PHP app's data files: the spell lists, read when a scroll's notes ask for suggestions, and the gear and magic items the admin loads, one named object per item.
 
 ## Project layout

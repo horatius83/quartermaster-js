@@ -73,6 +73,29 @@ describe('cart review', () => {
     expect((await dm.get('/dm/carts')).text).toContain('Recently settled');
   });
 
+  it('charges for a service and logs it, without putting it in the pack', async () => {
+    const service = Number(await t.conn.val("SELECT id FROM categories WHERE slug = 'service'"));
+    const bath = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Hot bath', ?, 0, 50)", [service])).insertId;
+    await t.conn.run("INSERT INTO store_stock (store_id, item_id, notes, price_cp, quantity) VALUES (?, ?, 'With soap', 50, 3)", [store, bath]);
+    await t.conn.run("INSERT INTO cart_items (cart_id, item_id, notes, quantity, unit_price_cp) VALUES (?, ?, 'With soap', 2, 50)", [cart, bath]);
+    expect((await dm.get('/dm/carts')).text).toContain('<span class="tag tag-sm tag-service">Service</span>');
+    const res = await hxPost(dm, `/dm/carts/${cart}/approve`, { seen: await signature() });
+    expect(toastsOf(res)).toEqual([{ message: 'Approved. Bryn paid 34 gp.', kind: 'ok' }]);
+    expect(Number(await t.conn.val('SELECT coin_cp FROM characters WHERE id = ?', [bryn]))).toBe(1600);
+    expect(await t.conn.all('SELECT item_id FROM inventory ORDER BY item_id')).toEqual([{ item_id: 1 }, { item_id: 2 }]);
+    expect(await t.conn.val('SELECT quantity FROM store_stock WHERE item_id = ?', [bath])).toBe(1);
+    expect(await t.conn.one("SELECT item_name, notes, quantity, coin_cp, detail FROM inventory_log WHERE action = 'service'")).toEqual({
+      item_name: 'Hot bath',
+      notes: 'With soap',
+      quantity: 2,
+      coin_cp: 0,
+      detail: 'Hired at The Rusty Anvil',
+    });
+    const history = await dm.get(`/dm/history/${bryn}`);
+    expect(history.text).toContain('<span class="delta">2 ×</span>');
+    expect(history.text).toContain('Paid for a service<div class="muted small">Hired at The Rusty Anvil</div>');
+  });
+
   it('pays from the party purse while the campaign shares one', async () => {
     await t.conn.run('UPDATE campaigns SET shared_purse = 1, purse_cp = 4000');
     await t.conn.run('UPDATE characters SET coin_cp = 0');

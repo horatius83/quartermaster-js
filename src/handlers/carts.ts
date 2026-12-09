@@ -8,6 +8,7 @@ import { campaignId } from '../repo/campaigns.js';
 import { cartDetail, cartSignature, cartsWhere, type CartDetail } from '../repo/carts.js';
 import { pendingCartCount } from '../repo/counts.js';
 import { addToInventory } from '../repo/inventory.js';
+import { SERVICE_SLUG } from '../repo/items.js';
 import { logInventory } from '../repo/log.js';
 import { changePurse, lockPurse, MAX_SALE_CP } from '../repo/purse.js';
 import { cartCard, cartsView } from '../views/dm/carts.js';
@@ -58,8 +59,19 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
       const purse = await lockPurse(ctx, Number(cart.character_id));
       const char = purse.char;
       const storeName = String(await db.val('SELECT name FROM stores WHERE id = ?', [cart.store_id]));
-      const lines = await db.all<{ id: number; item_id: number; notes: string; quantity: number; unit_price_cp: number; list_price_cp: number | null; name: string }>(
-        'SELECT ci.*, i.name FROM cart_items ci JOIN items i ON i.id = ci.item_id WHERE ci.cart_id = ?',
+      const lines = await db.all<{
+        id: number;
+        item_id: number;
+        notes: string;
+        quantity: number;
+        unit_price_cp: number;
+        list_price_cp: number | null;
+        name: string;
+        category_slug: string;
+      }>(
+        `SELECT ci.*, i.name, cat.slug AS category_slug
+           FROM cart_items ci JOIN items i ON i.id = ci.item_id JOIN categories cat ON cat.id = i.category_id
+          WHERE ci.cart_id = ?`,
         [cartId],
       );
       if (!lines.length) {
@@ -90,10 +102,19 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
           }
           await db.run('UPDATE store_stock SET quantity = quantity - ? WHERE id = ?', [l.quantity, stock.id]);
         }
-        await addToInventory(ctx, Number(char.id), Number(l.item_id), Number(l.quantity), l.notes);
         const haggled =
           l.list_price_cp !== null ? `, for ${coins(Number(l.unit_price_cp))} each (shelf price ${coins(Number(l.list_price_cp))})` : '';
-        await logInventory(ctx, Number(char.id), 'purchase', { item: l, qty: Number(l.quantity), notes: l.notes, detail: 'Bought at ' + storeName + haggled });
+        // A service is paid for and remembered in the history, but there's nothing to put in the pack.
+        const service = l.category_slug === SERVICE_SLUG;
+        if (!service) {
+          await addToInventory(ctx, Number(char.id), Number(l.item_id), Number(l.quantity), l.notes);
+        }
+        await logInventory(ctx, Number(char.id), service ? 'service' : 'purchase', {
+          item: l,
+          qty: Number(l.quantity),
+          notes: l.notes,
+          detail: (service ? 'Hired at ' : 'Bought at ') + storeName + haggled,
+        });
       }
       await changePurse(ctx, purse, -total, 'purchase', 'Paid at ' + storeName, `Paid at ${storeName}, for ${char.name}`);
       await db.run("UPDATE carts SET status = 'approved', decided_at = ? WHERE id = ?", [now(), cartId]);
