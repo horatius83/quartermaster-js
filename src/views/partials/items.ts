@@ -88,14 +88,18 @@ export function itemDetails(id: string, item: Item | null, name: string): Html {
 /**
  * The DM's form for giving an item to a pack or the party stash; the give handlers' postedGive() reads it. As on the
  * stock form, the details box shows what the catalog says about the item, and app.js fills in Value, Weight and
- * Category from it.
+ * Category from it. The answer replaces the page's #inv-body rows, or with `reloads` the handler redirects, for a page
+ * without them: htmx won't send a form whose target isn't on the page.
  */
-export function giveForm(ctx: Ctx, opts: { title: string; action: string; placeholder: string; button: string; categories: Category[] }): Html {
-  const { title, action, placeholder, button, categories } = opts;
+export function giveForm(
+  ctx: Ctx,
+  opts: { title: string; action: string; placeholder: string; button: string; categories: Category[]; reloads?: boolean },
+): Html {
+  const { title, action, placeholder, button, categories, reloads = false } = opts;
   return html`<section class="card card-dashed card-stack" aria-labelledby="give-h">
   <h2 id="give-h" class="section-title" style="font-size:28px">${title}</h2>
   <p class="muted small" style="margin:-6px 0 0">Category, weight and value are only used when the item isn’t in the catalog yet.</p>
-  <form id="give-form" class="form-row" hx-post="${action}" hx-target="#inv-body" hx-swap="outerHTML">
+  <form id="give-form" class="form-row" hx-post="${action}" ${raw(reloads ? 'hx-target="this" hx-swap="none"' : 'hx-target="#inv-body" hx-swap="outerHTML"')}>
     ${itemSuggest(ctx, { id: 'give-item', label: 'Item', placeholder })}
     <label class="field mid">Category
       <select name="category_id">

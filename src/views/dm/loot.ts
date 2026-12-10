@@ -355,6 +355,7 @@ export function lootView(ctx: Ctx, p: LootPage): Html {
     placeholder: 'e.g. Potion of Healing',
     button: 'Add to the haul',
     categories: p.categories,
+    reloads: true,
   });
   return html`<main class="main">
   <p style="margin:0"><a href="${ctx.url('/dm/loot')}">← All loot</a></p>

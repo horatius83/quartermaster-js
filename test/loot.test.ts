@@ -95,6 +95,16 @@ describe('making a haul', () => {
     ]);
   });
 
+  it('only targets elements that are on the page, or htmx wouldn’t send the form', async () => {
+    for (const status of ['draft', 'open']) {
+      const id = await haul('Ogre chest', 0, [[potion, 1]], status);
+      const { text } = await dm.get(`/dm/loot/${id}`);
+      expect(text).toContain(`hx-post="/dm/loot/${id}/add"`);
+      const targets = [...text.matchAll(/hx-target="#([^"]+)"/g)].map((m) => m[1]!);
+      expect(targets.filter((target) => !text.includes(`id="${target}"`))).toEqual([]);
+    }
+  });
+
   it('renames a draft and changes its coin, takes items out, and throws it away', async () => {
     const id = await haul('Chest', 100, [[potion, 2]]);
     await dm.get(`/dm/loot/${id}`);
