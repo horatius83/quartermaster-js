@@ -67,7 +67,9 @@ async function catalogSelect(ctx: Ctx, [sql, params]: [string, Param[]], suffix 
           + (SELECT COUNT(*) FROM party_items pi WHERE pi.item_id = i.id)
           + (SELECT COUNT(*) FROM store_stock st WHERE st.item_id = i.id)
           + (SELECT COUNT(*) FROM cart_items ci WHERE ci.item_id = i.id)
-          + (SELECT COUNT(*) FROM sales sa WHERE sa.item_id = i.id AND sa.status IN ${OPEN_SALE_STATUSES}) AS uses` +
+          + (SELECT COUNT(*) FROM sales sa WHERE sa.item_id = i.id AND sa.status IN ${OPEN_SALE_STATUSES})
+          + (SELECT COUNT(*) FROM loot_box lb WHERE lb.item_id = i.id)
+          + (SELECT COUNT(*) FROM loot_items li WHERE li.item_id = i.id AND li.status = 'open') AS uses` +
       `${sql} ORDER BY cat.sort_order, i.name, i.id${suffix}`,
     params,
   );

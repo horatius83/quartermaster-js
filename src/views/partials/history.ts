@@ -16,6 +16,8 @@ const LABELS: Readonly<Record<string, string>> = {
   service: 'Paid for a service',
   sell: 'Sold',
   coin: 'Purse changed',
+  loot: 'Loot',
+  loot_sale: 'Loot box sold',
 };
 
 export interface HistoryRowsOpts {

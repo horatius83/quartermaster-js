@@ -67,7 +67,7 @@ describe('campaigns', () => {
     await dm.post('/dm/campaigns', { name: 'Second' });
     await addCharacter('Bryn', 0, 2);
     res = await dm.post('/dm/campaigns/2/delete');
-    expect(await flashAfter(res)).toContain('Remove Second’s characters, stores and party stash before deleting it.');
+    expect(await flashAfter(res)).toContain('Remove Second’s characters, stores, party stash and loot before deleting it.');
 
     await t.conn.run('DELETE FROM characters');
     res = await dm.post('/dm/campaigns/2/delete');

@@ -5,6 +5,7 @@ import type { Ctx } from '../http/context.js';
 import { attr, html, raw, type Html } from '../lib/html.js';
 import { campaignNames, currentCampaign } from '../repo/campaigns.js';
 import { counteredSaleCount, openRequestCount, pendingCartCount, pendingSaleCount, unseenReplyCount } from '../repo/counts.js';
+import { lootClaimsWaiting, lootUnanswered } from '../repo/loot.js';
 import { sharesPurse, spendableCp } from '../repo/purse.js';
 import type { User } from '../repo/types.js';
 import { adminExists } from '../repo/users.js';
@@ -22,7 +23,13 @@ function signOut(ctx: Ctx, user: User, cls = 'nav-link nav-button', label?: stri
 async function dmShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promise<Html> {
   const allCampaigns = await campaignNames(ctx);
   const here = await currentCampaign(ctx);
-  const [carts, sales, requests, hasAdmin] = await Promise.all([pendingCartCount(ctx), pendingSaleCount(ctx), openRequestCount(ctx), adminExists(ctx)]);
+  const [carts, sales, requests, claims, hasAdmin] = await Promise.all([
+    pendingCartCount(ctx),
+    pendingSaleCount(ctx),
+    openRequestCount(ctx),
+    lootClaimsWaiting(ctx),
+    adminExists(ctx),
+  ]);
   const picker =
     allCampaigns.length > 1
       ? html`<form class="campaign-switch" hx-post="${ctx.url('/dm/campaigns/switch')}" hx-trigger="change">
@@ -42,6 +49,7 @@ async function dmShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promise<H
     ${nav('dashboard', '/dm', 'Dashboard')}
     ${nav('inventory', '/dm/inventory', 'Player inventories')}
     ${nav('history', '/dm/history', 'Pack history')}
+    ${nav('loot', '/dm/loot', 'Loot', badge({ id: 'loot-badge', count: claims, inline: true, label: 'claims to hand out' }))}
     ${nav('stores', '/dm/stores', 'Stores')}
     ${nav('catalog', '/dm/catalog', 'Item catalog')}
     ${nav('carts', '/dm/carts', 'Cart review', badge({ id: 'cart-badge', count: carts, inline: true }))}
@@ -82,6 +90,7 @@ function adminShell(ctx: Ctx, user: User, nav: Nav, content: Html): Html {
 async function playerShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promise<Html> {
   const me = await playerCharacter(ctx, user);
   const offers = me ? badge({ id: 'offer-badge', count: await counteredSaleCount(ctx, Number(me.id)), inline: true, label: 'counter-offers waiting' }) : '';
+  const loot = me ? badge({ id: 'loot-badge', count: await lootUnanswered(ctx, Number(me.id)), inline: true, label: 'loot to claim' }) : '';
   const replies = me ? badge({ id: 'reply-badge', count: await unseenReplyCount(ctx, Number(me.id)), inline: true, label: 'new replies from the DM' }) : '';
   const purse = me ? pursePill({ coin: await spendableCp(ctx, me), party: await sharesPurse(ctx) }) : '';
   return html`<div class="player-shell">
@@ -91,6 +100,7 @@ async function playerShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promi
       <nav class="topnav" aria-label="Player">
         ${nav('shop', '/shop', 'Shops')}
         ${nav('pack', '/pack', 'My pack', offers)}
+        ${nav('loot', '/loot', 'Loot', loot)}
         ${nav('history', '/history', 'History')}
         ${nav('requests', '/requests', 'Requests', replies)}
       </nav>

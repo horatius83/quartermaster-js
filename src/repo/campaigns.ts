@@ -129,11 +129,13 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
       `SELECT * FROM items WHERE ruleset = ? AND id IN (
            SELECT inv.item_id FROM inventory inv JOIN characters ch ON ch.id = inv.character_id WHERE ch.campaign_id = ?
            UNION SELECT pi.item_id FROM party_items pi WHERE pi.campaign_id = ?
+           UNION SELECT li.item_id FROM loot_items li JOIN loot l ON l.id = li.loot_id WHERE l.campaign_id = ?
+           UNION SELECT lb.item_id FROM loot_box lb WHERE lb.campaign_id = ?
            UNION SELECT st.item_id FROM store_stock st JOIN stores s ON s.id = st.store_id WHERE s.campaign_id = ?
            UNION SELECT ci.item_id FROM cart_items ci JOIN carts c ON c.id = ci.cart_id JOIN stores s ON s.id = c.store_id WHERE s.campaign_id = ?
            UNION SELECT sa.item_id FROM sales sa JOIN characters ch ON ch.id = sa.character_id WHERE ch.campaign_id = ?
            UNION SELECT l.item_id FROM inventory_log l WHERE l.campaign_id = ?)`,
-      [campaign.ruleset, id, id, id, id, id, id],
+      [campaign.ruleset, id, id, id, id, id, id, id, id],
     );
     for (const item of await withItemTags(ctx, used as unknown as (Item & Record<string, unknown>)[])) {
       let copy = await itemByName(ctx, item.name, ruleset);
@@ -152,6 +154,8 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
       const move = [Number(copy.id), Number(item.id), id];
       await db.run('UPDATE inventory SET item_id = ? WHERE item_id = ? AND character_id IN (SELECT id FROM characters WHERE campaign_id = ?)', move);
       await db.run('UPDATE party_items SET item_id = ? WHERE item_id = ? AND campaign_id = ?', move);
+      await db.run('UPDATE loot_items SET item_id = ? WHERE item_id = ? AND loot_id IN (SELECT id FROM loot WHERE campaign_id = ?)', move);
+      await db.run('UPDATE loot_box SET item_id = ? WHERE item_id = ? AND campaign_id = ?', move);
       await db.run('UPDATE store_stock SET item_id = ? WHERE item_id = ? AND store_id IN (SELECT id FROM stores WHERE campaign_id = ?)', move);
       await db.run(
         'UPDATE cart_items SET item_id = ? WHERE item_id = ? AND cart_id IN (SELECT c.id FROM carts c JOIN stores s ON s.id = c.store_id WHERE s.campaign_id = ?)',

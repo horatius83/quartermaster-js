@@ -117,7 +117,7 @@ describe('users', () => {
     await dm.post('/dm/party', { name: 'Bryn' });
     let res = await admin.post('/admin/users/1/delete');
     expect(await flashAfter(admin, res)).toContain(
-      'dm still runs Sunken Crown. Hand it to another DM, or they need to remove its characters, stores and party stash first.',
+      'dm still runs Sunken Crown. Hand it to another DM, or they need to remove its characters, stores, party stash and loot first.',
     );
     await t.conn.run('DELETE FROM characters');
     res = await admin.post('/admin/users/1/delete');

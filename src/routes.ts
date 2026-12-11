@@ -8,6 +8,7 @@ import * as catalog from './handlers/catalog.js';
 import * as dashboard from './handlers/dashboard.js';
 import * as history from './handlers/history.js';
 import * as inventory from './handlers/inventory.js';
+import * as loot from './handlers/loot.js';
 import * as pack from './handlers/pack.js';
 import * as party from './handlers/party.js';
 import * as requests from './handlers/requests.js';
@@ -114,6 +115,24 @@ export function appRouter(): Router {
   router.post('/dm/stash/:id/move', run(stash.dmStashMove));
   router.post('/dm/stash/:id/delete', run(stash.dmStashDelete));
 
+  // DM: loot, and the loot box
+  router.get('/dm/loot', run(loot.dmLootIndex));
+  router.post('/dm/loot', run(loot.dmLootCreate));
+  router.get('/dm/loot/:id', run(loot.dmLoot));
+  router.post('/dm/loot/:id', run(loot.dmLootUpdate));
+  router.post('/dm/loot/:id/add', run(loot.dmLootAdd));
+  router.post('/dm/loot/:id/give-all', run(loot.dmLootGiveAll));
+  router.post('/dm/loot/:id/share', run(loot.dmLootShare));
+  router.post('/dm/loot/:id/settle', run(loot.dmLootSettle));
+  router.post('/dm/loot/:id/delete', run(loot.dmLootDelete));
+  router.post('/dm/loot-items/:id/give', run(loot.dmLootLineGive));
+  router.post('/dm/loot-items/:id/roll', run(loot.dmLootLineRoll));
+  router.post('/dm/loot-items/:id/box', run(loot.dmLootLineBox));
+  router.post('/dm/loot-items/:id/delete', run(loot.dmLootLineDelete));
+  router.post('/dm/loot-box/sell', run(loot.dmLootBoxSell));
+  router.post('/dm/loot-box/:id/give', run(loot.dmLootBoxGive));
+  router.post('/dm/loot-box/:id/delete', run(loot.dmLootBoxDelete));
+
   // DM: stores
   router.get('/dm/stores', run(stores.dmStoresIndex));
   router.post('/dm/stores', run(stores.dmStoreCreate));
@@ -170,6 +189,8 @@ export function appRouter(): Router {
   router.post('/pack/sales/:id/accept', run(pack.packSaleAccept));
   router.post('/pack/sales/:id/decline', run(pack.packSaleDecline));
   router.get('/history', run(history.playerHistory));
+  router.get('/loot', run(loot.playerLoot));
+  router.post('/loot/items/:id', run(loot.playerLootClaim));
   router.get('/requests', run(requests.playerRequests));
   router.post('/requests', run(requests.playerRequestCreate));
   router.post('/requests/:id/withdraw', run(requests.playerRequestWithdraw));
@@ -216,6 +237,20 @@ export function appRouter(): Router {
     '/dm/stash/:id/qty',
     '/dm/stash/:id/move',
     '/dm/stash/:id/delete',
+    '/dm/loot',
+    '/dm/loot/:id',
+    '/dm/loot/:id/add',
+    '/dm/loot/:id/give-all',
+    '/dm/loot/:id/share',
+    '/dm/loot/:id/settle',
+    '/dm/loot/:id/delete',
+    '/dm/loot-items/:id/give',
+    '/dm/loot-items/:id/roll',
+    '/dm/loot-items/:id/box',
+    '/dm/loot-items/:id/delete',
+    '/dm/loot-box/sell',
+    '/dm/loot-box/:id/give',
+    '/dm/loot-box/:id/delete',
     '/dm/stores',
     '/dm/stores/:id',
     '/dm/stores/:id/toggle',
@@ -258,6 +293,8 @@ export function appRouter(): Router {
     '/pack/sales/:id/accept',
     '/pack/sales/:id/decline',
     '/history',
+    '/loot',
+    '/loot/items/:id',
     '/requests',
     '/requests/:id/withdraw',
     ],
