@@ -393,6 +393,10 @@ details.inline[open] > summary { color: var(--ink-soft); }
 .seen-by-list .check { min-height: 32px; white-space: nowrap; }
 .stock-restricted .seen-by > summary { color: var(--clay-dark); font-weight: bold; }
 
+/* A shelf line's sale, under its price. */
+.on-sale { margin: 0; padding: 0; border: 0; min-width: 0; }
+.on-sale .check { white-space: nowrap; }
+
 /* ---------- Tables ---------- */
 
 .table-wrap { position: relative; overflow-x: auto; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--wobble); }
@@ -447,6 +451,16 @@ tr.htmx-swapping, li.htmx-swapping, article.htmx-swapping { opacity: 0; transiti
 .ware-foot { margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--rule); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .price { font-family: var(--display); font-size: 30px; font-weight: 700; color: var(--clay); }
 .price-lg { font-size: 38px; }
+.price-was { display: block; color: var(--ink-soft); white-space: nowrap; }
+.ware-foot .btn { white-space: nowrap; }
+
+/* What the shop has on sale, above the rest of its wares. */
+.on-sale-shelf { background: var(--warn-bg); border: 2px solid var(--clay); border-radius: var(--wobble); padding: 14px 20px 20px; }
+.on-sale-shelf > h2 { margin: 0 0 10px; font-family: var(--display); font-size: 42px; font-weight: 700; line-height: 1.1; color: var(--clay-dark); }
+/* Its own padding leaves less than a column's usual 260px on the narrowest phones. */
+.on-sale-shelf .grid-cards { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+.on-sale-shelf .card-title { font-size: 34px; }
+.on-sale-shelf .price { font-size: 38px; }
 
 .cart-panel { flex: 1 1 320px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; border-radius: var(--wobble); }
 .cart-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; }

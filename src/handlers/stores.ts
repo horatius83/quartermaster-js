@@ -17,7 +17,9 @@ import {
   removeFromOpenCarts,
   removeUnseenFromOpenCarts,
   repriceOpenCart,
+  setStockSale,
   STOCK_NOTES_MAX,
+  stockPriceChanged,
   stockRow,
   storeAccessIds,
   storeById,
@@ -29,6 +31,7 @@ import {
 } from '../repo/stores.js';
 import type { Campaign } from '../repo/types.js';
 import { stockBody, stockRowView, storesView, storeSwitch } from '../views/dm/stores.js';
+import { orFail } from './inventory.js';
 
 const PRICE_FORMAT = 'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.';
 
@@ -47,6 +50,9 @@ async function stockRowOr404(ctx: Ctx, id: number): Promise<StockRow> {
 function droppedNote(dropped: number): string {
   return dropped ? ` Taken out of ${dropped === 1 ? 'an open cart' : `${dropped} open carts`}.` : '';
 }
+
+/** What a price change adds to its toast when it ended the line's sale price. */
+const SALE_PRICE_GONE = ' Its sale price wasn’t lower than that, so it was cleared.';
 
 /** A posted stock count: blank or ∞ is unlimited (null). */
 function postedQuantity(ctx: Ctx): number | null {
@@ -232,7 +238,7 @@ export async function dmStoreDelete(ctx: Ctx, storeId: number): Promise<void> {
 
 /**
  * Copy a store into another of this DM's campaigns; this one stays as it is. A campaign playing the same system gets
- * its shelves too, with the same prices and stock counts. One playing another system can't use these items, so it gets
+ * its shelves too, with the same prices, stock counts and sales. One playing another system can't use these items, so it gets
  * the store's name, kind and note with empty shelves. Either way the copy starts hidden, open to that whole party, for
  * the DM to say who shops there before opening it. Carts, who can shop here, what each character pays and who sees
  * each shelf line belong to this party, so they aren't copied: the copy and its shelves start unrestricted, at 100% for
@@ -284,6 +290,17 @@ export async function dmStoreCopy(ctx: Ctx, storeId: number): Promise<void> {
             )
           ).changes
         : 0;
+      if (lines) {
+        await db.run(
+          `INSERT INTO stock_on_sale (stock_id, sale_price_cp)
+           SELECT copy.id, os.sale_price_cp
+             FROM stock_on_sale os
+             JOIN store_stock st ON st.id = os.stock_id
+             JOIN store_stock copy ON copy.item_id = st.item_id AND copy.notes = st.notes
+            WHERE st.store_id = ? AND copy.store_id = ?`,
+          [store.id, copyId],
+        );
+      }
       return [target, sameSystem, lines];
     });
   } catch (e) {
@@ -323,8 +340,11 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
 
   const existing = await ctx.db.one<{ id: number }>('SELECT id FROM store_stock WHERE store_id = ? AND item_id = ? AND notes = ?', [storeId, item.id, notes]);
   if (existing) {
-    await ctx.db.run('UPDATE store_stock SET price_cp = ?, quantity = ? WHERE id = ?', [price, qty, existing.id]);
-    ctx.toast(`Updated ${label} on the shelf.`);
+    const saleGone = await ctx.db.transaction(async () => {
+      await ctx.db.run('UPDATE store_stock SET price_cp = ?, quantity = ? WHERE id = ?', [price, qty, existing.id]);
+      return stockPriceChanged(ctx, Number(existing.id), price);
+    });
+    ctx.toast(`Updated ${label} on the shelf.${saleGone ? SALE_PRICE_GONE : ''}`);
   } else {
     await ctx.db.run('INSERT INTO store_stock (store_id, item_id, notes, price_cp, quantity) VALUES (?, ?, ?, ?, ?)', [storeId, item.id, notes, price, qty]);
     ctx.toast(`Stocked ${label}.`);
@@ -362,10 +382,12 @@ export async function dmStockUpdate(ctx: Ctx, stockId: number): Promise<void> {
   const label = namedWithNotes(row.name, notes);
   const db = ctx.db;
   let dropped: number;
+  let saleGone = false;
   try {
     dropped = await db.transaction(async () => {
       if (notes === row.notes) {
         await db.run('UPDATE store_stock SET price_cp = ?, quantity = ? WHERE id = ?', [price, qty, stockId]);
+        saleGone = await stockPriceChanged(ctx, stockId, price);
         return 0;
       }
       // New notes make it a different thing (another spell on the scroll), so carts don't follow it. Lock the carts
@@ -382,6 +404,7 @@ export async function dmStockUpdate(ctx: Ctx, stockId: number): Promise<void> {
         throw new UserError(`${label} is already on the shelf.`);
       }
       await db.run('UPDATE store_stock SET notes = ?, price_cp = ?, quantity = ? WHERE id = ?', [notes, price, qty, stockId]);
+      saleGone = await stockPriceChanged(ctx, stockId, price);
       // As when it's pulled from the shelf: open carts drop the old line, and their players add the new one if they want it.
       return removeFromOpenCarts(ctx, Number(row.store_id), Number(row.item_id), row.notes);
     });
@@ -395,7 +418,7 @@ export async function dmStockUpdate(ctx: Ctx, stockId: number): Promise<void> {
     }
     throw e;
   }
-  ctx.toast(`Saved ${label}: ${coins(price)}, ${qty === null ? 'unlimited' : `${qty} in stock`}.${droppedNote(dropped)}`);
+  ctx.toast(`Saved ${label}: ${coins(price)}, ${qty === null ? 'unlimited' : `${qty} in stock`}.${saleGone ? SALE_PRICE_GONE : ''}${droppedNote(dropped)}`);
   ctx.fragment(stockRowView(ctx, (await stockRowOr404(ctx, stockId)), await partyNames(ctx)));
 }
 
@@ -427,6 +450,39 @@ export async function dmStockViewers(ctx: Ctx, stockId: number): Promise<void> {
   const said = everyone ? `Everyone can see ${label}.` : chosen.length === 0 ? `${label} is hidden from every player.` : `Only ${names.join(', ')} can see ${label}.`;
   ctx.toast(said + droppedNote(dropped));
   ctx.fragment(stockRowView(ctx, await stockRowOr404(ctx, stockId), party, true));
+}
+
+/**
+ * Put a shelf line on sale, so players see it first in the shop, or take it off. A sale price has to undercut the shelf
+ * price; without one the line is featured at its shelf price.
+ */
+export async function dmStockSale(ctx: Ctx, stockId: number): Promise<void> {
+  await requireDm(ctx);
+  const row = await stockRowOr404(ctx, stockId);
+  const onSale = ctx.postStr('on_sale', 1) === '1';
+  const priceText = onSale ? ctx.postStr('sale_price', 40) : '';
+  const salePrice = priceText === '' ? null : parsePrice(priceText, true);
+  if (priceText !== '' && (salePrice === null || salePrice < 0)) {
+    ctx.htmxFail(PRICE_FORMAT);
+  }
+  const db = ctx.db;
+  await orFail(ctx, () =>
+    db.transaction(async () => {
+      // The shelf line stays as read until this is done, so its price can't drop below the sale price meanwhile, and a
+      // player adding it to their cart gets the price before or after.
+      const live = await db.one<{ price_cp: number }>('SELECT price_cp FROM store_stock WHERE id = ?' + db.forUpdate, [stockId]);
+      if (!live) {
+        throw new UserError('That item is no longer stocked.');
+      }
+      if (salePrice !== null && salePrice >= Number(live.price_cp)) {
+        throw new UserError(`A sale price has to be lower than the shelf price, ${coins(Number(live.price_cp))}.`);
+      }
+      await setStockSale(ctx, stockId, onSale, salePrice);
+    }),
+  );
+  const label = namedWithNotes(row.name, row.notes);
+  ctx.toast(!onSale ? `${label} is no longer on sale.` : salePrice === null ? `${label} is on sale, at its shelf price.` : `${label} is on sale for ${coins(salePrice)}.`);
+  ctx.fragment(stockRowView(ctx, await stockRowOr404(ctx, stockId), await partyNames(ctx)));
 }
 
 export async function dmStockDelete(ctx: Ctx, stockId: number): Promise<void> {

@@ -8,7 +8,7 @@ import { activeCart, cartDetail } from '../repo/carts.js';
 import { characterById } from '../repo/characters.js';
 import { havingTags, withItemTags } from '../repo/items.js';
 import { sharesPurse, spendableCp } from '../repo/purse.js';
-import { pricePct, removeUnsoldFromCart, repriceOpenCart, STOCK_SEEN_SQL, stockRowFor, storesForCharacter, storeWares, type Store } from '../repo/stores.js';
+import { removeUnsoldFromCart, repriceOpenCart, STOCK_SEEN_SQL, stockRowFor, storesForCharacter, storeWares, type Store } from '../repo/stores.js';
 import type { Character } from '../repo/types.js';
 import { noShopsView, shopCart, shopView, shopWares } from '../views/player/shop.js';
 import { orFail } from './inventory.js';
@@ -193,13 +193,10 @@ export async function shopWithdraw(ctx: Ctx, storeId: number): Promise<void> {
     if (!changes) {
       return null; // The DM got to it first.
     }
-    // While it was with the DM, they may have pulled or hidden things in it, or changed what this character pays
-    // here. It comes back as an open cart would be now.
+    // While it was with the DM, they may have pulled or hidden things in it, or changed the shelf prices, a sale
+    // or what this character pays here. It comes back as an open cart would be now.
     const gone = await removeUnsoldFromCart(ctx, cartId);
-    const repriced = Number(cart.price_pct) !== (await pricePct(ctx, storeId, charId));
-    if (repriced) {
-      await repriceOpenCart(ctx, storeId, charId);
-    }
+    const repriced = (await repriceOpenCart(ctx, storeId, charId)) > 0;
     return { gone, repriced };
   });
   if (!result) {

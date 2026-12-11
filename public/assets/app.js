@@ -70,6 +70,44 @@ document.addEventListener('htmx:confirm', (evt) => {
   }
 });
 
+// A store's shelf row saves one change at a time (stockRowView in src/views/dm/stores.ts). Each save redraws the row, so
+// with two at once the first reply would replace the row the second was to update, and the DM wouldn't see that change.
+// One click can make two: typing a price and clicking "On sale" saves both. The later ones wait here, by row, and are
+// made again on the redrawn row.
+const shelfSaves = new Map();
+document.addEventListener('htmx:confirm', (evt) => {
+  const { elt, triggeringEvent } = evt.detail;
+  const waiting = shelfSaves.get(elt.closest('#stock-body tr'));
+  if (!waiting) return;
+  evt.preventDefault();
+  // Once per control: what it holds when its turn comes is what gets saved.
+  if (!waiting.some((w) => w.elt === elt)) waiting.push({ elt, type: triggeringEvent.type });
+});
+document.addEventListener('htmx:beforeRequest', (evt) => {
+  const row = evt.detail.elt.closest('#stock-body tr');
+  if (!row) return;
+  const waiting = [];
+  shelfSaves.set(row, waiting);
+  evt.detail.xhr.addEventListener('loadend', () => {
+    shelfSaves.delete(row);
+    const again = [];
+    for (const { elt, type } of waiting) {
+      // A save that was refused leaves the row as it is. Otherwise the control has a replacement, unless the save took
+      // it away, which isn't wired up until the swap settles (as above).
+      const now = document.body.contains(elt) ? elt : document.getElementById(elt.id);
+      if (!now) continue;
+      if (now !== elt) {
+        if (elt.type === 'checkbox') now.checked = elt.checked;
+        else if (elt.matches('input')) now.value = elt.value;
+        htmx.process(now);
+      }
+      again.push([now, type]);
+    }
+    // The first of these saves now, and the rest wait for it in turn.
+    for (const [elt, type] of again) htmx.trigger(elt, type);
+  });
+});
+
 // Item-name suggestions (itemSuggest in src/views/partials/items.ts). Typing searches the catalog through htmx; the
 // ▾ button lists the category chosen in the form's Category field. This opens, closes and picks. The stock form's
 // Notes field (src/views/dm/stores.ts) suggests spells the same way, with no ▾ button.

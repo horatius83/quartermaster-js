@@ -145,6 +145,7 @@ export function appRouter(): Router {
   router.get('/dm/stock/spells', run(stores.dmStockSpells));
   router.post('/dm/stock/:id', run(stores.dmStockUpdate));
   router.post('/dm/stock/:id/viewers', run(stores.dmStockViewers));
+  router.post('/dm/stock/:id/sale', run(stores.dmStockSale));
   router.post('/dm/stock/:id/delete', run(stores.dmStockDelete));
 
   // DM: catalog
@@ -260,6 +261,7 @@ export function appRouter(): Router {
     '/dm/stock/spells',
     '/dm/stock/:id',
     '/dm/stock/:id/viewers',
+    '/dm/stock/:id/sale',
     '/dm/stock/:id/delete',
     '/dm/catalog',
     '/dm/catalog/suggest',

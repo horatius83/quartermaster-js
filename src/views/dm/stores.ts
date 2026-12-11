@@ -25,7 +25,29 @@ export function storeSwitch(ctx: Ctx, store: Pick<Store, 'id' | 'is_open'>): Htm
 </button>`;
 }
 
-/** One shelf line, edited in place: notes, price and stock save on change, and "Seen by" picks who sees it. */
+/** Whether a shelf line is on sale, and its sale price once it is. */
+function onSaleFields(s: StockRow, u: string, label: string): Html {
+  const id = Number(s.id);
+  const save = html`hx-post="${u}/sale" hx-trigger="change" hx-include="closest fieldset" hx-target="closest tr" hx-swap="outerHTML"`;
+  return html`<fieldset class="on-sale">
+      <legend class="visually-hidden">Sale of ${label}</legend>
+      <label class="check" for="os-${id}"><input type="checkbox" id="os-${id}" name="on_sale" value="1"${attr('checked', s.on_sale)}
+        ${save}> On sale</label>
+      ${
+        s.on_sale
+          ? html`<label class="visually-hidden" for="sp-${id}">Sale price of ${label}</label>
+      <input class="input-sm" style="width:120px" id="sp-${id}" name="sale_price" placeholder="Sale price" value="${s.sale_price_cp === null ? '' : coins(Number(s.sale_price_cp))}"
+        ${save}>`
+          : ''
+      }
+    </fieldset>`;
+}
+
+/**
+ * One shelf line, edited in place: notes, price, sale and stock save on change, and "Seen by" picks who sees it. Each save
+ * redraws the row, so assets/app.js holds a second change until the first is done and makes it on the redrawn row, which
+ * it finds by the control's id: everything here that saves needs one.
+ */
 export function stockRowView(ctx: Ctx, s: StockRow, party: NamedCharacter[], seenOpen = false): Html {
   const id = Number(s.id);
   const u = ctx.url(`/dm/stock/${id}`);
@@ -36,7 +58,6 @@ export function stockRowView(ctx: Ctx, s: StockRow, party: NamedCharacter[], see
     viewers === null ? 'Everyone' : viewers.length === 0 ? 'Nobody' : party.filter((c) => viewers.includes(Number(c.id))).map((c) => c.name).join(', ');
   const save = html`hx-post="${u}" hx-trigger="change" hx-include="closest tr" hx-target="closest tr" hx-swap="outerHTML"`;
   // "Seen by" stays open while the DM ticks names: each tick redraws the row, and the checkboxes' ids keep the focus.
-  // The names lock while a tick saves, so a second tick can't be undone by the first one's redraw.
   return html`<tr${viewers !== null ? raw(' class="stock-restricted"') : ''}>
   <td>
     <div class="item-name">${s.name}</div>
@@ -49,6 +70,7 @@ export function stockRowView(ctx: Ctx, s: StockRow, party: NamedCharacter[], see
     <label class="visually-hidden" for="pr-${id}">Price of ${label}</label>
     <input class="input-sm" style="width:120px" id="pr-${id}" name="price" value="${coins(Number(s.price_cp))}"
       ${save}>
+    ${onSaleFields(s, u, label)}
   </td>
   <td>
     <label class="visually-hidden" for="qt-${id}">Stock of ${label}</label>
@@ -66,7 +88,7 @@ export function stockRowView(ctx: Ctx, s: StockRow, party: NamedCharacter[], see
             const vid = `sv-${id}-${cid}`;
             return html`<input type="hidden" name="viewers_shown[]" value="${cid}">
           <label class="check" for="${vid}"><input type="checkbox" id="${vid}" name="viewers[]" value="${cid}"${attr('checked', viewers === null || viewers.includes(cid))}
-            hx-post="${u}/viewers" hx-trigger="change" hx-include="closest fieldset" hx-disabled-elt="closest fieldset" hx-target="closest tr" hx-swap="outerHTML"> ${c.name}</label>`;
+            hx-post="${u}/viewers" hx-trigger="change" hx-include="closest fieldset" hx-target="closest tr" hx-swap="outerHTML"> ${c.name}</label>`;
           }),
           '\n          ',
         )}
@@ -75,7 +97,7 @@ export function stockRowView(ctx: Ctx, s: StockRow, party: NamedCharacter[], see
     </details>
   </td>
   <td class="right">
-    <button class="link-btn danger" type="button" hx-post="${u}/delete" hx-target="closest tr" hx-swap="outerHTML swap:300ms">Pull from shelf</button>
+    <button class="link-btn danger" id="pull-${id}" type="button" hx-post="${u}/delete" hx-target="closest tr" hx-swap="outerHTML swap:300ms">Pull from shelf</button>
   </td>
 </tr>`;
 }
@@ -199,7 +221,7 @@ function storeDetail(ctx: Ctx, p: StoresPage, store: Store): Html {
             )}
           </select>
         </label>
-        <p class="small muted grow" style="margin:0">This store stays as it is. The copy starts hidden. A campaign playing ${system} gets these shelves too, with the same prices and stock; one playing another system gets the name, kind and note with empty shelves.</p>
+        <p class="small muted grow" style="margin:0">This store stays as it is. The copy starts hidden. A campaign playing ${system} gets these shelves too, with the same prices, sales and stock; one playing another system gets the name, kind and note with empty shelves.</p>
         <button class="btn btn-ghost" type="submit">Copy store</button>
       </form>`
         : ''
@@ -232,6 +254,7 @@ function storeDetail(ctx: Ctx, p: StoresPage, store: Store): Html {
       <button class="btn btn-primary" type="submit">Add to shelf</button>
     </form>
 
+    <p class="muted small" style="margin:0">Tick “On sale” to show something first in the shop. Give it a sale price too, or leave that blank to feature it at its usual price.</p>
     <div class="table-wrap">
       <table class="ledger">
         <caption>On the shelves</caption>
