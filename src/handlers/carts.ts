@@ -5,11 +5,12 @@ import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { namedWithNotes, now } from '../lib/text.js';
 import { campaignId } from '../repo/campaigns.js';
-import { cartDetail, cartSignature, cartsWhere, type CartDetail } from '../repo/carts.js';
+import { cartDetail, cartPledges, cartSignature, cartsWhere, pledgeShares, type CartDetail } from '../repo/carts.js';
 import { pendingCartCount } from '../repo/counts.js';
 import { addToInventory } from '../repo/inventory.js';
 import { SERVICE_SLUG } from '../repo/items.js';
 import { logInventory } from '../repo/log.js';
+import { collectPledges } from '../repo/pools.js';
 import { changePurse, lockPurse, MAX_SALE_CP } from '../repo/purse.js';
 import { cartCard, cartsView } from '../views/dm/carts.js';
 import { badge } from '../views/partials/common.js';
@@ -77,12 +78,16 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
       if (!lines.length) {
         throw new UserError('The cart is empty. Decline it instead.');
       }
-      if (cartSignature(lines) !== seen) {
+      // What the others promised toward it, as it stands now. A party purse pays for everything itself.
+      const pledges = purse.shared ? [] : await cartPledges(ctx, cartId, true);
+      if (cartSignature(lines, pledges) !== seen) {
         throw new CartChanged('This cart changed since you opened it. Check it again before approving.');
       }
       const total = lines.reduce((sum, l) => sum + Number(l.quantity) * Number(l.unit_price_cp), 0);
-      if (total > purse.coin) {
-        const short = coins(total - purse.coin);
+      const shares = pledgeShares(total, pledges);
+      const owed = total - shares.reduce((sum, p) => sum + p.pays_cp, 0);
+      if (owed > purse.coin) {
+        const short = coins(owed - purse.coin);
         throw new UserError(
           purse.shared ? `The party purse is short ${short}. Adjust the cart or the purse first.` : `${char.name} is short ${short}. Adjust the cart or their purse first.`,
         );
@@ -116,6 +121,7 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
           detail: (service ? 'Hired at ' : 'Bought at ') + storeName + haggled,
         });
       }
+      await collectPledges(ctx, cartId, purse, shares, storeName);
       await changePurse(ctx, purse, -total, 'purchase', 'Paid at ' + storeName, `Paid at ${storeName}, for ${char.name}`);
       await db.run("UPDATE carts SET status = 'approved', decided_at = ? WHERE id = ?", [now(), cartId]);
     });
@@ -136,8 +142,14 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
     cartId,
     Number(cart.shared_purse)
       ? `Approved. The party purse paid ${coins(cart.total_cp)} for ${cart.character_name}’s cart.`
-      : `Approved. ${cart.character_name} paid ${coins(cart.total_cp)}.`,
+      : `Approved. ${cart.character_name} paid ${coins(cart.total_cp)}${chippedInText(cart)}.`,
   );
+}
+
+/** ", 20 gp of it from Mira and 5 gp from Tor", or nothing when nobody chipped in. */
+function chippedInText(cart: CartDetail): string {
+  const from = cart.pledges.filter((p) => p.pays_cp > 0).map((p, i) => `${coins(p.pays_cp)}${i === 0 ? ' of it' : ''} from ${p.name}`);
+  return from.length ? ', ' + [from.slice(0, -1).join(', '), from[from.length - 1]].filter((s) => s !== '').join(' and ') : '';
 }
 
 export async function dmCartDecline(ctx: Ctx, cartId: number): Promise<void> {

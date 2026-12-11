@@ -71,6 +71,17 @@ export async function setSharedPurse(ctx: Ctx, campaignId: number, on: boolean):
           await logParty(ctx, campaignId, 'move_in', { coinCp: coin, detail: 'From ' + c.name });
         }
       }
+      // Nobody chips in from a purse of their own now. Drop what they promised toward carts not settled yet, so it can't
+      // come back to life if the party stops sharing. Each by its key, so this waits on no cart: approving one locks the
+      // cart first and then the campaign, which is locked here.
+      const promised = await db.all<{ cart_id: number; character_id: number }>(
+        `SELECT p.cart_id, p.character_id FROM cart_pledges p JOIN carts c ON c.id = p.cart_id JOIN characters ch ON ch.id = c.character_id
+          WHERE ch.campaign_id = ? AND c.status IN ('open','submitted')`,
+        [campaignId],
+      );
+      for (const p of promised) {
+        await db.run('DELETE FROM cart_pledges WHERE cart_id = ? AND character_id = ?', [p.cart_id, p.character_id]);
+      }
       await db.run('UPDATE campaigns SET shared_purse = 1, purse_cp = ? WHERE id = ?', [purse + moved, campaignId]);
       return [campaign, moved];
     }

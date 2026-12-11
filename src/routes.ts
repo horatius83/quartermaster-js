@@ -5,6 +5,7 @@ import * as auth from './handlers/auth.js';
 import * as campaigns from './handlers/campaigns.js';
 import * as carts from './handlers/carts.js';
 import * as catalog from './handlers/catalog.js';
+import * as chipIn from './handlers/chip-in.js';
 import * as dashboard from './handlers/dashboard.js';
 import * as history from './handlers/history.js';
 import * as inventory from './handlers/inventory.js';
@@ -179,6 +180,7 @@ export function appRouter(): Router {
   router.post('/shop/:id/add', run(shop.shopAdd));
   router.post('/shop/:id/submit', run(shop.shopSubmit));
   router.post('/shop/:id/withdraw', run(shop.shopWithdraw));
+  router.post('/shop/:id/pool', run(shop.shopPool));
   router.post('/shop/line/:id', run(shop.shopLineQty));
   router.get('/pack', run(pack.playerPack));
   router.post('/pack/:id/sell', run(pack.packSell));
@@ -188,6 +190,9 @@ export function appRouter(): Router {
   router.post('/pack/sales/:id/withdraw', run(pack.packSaleWithdraw));
   router.post('/pack/sales/:id/accept', run(pack.packSaleAccept));
   router.post('/pack/sales/:id/decline', run(pack.packSaleDecline));
+  router.get('/chip-in', run(chipIn.chipIn));
+  router.post('/chip-in/:id', run(chipIn.chipInPledge));
+  router.post('/chip-in/:id/withdraw', run(chipIn.chipInWithdraw));
   router.get('/history', run(history.playerHistory));
   router.get('/loot', run(loot.playerLoot));
   router.post('/loot/items/:id', run(loot.playerLootClaim));
@@ -283,6 +288,7 @@ export function appRouter(): Router {
     '/shop/:id/add',
     '/shop/:id/submit',
     '/shop/:id/withdraw',
+    '/shop/:id/pool',
     '/shop/line/:id',
     '/pack',
     '/pack/:id/sell',
@@ -292,6 +298,9 @@ export function appRouter(): Router {
     '/pack/sales/:id/withdraw',
     '/pack/sales/:id/accept',
     '/pack/sales/:id/decline',
+    '/chip-in',
+    '/chip-in/:id',
+    '/chip-in/:id/withdraw',
     '/history',
     '/loot',
     '/loot/items/:id',

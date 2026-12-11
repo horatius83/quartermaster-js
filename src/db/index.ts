@@ -30,6 +30,7 @@ export const UPGRADES: ReadonlyArray<readonly [name: string, probe: string]> = [
   // This app's own from here on: the PHP app stops at 013 and ignores the tables these add.
   ['014-loot', 'SELECT 1 FROM loot_box LIMIT 1'],
   ['015-loot-quantities', 'SELECT quantity FROM loot_claims LIMIT 1'],
+  ['017-pools', 'SELECT 1 FROM cart_pledges LIMIT 1'],
 ];
 
 /** A .sql file's statements: comment lines dropped, split on semicolons. */
@@ -60,6 +61,14 @@ export function alreadyApplied(e: unknown): boolean {
   return e.message.includes('duplicate column name'); // SQLite
 }
 
+/** Whether every upgrade is in. Each is checked, not just the last: ones written side by side can ship out of order. */
+async function upToDate(conn: Conn): Promise<boolean> {
+  for (const [, sql] of UPGRADES) {
+    if (!(await probe(conn, sql))) return false;
+  }
+  return true;
+}
+
 /**
  * Bring a database created by an older version up to date by running the upgrades it is missing. Runs once when the app
  * starts: a deploy restarts the app, so that's when a new upgrade first runs.
@@ -69,8 +78,7 @@ export function alreadyApplied(e: unknown): boolean {
  * SQLite runs the upgrades in one transaction instead.
  */
 export async function applyUpgrades(conn: Conn, campaignName: string | null = null): Promise<string[]> {
-  const last = UPGRADES[UPGRADES.length - 1]!;
-  if (await probe(conn, last[1])) return [];
+  if (await upToDate(conn)) return [];
   const mysql = conn.driver === 'mysql';
   const applied: string[] = [];
   const run = async () => {

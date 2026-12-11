@@ -6,6 +6,7 @@ import { attr, html, raw, type Html } from '../lib/html.js';
 import { campaignNames, currentCampaign } from '../repo/campaigns.js';
 import { counteredSaleCount, openRequestCount, pendingCartCount, pendingSaleCount, unseenReplyCount } from '../repo/counts.js';
 import { lootClaimsWaiting, lootUnanswered } from '../repo/loot.js';
+import { cartsAskingCount } from '../repo/pools.js';
 import { sharesPurse, spendableCp } from '../repo/purse.js';
 import type { User } from '../repo/types.js';
 import { adminExists } from '../repo/users.js';
@@ -91,6 +92,9 @@ async function playerShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promi
   const me = await playerCharacter(ctx, user);
   const offers = me ? badge({ id: 'offer-badge', count: await counteredSaleCount(ctx, Number(me.id)), inline: true, label: 'counter-offers waiting' }) : '';
   const loot = me ? badge({ id: 'loot-badge', count: await lootUnanswered(ctx, Number(me.id)), inline: true, label: 'loot to claim' }) : '';
+  // A shared purse already pays for everyone's carts, so there's nothing to chip in on.
+  const pools = me && !(await sharesPurse(ctx));
+  const asking = pools ? badge({ id: 'chip-in-badge', count: await cartsAskingCount(ctx, Number(me.id)), inline: true, label: 'carts to chip in on' }) : '';
   const replies = me ? badge({ id: 'reply-badge', count: await unseenReplyCount(ctx, Number(me.id)), inline: true, label: 'new replies from the DM' }) : '';
   const purse = me ? pursePill({ coin: await spendableCp(ctx, me), party: await sharesPurse(ctx) }) : '';
   return html`<div class="player-shell">
@@ -100,6 +104,7 @@ async function playerShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promi
       <nav class="topnav" aria-label="Player">
         ${nav('shop', '/shop', 'Shops')}
         ${nav('pack', '/pack', 'My pack', offers)}
+        ${pools ? nav('chip-in', '/chip-in', 'Chip in', asking) : ''}
         ${nav('loot', '/loot', 'Loot', loot)}
         ${nav('history', '/history', 'History')}
         ${nav('requests', '/requests', 'Requests', replies)}

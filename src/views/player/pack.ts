@@ -246,6 +246,11 @@ export function packView(ctx: Ctx, p: PackView): Html {
               <span><strong>${o.store_name}</strong> · ${o.unit_count} items · ${coins(o.total_cp)}</span>
               <span class="status status-${o.status}">${ORDER_LABELS[o.status] ?? o.status}</span>
             </div>
+            ${
+              o.status === 'approved' && o.pledges.length
+                ? html`<div class="muted small">Chipped in: ${o.pledges.map((l) => `${l.name} ${coins(l.pays_cp)}`).join(', ')}</div>`
+                : ''
+            }
             ${o.status === 'declined' && o.dm_note !== '' ? html`<div class="muted small">DM: “${o.dm_note}”</div>` : ''}
           </li>`,
           ),

@@ -6,6 +6,7 @@ import { coins } from '../../lib/money.js';
 import { namedWithNotes, timeAgo } from '../../lib/text.js';
 import type { CartDetail } from '../../repo/carts.js';
 import { categoryTag } from '../partials/common.js';
+import { pledgeList } from '../partials/pledges.js';
 
 const STATUS_LABELS: Record<CartDetail['status'], string> = { submitted: 'Pending', approved: 'Approved', declined: 'Declined', open: 'Open' };
 
@@ -13,7 +14,8 @@ const STATUS_LABELS: Record<CartDetail['status'], string> = { submitted: 'Pendin
 export function cartCard(ctx: Ctx, cart: CartDetail): Html {
   const pending = cart.status === 'submitted';
   const coin = Number(cart.coin_cp);
-  const short = cart.total_cp > coin;
+  const owed = cart.owed_cp;
+  const short = owed > coin;
   const label = STATUS_LABELS[cart.status];
   const when = pending ? 'sent ' + timeAgo(cart.submitted_at) : label.toLowerCase() + ' ' + timeAgo(cart.decided_at);
   const purseName = Number(cart.shared_purse) ? 'party purse' : 'purse';
@@ -78,6 +80,8 @@ export function cartCard(ctx: Ctx, cart: CartDetail): Html {
     <span class="price price-lg">${coins(cart.total_cp)}</span>
   </div>
 
+  ${pledgeList(cart, cart.status === 'approved' ? 'From their own purse' : `Left for ${cart.character_name}`, null, pending)}
+
   ${cart.player_note !== '' ? html`<p class="notice notice-warn" style="margin:0">“${cart.player_note}”</p>` : ''}
 
   ${
@@ -85,8 +89,8 @@ export function cartCard(ctx: Ctx, cart: CartDetail): Html {
       ? html`<p class="notice ${short ? 'notice-err' : 'notice-ok'}" style="margin:0">
       ${
         short
-          ? html`Short on coin: ${purseName} holds ${coins(coin)}, needs ${coins(cart.total_cp - coin)} more.`
-          : html`${purseName[0]!.toUpperCase() + purseName.slice(1)}: ${coins(coin)} → ${coins(coin - cart.total_cp)} after purchase.`
+          ? html`Short on coin: ${purseName} holds ${coins(coin)}, needs ${coins(owed - coin)} more.`
+          : html`${purseName[0]!.toUpperCase() + purseName.slice(1)}: ${coins(coin)} → ${coins(coin - owed)} after purchase.`
       }
     </p>
     <div class="actions">
@@ -115,7 +119,7 @@ export function cartsView(ctx: Ctx, p: { pending: CartDetail[]; recent: CartDeta
   return html`<main class="main">
   <header>
     <h1 class="page-title">Carts awaiting your nod</h1>
-    <p class="muted" style="margin:6px 0 0;max-width:680px">Approving a cart takes the coin from the player’s purse (or the party purse, if the party shares one), puts the items in their pack and lowers the store’s stock. Change a quantity to adjust a cart before you approve it (0 removes the line), or a price to settle a haggle: it changes what that line costs in this cart only, not on the shelf. Clear a price to put it back at the shelf’s.</p>
+    <p class="muted" style="margin:6px 0 0;max-width:680px">Approving a cart takes the coin from the player’s purse (or the party purse, if the party shares one), puts the items in their pack and lowers the store’s stock. When others in the party chipped in, their shares come out of their own purses and the player pays the rest. Change a quantity to adjust a cart before you approve it (0 removes the line), or a price to settle a haggle: it changes what that line costs in this cart only, not on the shelf. Clear a price to put it back at the shelf’s.</p>
   </header>
 
   ${p.pending.length ? '' : html`<div class="card empty">No carts are waiting. Players send them from the shops you open.</div>`}
