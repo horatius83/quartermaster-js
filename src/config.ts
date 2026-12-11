@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { isIPv4 } from 'node:net';
+import { isIP, isIPv4 } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -67,19 +67,28 @@ function parseSwitch(name: string, value: string | undefined, choices = '"true" 
 }
 
 /** DB_SSL and DB_SSL_CA. A mistake in either is an error: carrying on without TLS would go unnoticed. */
-function parseTls(env: Env): Config['mysql']['tls'] {
+function parseTls(env: Env, host: string): Config['mysql']['tls'] {
   const caPath = env.DB_SSL_CA || null;
   if (env.DB_SSL === 'verify-ca') {
     // Without the host name, any certificate from a public authority would do, and anyone can get one of those.
     if (!caPath) throw new Error('DB_SSL=verify-ca needs DB_SSL_CA, the certificate authority to trust.');
     return { caPath, checkHost: false };
   }
-  if (parseSwitch('DB_SSL', env.DB_SSL, '"true", "verify-ca" or "false"')) return { caPath, checkHost: true };
+  if (parseSwitch('DB_SSL', env.DB_SSL, '"true", "verify-ca" or "false"')) {
+    // Given an address, mysql2 names no server, and Node then checks the certificate is for "localhost" instead.
+    if (isIP(host)) {
+      throw new Error('DB_SSL=true needs a host name in DB_HOST, not an IP address. Use the name on the certificate, or DB_SSL=verify-ca.');
+    }
+    return { caPath, checkHost: true };
+  }
   if (caPath) throw new Error('DB_SSL_CA is set but DB_SSL is off. Set DB_SSL to "true" or "verify-ca", or remove DB_SSL_CA.');
   return null;
 }
 
-/** Whether a database host is this machine, going by its name alone: a connection to it never crosses a network. */
+/**
+ * Whether a database host is this machine, going by its name alone. A forwarder listening here could still pass the
+ * connection on to another machine, which is what DB_ALLOW_PUBLIC_KEY_RETRIEVAL=false is for.
+ */
 function isLoopback(host: string): boolean {
   return host.toLowerCase() === 'localhost' || host === '::1' || (isIPv4(host) && host.startsWith('127.'));
 }
@@ -96,7 +105,8 @@ export function loadConfig(env: Env = process.env): Config {
     console.warn('SESSION_SECRET is not set: using a random one, so restarting the app signs everyone out.');
     sessionSecret = randomBytes(32).toString('hex');
   }
-  const dbHost = env.DB_HOST ?? 'localhost';
+  const dbHost = env.DB_HOST || 'localhost'; // as mysql2 reads an empty one
+  const usesMysql = driver === 'mysql'; // a leftover MySQL setting shouldn't stop an app on SQLite
   const cost = env.PASSWORD_COST ? Number(env.PASSWORD_COST) : null;
   return {
     driver,
@@ -106,9 +116,9 @@ export function loadConfig(env: Env = process.env): Config {
       database: env.DB_NAME ?? '',
       user: env.DB_USER ?? '',
       password: env.DB_PASSWORD ?? '',
-      tls: parseTls(env),
+      tls: usesMysql ? parseTls(env, dbHost) : null,
       allowPublicKeyRetrieval:
-        parseSwitch('DB_ALLOW_PUBLIC_KEY_RETRIEVAL', env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL) ?? isLoopback(dbHost),
+        usesMysql && (parseSwitch('DB_ALLOW_PUBLIC_KEY_RETRIEVAL', env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL) ?? isLoopback(dbHost)),
     },
     sqlitePath: env.SQLITE_PATH ?? path.join(ROOT_DIR, 'storage', 'quartermaster.sqlite'),
     basePath: (env.BASE_PATH ?? '').replace(/\/+$/, ''),

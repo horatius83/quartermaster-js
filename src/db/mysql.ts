@@ -161,7 +161,7 @@ class MysqlConn implements Conn {
 }
 
 /** mysql2's TLS options. It checks the certificate's host name only when asked to, and its issuer unless told not to. */
-export function sslOptions(tls: Config['mysql']['tls']): mysql.SslOptions | undefined {
+function sslOptions(tls: Config['mysql']['tls']): mysql.SslOptions | undefined {
   if (!tls) return undefined;
   return {
     rejectUnauthorized: true,
@@ -170,8 +170,8 @@ export function sslOptions(tls: Config['mysql']['tls']): mysql.SslOptions | unde
   };
 }
 
-function createPool(cfg: Config['mysql'], connectionLimit: number): mysql.Pool {
-  const pool = mysql.createPool({
+export function poolOptions(cfg: Config['mysql'], connectionLimit: number): mysql.PoolOptions {
+  return {
     host: cfg.host,
     port: cfg.port,
     database: cfg.database,
@@ -187,7 +187,11 @@ function createPool(cfg: Config['mysql'], connectionLimit: number): mysql.Pool {
     timezone: 'Z',
     connectionLimit,
     waitForConnections: true,
-  });
+  };
+}
+
+function createPool(cfg: Config['mysql'], connectionLimit: number): mysql.Pool {
+  const pool = mysql.createPool(poolOptions(cfg, connectionLimit));
   pool.on('connection', (conn) => {
     conn.query("SET time_zone = '+00:00'");
   });

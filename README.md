@@ -101,7 +101,7 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 | --- | --- | --- |
 | `DB_DRIVER` | `mysql` | `mysql` or `sqlite` |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `localhost`, `3306` | MySQL / MariaDB |
-| `DB_SSL` | off | TLS to MySQL / MariaDB. `true` checks the server's certificate and that it's for `DB_HOST`; `verify-ca` checks only that `DB_SSL_CA` signed it |
+| `DB_SSL` | off | TLS to MySQL / MariaDB. `true` checks the server's certificate and that it's for `DB_HOST`, which must be a name rather than an IP address; `verify-ca` checks only that `DB_SSL_CA` signed it |
 | `DB_SSL_CA` | Node's own list | path to the certificate (PEM) of the authority to trust; `verify-ca` needs it |
 | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | on when `DB_HOST` is `localhost`, `127.x.x.x` or `::1`, otherwise off | lets MySQL 8 sign the app in without TLS (see below) |
 | `SQLITE_PATH` | `storage/quartermaster.sqlite` | `:memory:` for a throwaway database |
@@ -118,8 +118,10 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 
 MySQL 8 accounts use `caching_sha2_password` unless told otherwise. Without TLS, the first sign-in after the server starts needs the password encrypted with a key the server sends, and nothing proves the key is really the server's: anyone on the network between the two could send their own and recover the password. So the app accepts that key only from a database on the same machine. Anywhere else it stops at startup with `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, or may start and then fail after the database next restarts, because MySQL skips this step while it remembers the account. MariaDB's usual accounts don't work this way and need none of these settings. To connect to MySQL 8 on another host, do one of these:
 
-- **Use TLS (best).** Set `DB_SSL=true` if the server's certificate comes from a public authority and names `DB_HOST`. MySQL's self-made certificate does neither: copy `ca.pem` from the server's data directory, then set `DB_SSL=verify-ca` and `DB_SSL_CA` to its path.
+- **Use TLS (best).** Set `DB_SSL=true` if the server's certificate comes from a public authority and names `DB_HOST`. MySQL's self-made certificate does neither: copy `ca.pem` from the server's data directory, then set `DB_SSL=verify-ca` and `DB_SSL_CA` to its path. Use `verify-ca` only with an authority that signs certificates for your own servers: it accepts any certificate from that authority, so with a public one, or one a cloud provider shares between customers, someone else's certificate would pass.
 - **Accept the risk.** Set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true`, only where you trust everything between the app and the database, such as a private Docker network.
+
+If `DB_HOST` is this machine but a forwarder here (`socat`, HAProxy) passes the connection on unencrypted to a database elsewhere, set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=false`, as the app can't tell. An SSH tunnel is encrypted, so it's fine as it is.
 
 ## Differences from the PHP app
 
