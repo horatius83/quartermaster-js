@@ -66,7 +66,7 @@ npm test
 
 [Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, the player's shop, cart and My pack, both sides of requests, loading the SRD items (each status the dashboard shows, skipping a DM's own item, tidying and moving old rows, the refusals) and the catalog's notice, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, tests included. The *Tests* workflow runs both, and a build, on every pull request.
 
-The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker; there's no automated MySQL run yet.
+The automated tests all use SQLite. The MySQL side (loading the schema into an empty database, sessions, the purse transactions, copying items to another system, the lockout log, a restart) was checked by hand against MySQL 8.4 in Docker, and connecting, with and without TLS, against MySQL 8.4 and MariaDB 11.4; there's no automated MySQL run yet.
 
 The PHP repository's Playwright suite still describes the behaviour end to end; it isn't ported yet.
 
@@ -81,6 +81,7 @@ This runs as a **Node.js Web App**, which needs a Business or Cloud web hosting 
    - build command: **`npm run build`**; output directory: **`dist`**; entry file: **`dist/server.js`** (`npm start` runs the same)
 3. **Set the environment variables** in the app's settings (see `.env.example` for all of them):
    - `DB_DRIVER=mysql`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`
+   - Nothing more for the database if `DB_HOST` is `localhost`, or if the server is MariaDB. If the app won't start and its *Runtime logs* show `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, the database is MySQL 8 on another host: see [MySQL 8 without TLS](#mysql-8-without-tls).
    - `SESSION_SECRET`: a long random string that stays the same between deploys (changing it signs everyone out)
    - `TRUST_PROXY=loopback` (or `1`): the app sits behind Hostinger's proxy, so this lets it see each visitor's address for the wrong-password limits, and mark cookies secure over HTTPS. Check the account log after a few wrong passwords: if every pause shows the same internal address, this needs changing.
    - `PORT` is set by Hostinger; leave it.
@@ -90,7 +91,7 @@ The PHP app's FTP workflow isn't needed: Hostinger builds and deploys the Node a
 
 Hostinger starts the app through LiteSpeed's `lsnode.js`, which `require()`s the entry file. Node can `require()` an ES module only if nothing it loads uses top-level `await`, so `src/server.ts` keeps its startup in an async `main()`: a top-level `await` anywhere in the app makes every request answer 503, with `ERR_REQUIRE_ASYNC_MODULE` in the app's *Runtime logs*. Check those logs first when the site won't come up.
 
-Not yet checked against a real Hostinger account: which proxy setting it needs.
+Not yet checked against a real Hostinger account: which proxy setting it needs, and whether its database server is MySQL or MariaDB.
 
 ## Configuration
 
@@ -100,6 +101,9 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 | --- | --- | --- |
 | `DB_DRIVER` | `mysql` | `mysql` or `sqlite` |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `localhost`, `3306` | MySQL / MariaDB |
+| `DB_SSL` | off | TLS to MySQL / MariaDB. `true` checks the server's certificate and that it's for `DB_HOST`, which must be a name rather than an IP address; `verify-ca` checks only that `DB_SSL_CA` signed it |
+| `DB_SSL_CA` | Node's own list | path to the certificate (PEM) of the authority to trust; `verify-ca` needs it |
+| `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | on when `DB_HOST` is `localhost`, `127.x.x.x` or `::1`, otherwise off | lets MySQL 8 sign the app in without TLS (see below) |
 | `SQLITE_PATH` | `storage/quartermaster.sqlite` | `:memory:` for a throwaway database |
 | `SESSION_SECRET` | random, with a warning | signs the session cookie |
 | `PORT` | `3000` | |
@@ -109,6 +113,15 @@ Everything is read from environment variables (`src/config.ts`); locally a `.env
 | `PASSWORD_COST` | 10 (PHP's default) | bcrypt cost; the tests use 4 |
 | `CAMPAIGN_NAME` | none | names the campaign upgrade 002 makes |
 | `DEBUG` | off | show error details |
+
+### MySQL 8 without TLS
+
+MySQL 8 accounts use `caching_sha2_password` unless told otherwise. Without TLS, the first sign-in after the server starts needs the password encrypted with a key the server sends, and nothing proves the key is really the server's: anyone on the network between the two could send their own and recover the password. So the app accepts that key only from a database on the same machine. Anywhere else it stops at startup with `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, or may start and then fail after the database next restarts, because MySQL skips this step while it remembers the account. MariaDB's usual accounts don't work this way and need none of these settings. To connect to MySQL 8 on another host, do one of these:
+
+- **Use TLS (best).** Set `DB_SSL=true` if the server's certificate comes from a public authority and names `DB_HOST`. MySQL's self-made certificate does neither: copy `ca.pem` from the server's data directory, then set `DB_SSL=verify-ca` and `DB_SSL_CA` to its path. Use `verify-ca` only with an authority that signs certificates for your own servers: it accepts any certificate from that authority, so with a public one, or one a cloud provider shares between customers, someone else's certificate would pass.
+- **Accept the risk.** Set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true`, only where you trust everything between the app and the database, such as a private Docker network.
+
+If `DB_HOST` is this machine but a forwarder here (`socat`, HAProxy) passes the connection on unencrypted to a database elsewhere, set `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=false`, as the app can't tell. An SSH tunnel is encrypted, so it's fine as it is.
 
 ## Differences from the PHP app
 

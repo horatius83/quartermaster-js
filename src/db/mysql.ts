@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import mysql from 'mysql2/promise';
 import type { Config } from '../config.js';
 import { DbError, type Conn, type Database, type Params, type Row, type RunResult } from './types.js';
@@ -159,13 +160,25 @@ class MysqlConn implements Conn {
   }
 }
 
-function createPool(cfg: Config['mysql'], connectionLimit: number): mysql.Pool {
-  const pool = mysql.createPool({
+/** mysql2's TLS options. It checks the certificate's host name only when asked to, and its issuer unless told not to. */
+function sslOptions(tls: Config['mysql']['tls']): mysql.SslOptions | undefined {
+  if (!tls) return undefined;
+  return {
+    rejectUnauthorized: true,
+    verifyIdentity: tls.checkHost,
+    ...(tls.caPath ? { ca: fs.readFileSync(tls.caPath, 'utf8') } : {}),
+  };
+}
+
+export function poolOptions(cfg: Config['mysql'], connectionLimit: number): mysql.PoolOptions {
+  return {
     host: cfg.host,
     port: cfg.port,
     database: cfg.database,
     user: cfg.user,
     password: cfg.password,
+    ssl: sslOptions(cfg.tls),
+    allowPublicKeyRetrieval: cfg.allowPublicKeyRetrieval,
     charset: 'utf8mb4',
     // Dates come back as 'YYYY-MM-DD HH:MM:SS' text, the same on MySQL as on SQLite, and DECIMAL weights as numbers.
     dateStrings: true,
@@ -174,7 +187,11 @@ function createPool(cfg: Config['mysql'], connectionLimit: number): mysql.Pool {
     timezone: 'Z',
     connectionLimit,
     waitForConnections: true,
-  });
+  };
+}
+
+function createPool(cfg: Config['mysql'], connectionLimit: number): mysql.Pool {
+  const pool = mysql.createPool(poolOptions(cfg, connectionLimit));
   pool.on('connection', (conn) => {
     conn.query("SET time_zone = '+00:00'");
   });
