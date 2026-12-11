@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isIPv4 } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,7 +10,20 @@ export type Driver = 'mysql' | 'sqlite';
 
 export interface Config {
   driver: Driver;
-  mysql: { host: string; port: number; database: string; user: string; password: string };
+  mysql: {
+    host: string;
+    port: number;
+    database: string;
+    user: string;
+    password: string;
+    /** Connect over TLS, always checking the server's certificate; null connects without. */
+    tls: { caPath: string | null; checkHost: boolean } | null;
+    /**
+     * Without TLS, MySQL 8's caching_sha2_password may ask for the password encrypted with a key the server sends.
+     * Nothing proves whose key it is, so anyone on the network path could send their own and recover the password.
+     */
+    allowPublicKeyRetrieval: boolean;
+  };
   /** Only used when driver is 'sqlite'. ':memory:' gives a throwaway database (the tests use it). */
   sqlitePath: string;
   /** Where the app lives under the domain, e.g. '/quartermaster', or '' at the root. */
@@ -44,6 +58,32 @@ function parseTrustProxy(value: string | undefined): Config['trustProxy'] {
   return value; // e.g. 'loopback', or a list of addresses
 }
 
+/** A setting that's on or off, or null when it isn't set. Anything else is refused, rather than read as off. */
+function parseSwitch(name: string, value: string | undefined, choices = '"true" or "false"'): boolean | null {
+  if (value === undefined || value === '') return null;
+  if (value === 'true' || value === '1') return true;
+  if (value === 'false' || value === '0') return false;
+  throw new Error(`${name} must be ${choices}, not "${value}".`);
+}
+
+/** DB_SSL and DB_SSL_CA. A mistake in either is an error: carrying on without TLS would go unnoticed. */
+function parseTls(env: Env): Config['mysql']['tls'] {
+  const caPath = env.DB_SSL_CA || null;
+  if (env.DB_SSL === 'verify-ca') {
+    // Without the host name, any certificate from a public authority would do, and anyone can get one of those.
+    if (!caPath) throw new Error('DB_SSL=verify-ca needs DB_SSL_CA, the certificate authority to trust.');
+    return { caPath, checkHost: false };
+  }
+  if (parseSwitch('DB_SSL', env.DB_SSL, '"true", "verify-ca" or "false"')) return { caPath, checkHost: true };
+  if (caPath) throw new Error('DB_SSL_CA is set but DB_SSL is off. Set DB_SSL to "true" or "verify-ca", or remove DB_SSL_CA.');
+  return null;
+}
+
+/** Whether a database host is this machine, going by its name alone: a connection to it never crosses a network. */
+function isLoopback(host: string): boolean {
+  return host.toLowerCase() === 'localhost' || host === '::1' || (isIPv4(host) && host.startsWith('127.'));
+}
+
 /** Read the config from environment variables (and a .env file, which server.ts loads first). */
 export function loadConfig(env: Env = process.env): Config {
   const driver = (env.DB_DRIVER ?? 'mysql').toLowerCase();
@@ -56,15 +96,19 @@ export function loadConfig(env: Env = process.env): Config {
     console.warn('SESSION_SECRET is not set: using a random one, so restarting the app signs everyone out.');
     sessionSecret = randomBytes(32).toString('hex');
   }
+  const dbHost = env.DB_HOST ?? 'localhost';
   const cost = env.PASSWORD_COST ? Number(env.PASSWORD_COST) : null;
   return {
     driver,
     mysql: {
-      host: env.DB_HOST ?? 'localhost',
+      host: dbHost,
       port: Number(env.DB_PORT ?? 3306),
       database: env.DB_NAME ?? '',
       user: env.DB_USER ?? '',
       password: env.DB_PASSWORD ?? '',
+      tls: parseTls(env),
+      allowPublicKeyRetrieval:
+        parseSwitch('DB_ALLOW_PUBLIC_KEY_RETRIEVAL', env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL) ?? isLoopback(dbHost),
     },
     sqlitePath: env.SQLITE_PATH ?? path.join(ROOT_DIR, 'storage', 'quartermaster.sqlite'),
     basePath: (env.BASE_PATH ?? '').replace(/\/+$/, ''),
