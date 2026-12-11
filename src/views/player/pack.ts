@@ -1,5 +1,6 @@
-// The player's own pack: their stacks (to offer for sale, or put in the party stash), the party stash, their offers
-// to sell and their orders. Its forms are plain (boosted) forms, so each action redraws the whole page.
+// The player's own pack: their stacks (to offer for sale, hand to another player, or put in the party stash), the
+// party stash, their offers to sell and their orders. Its forms are plain (boosted) forms, so each action redraws the
+// whole page.
 
 import type { Ctx } from '../../http/context.js';
 import { html, join, type Html } from '../../lib/html.js';
@@ -10,7 +11,7 @@ import type { StackRow } from '../../repo/inventory.js';
 import type { SaleRow } from '../../repo/sales.js';
 import type { Character } from '../../repo/types.js';
 import { categoryTag } from '../partials/common.js';
-import { carriedTotal } from '../partials/pack.js';
+import { carriedTotal, type NamedCharacter } from '../partials/pack.js';
 
 /** A stack in the pack, with how many of it aren't on offer to sell. */
 export type PackStack = StackRow & { sellable: number };
@@ -23,6 +24,8 @@ export interface PackView {
   offers: SaleRow[];
   sold: SaleRow[];
   shared: boolean;
+  /** The other players in the party, who a stack can be handed to. */
+  others: NamedCharacter[];
   coin: number;
   stash: StackRow[];
 }
@@ -44,7 +47,7 @@ function itemCell(r: StackRow): Html {
               </td>`;
 }
 
-function packRow(ctx: Ctx, r: PackStack, shared: boolean): Html {
+function packRow(ctx: Ctx, r: PackStack, shared: boolean, others: NamedCharacter[]): Html {
   const id = Number(r.id);
   const sid = `sell-${id}`;
   const sellable = Number(r.sellable);
@@ -75,6 +78,28 @@ function packRow(ctx: Ctx, r: PackStack, shared: boolean): Html {
                       <button class="btn btn-primary" type="submit">Offer to the DM</button>
                     </form>
                   </details>
+                  ${
+                    others.length
+                      ? html`<details class="inline sell-details">
+                      <summary aria-label="Give ${r.name} to another player">Give…</summary>
+                      <form class="sell-form card-stack" method="post" action="${ctx.url(`/pack/${id}/give`)}">
+                        ${ctx.csrfField()}
+                        <div class="form-row">
+                          <label class="field tiny" for="${sid}-give-qty">How many
+                            <input id="${sid}-give-qty" name="quantity" type="number" min="1" max="${sellable}" value="${sellable}" required>
+                          </label>
+                          <label class="field mid" for="${sid}-give-to">To
+                            <select id="${sid}-give-to" name="to" required>
+                              <option value="">Choose…</option>
+                              ${join(others.map((c) => html`<option value="${Number(c.id)}">${c.name}</option>`))}
+                            </select>
+                          </label>
+                        </div>
+                        <button class="btn btn-primary" type="submit">Give</button>
+                      </form>
+                    </details>`
+                      : ''
+                  }
                   ${
                     shared
                       ? html`<details class="inline sell-details">
@@ -177,9 +202,9 @@ export function packView(ctx: Ctx, p: PackView): Html {
 
     <div class="table-wrap">
       <table class="ledger" style="min-width:640px">
-        <thead><tr><th>Item</th><th>Category</th><th>Qty</th><th>Weight</th><th><span class="visually-hidden">Sell</span></th></tr></thead>
+        <thead><tr><th>Item</th><th>Category</th><th>Qty</th><th>Weight</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
-          ${join(rows.map((r) => packRow(ctx, r, shared)))}
+          ${join(rows.map((r) => packRow(ctx, r, shared, p.others)))}
           ${rows.length ? '' : html`<tr><td colspan="5" class="empty">Your pack is empty.</td></tr>`}
         </tbody>
       </table>

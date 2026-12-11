@@ -28,6 +28,9 @@ export function ctxOf(res: Response): Ctx {
  * Express middleware that runs `handler` with the request's Ctx and its :id as a number. A POST's CSRF token is
  * checked first. Ctx's redirect(), page(), abort() and the like send the response and throw Halt, which ends the
  * request here; any other error goes on to the app's error handler.
+ *
+ * The request's database connection is handed back here, when the handler has finished with it, and not when the response
+ * ends: a visitor who hangs up ends the response while the handler is still partway through, perhaps in a transaction.
  */
 function run(handler: Handler, { csrf = true } = {}) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -39,6 +42,8 @@ function run(handler: Handler, { csrf = true } = {}) {
       await handler(ctx, ...Object.values(req.params).map(Number));
     } catch (e) {
       if (!(e instanceof Halt)) next(e);
+    } finally {
+      ctx.db.release();
     }
   };
 }
@@ -178,6 +183,7 @@ export function appRouter(): Router {
   router.get('/pack', run(pack.playerPack));
   router.post('/pack/:id/sell', run(pack.packSell));
   router.post('/pack/:id/stash', run(pack.packToParty));
+  router.post('/pack/:id/give', run(pack.packGive));
   router.post('/pack/stash/:id/take', run(pack.packTakeFromParty));
   router.post('/pack/sales/:id/withdraw', run(pack.packSaleWithdraw));
   router.post('/pack/sales/:id/accept', run(pack.packSaleAccept));
@@ -281,6 +287,7 @@ export function appRouter(): Router {
     '/pack',
     '/pack/:id/sell',
     '/pack/:id/stash',
+    '/pack/:id/give',
     '/pack/stash/:id/take',
     '/pack/sales/:id/withdraw',
     '/pack/sales/:id/accept',

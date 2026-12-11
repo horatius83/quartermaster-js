@@ -9,13 +9,15 @@ import {
   carriedWeight,
   inventoryRow,
   inventoryRows,
+  packToPack,
   packToStash,
   partyStashHeld,
   stepStack,
   takeFromStack,
   type PackRow,
 } from '../repo/inventory.js';
-import { categories, findOrCreateItem } from '../repo/items.js';
+import { campaignRuleset } from '../repo/campaigns.js';
+import { categories, categoryById, findOrCreateItem, itemByName, SERVICE_SLUG } from '../repo/items.js';
 import { logInventory } from '../repo/log.js';
 import { lockPurse, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
 import type { Item } from '../repo/types.js';
@@ -100,7 +102,13 @@ export async function postedGive(ctx: Ctx): Promise<[Item, number, string]> {
   if (name === '') {
     ctx.htmxFail('Type the name of the item to give.');
   }
-  const item = await findOrCreateItem(ctx, name, ctx.postInt('category_id'), ctx.postFloat('weight'), parsePrice(ctx.postStr('price', 40)) ?? 0);
+  // A service has nothing to carry: it's only bought at a store. Checked before a new item goes in the catalog.
+  const known = await itemByName(ctx, name, await campaignRuleset(ctx));
+  const categoryId = known ? Number(known.category_id) : ctx.postInt('category_id');
+  if ((await categoryById(ctx, categoryId))?.slug === SERVICE_SLUG) {
+    ctx.htmxFail(`${known?.name ?? name} is a service, which can’t be put in a pack or the stash. Stock it in a store instead.`);
+  }
+  const item = await findOrCreateItem(ctx, name, categoryId, ctx.postFloat('weight'), parsePrice(ctx.postStr('price', 40)) ?? 0);
   return [item, Math.max(1, ctx.postInt('quantity', 1)), ctx.postStr('notes', 255)];
 }
 
@@ -178,7 +186,7 @@ export async function dmInvDelete(ctx: Ctx, rowId: number): Promise<void> {
   ctx.fragment(await carriedOob(ctx, Number(row.character_id)));
 }
 
-/** Move a whole stack to another character, or to the party stash. */
+/** Move a stack to another character, or to the party stash: all of it but what's on offer to sell, which stays. */
 export async function dmInvMove(ctx: Ctx, rowId: number): Promise<void> {
   await requireDm(ctx);
   const row = await packRowOr404(ctx, rowId);
@@ -186,7 +194,7 @@ export async function dmInvMove(ctx: Ctx, rowId: number): Promise<void> {
     if (!(await sharesPurse(ctx))) {
       ctx.htmxFail('This campaign no longer shares a party stash. Reload the page.');
     }
-    const qty = await orFail(ctx, () => packToStash(ctx, row, null));
+    const qty = await orFail(ctx, () => packToStash(ctx, row, null, true));
     ctx.toast(`Moved ${qty} × ${row.name} to the party stash.`);
     ctx.fragment(await carriedOob(ctx, Number(row.character_id)));
   }
@@ -194,16 +202,7 @@ export async function dmInvMove(ctx: Ctx, rowId: number): Promise<void> {
   if (Number(to.id) === Number(row.character_id)) {
     ctx.htmxFail(`${to.name} already has it.`);
   }
-  const from = await characterOr404(ctx, Number(row.character_id));
-  const qty = await orFail(ctx, () =>
-    ctx.db.transaction(async () => {
-      const moved = await takeFromStack(ctx, 'inventory', Number(row.id), null);
-      await addToInventory(ctx, Number(to.id), Number(row.item_id), moved, row.notes);
-      await logInventory(ctx, Number(from.id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To ' + to.name });
-      await logInventory(ctx, Number(to.id), 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From ' + from.name });
-      return moved;
-    }),
-  );
+  const qty = await orFail(ctx, () => packToPack(ctx, row, Number(to.id), null, true));
   ctx.toast(`Moved ${qty} × ${row.name} to ${to.name}.`);
   ctx.fragment(await carriedOob(ctx, Number(row.character_id)));
 }

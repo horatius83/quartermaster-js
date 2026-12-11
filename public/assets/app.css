@@ -229,6 +229,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.05; m
 .tag-tool { background: #8A6A3E; color: #fff; }
 .tag-magic { background: #5B3F66; color: #fff; }
 .tag-treasure { background: #E0A84A; color: #2E2118; }
+.tag-service { background: #2F5D62; color: #fff; }
 
 .status { padding: 2px 12px; border-radius: 999px; font-size: 15px; white-space: nowrap; }
 .status-open, .status-approved, .status-sold { background: var(--moss); color: #fff; }

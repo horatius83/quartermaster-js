@@ -50,6 +50,16 @@ describe('the shops', () => {
     expect((await player.get(`/shop/${store}`)).status).toBe(404);
   });
 
+  it('sells services, with nothing to carry', async () => {
+    const service = Number(await t.conn.val("SELECT id FROM categories WHERE slug = 'service'"));
+    const bath = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Hot bath', ?, 0, 50)", [service])).insertId;
+    await t.conn.run("INSERT INTO store_stock (store_id, item_id, notes, price_cp, quantity) VALUES (?, ?, '', 50, NULL)", [store, bath]);
+    const page = await player.get(`/shop/${store}?cat=service`);
+    expect(page.text).toContain('<span class="tag tag-service">Service</span>');
+    expect(page.text).toContain('<span>Nothing to carry</span>');
+    expect(page.text).not.toContain('Longsword');
+  });
+
   it('shows the wares the player sees, at what they pay there', async () => {
     await t.conn.run('INSERT INTO store_prices (store_id, character_id, price_pct) VALUES (?, ?, 120)', [store, bryn]);
     await t.conn.run('UPDATE store_stock SET restricted = 1 WHERE id = ?', [rope]);

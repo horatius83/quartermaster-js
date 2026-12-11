@@ -111,6 +111,18 @@ describe('giving an item', () => {
     });
   });
 
+  it('won’t give a service, from the catalog or typed in new', async () => {
+    const service = Number(await t.conn.val("SELECT id FROM categories WHERE slug = 'service'"));
+    await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Hot bath', ?, 0, 50)", [service]);
+    await dm.get(`/dm/inventory/${bryn}`);
+    let res = await give(bryn, { item: 'hot bath', quantity: '1', category_id: '1' });
+    expect(toastsOf(res)).toEqual([{ message: 'Hot bath is a service, which can’t be put in a pack or the stash. Stock it in a store instead.', kind: 'error' }]);
+    res = await give(bryn, { item: 'Ferry ride', quantity: '1', category_id: String(service) });
+    expect(toastsOf(res)[0]!.message).toBe('Ferry ride is a service, which can’t be put in a pack or the stash. Stock it in a store instead.');
+    expect(Number(await t.conn.val("SELECT COUNT(*) FROM items WHERE name = 'Ferry ride'"))).toBe(0);
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory'))).toBe(0);
+  });
+
   it('marks the pack encumbered past its capacity', async () => {
     await dm.get(`/dm/inventory/${bryn}`);
     const res = await give(bryn, { item: 'Rope, hempen (50 feet)', quantity: '3' });
@@ -204,6 +216,19 @@ describe('a pack’s rows', () => {
       expect(toastsOf(res)).toEqual([{ message, kind: 'error' }]);
     }
     expect(Number(await t.conn.val('SELECT quantity FROM inventory'))).toBe(2);
+  });
+
+  it('leaves what is on offer to sell, to another pack or the party stash', async () => {
+    await t.conn.run('UPDATE campaigns SET shared_purse = 1');
+    await t.conn.run("INSERT INTO sales (character_id, item_id, notes, quantity, asking_cp, status, created_at) VALUES (?, 1, '', 1, 100, 'pending', '2026-01-01')", [bryn]);
+    let res = await hxPost(dm, `/dm/inv/${rope}/move`, { to: String(sela) });
+    expect(toastsOf(res)).toEqual([{ message: 'Moved 1 × Rope, hempen (50 feet) to Sela.', kind: 'ok' }]);
+    res = await hxPost(dm, `/dm/inv/${rope}/move`, { to: 'party' });
+    expect(toastsOf(res)).toEqual([{ message: 'All of those are on offer to sell.', kind: 'error' }]);
+    expect(await t.conn.all('SELECT character_id, quantity FROM inventory ORDER BY character_id')).toEqual([
+      { character_id: bryn, quantity: 1 },
+      { character_id: sela, quantity: 1 },
+    ]);
   });
 
   it('moves a stack to the party stash while the campaign shares one', async () => {

@@ -164,6 +164,10 @@ export class SqliteDatabase implements Database {
     return new SqliteConn(this.db, this.mutex);
   }
 
+  connectForSession(): SqliteConn {
+    return this.connect();
+  }
+
   async close(): Promise<void> {
     this.db.close();
   }

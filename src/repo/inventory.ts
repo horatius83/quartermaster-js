@@ -21,9 +21,10 @@ export interface StackRow {
   category_slug: string;
 }
 
-/** A stack in a character's pack, with whose pack it is. */
+/** A stack in a character's pack, with whose pack it is and their campaign. */
 export interface PackRow extends StackRow {
   character_id: number;
+  campaign_id: number;
 }
 
 /** A stack in a campaign's party stash. */
@@ -58,8 +59,8 @@ export function inventoryRows(ctx: Ctx, characterId: number, categorySlug = ''):
 /** One stack in a pack of the current campaign. Another campaign's reads as not found. */
 export async function inventoryRow(ctx: Ctx, rowId: number): Promise<PackRow | null> {
   return ctx.db.one<PackRow>(
-    `SELECT inv.id, inv.character_id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight, i.price_cp,
-            i.description, cat.name AS category, cat.slug AS category_slug
+    `SELECT inv.id, inv.character_id, ch.campaign_id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight,
+            i.price_cp, i.description, cat.name AS category, cat.slug AS category_slug
        FROM inventory inv
        JOIN items i ON i.id = inv.item_id
        JOIN categories cat ON cat.id = i.category_id
@@ -190,26 +191,65 @@ export async function offeredQuantities(ctx: Ctx, characterId: number): Promise<
  * one transaction. With `keepOffered`, items on offer to sell stay in the pack. Returns how many moved.
  */
 export function packToStash(ctx: Ctx, row: PackRow, qty: number | null, keepOffered = false): Promise<number> {
+  return ctx.db.transaction(async () => {
+    const campaign = Number(row.campaign_id);
+    await lockCampaign(ctx, campaign);
+    const most = keepOffered ? await notOffered(ctx, row) : null;
+    const moved = await takeFromStack(ctx, 'inventory', Number(row.id), qty, most);
+    const from = await packOwner(ctx, row);
+    await addToPartyStash(ctx, campaign, Number(row.item_id), moved, row.notes);
+    await logInventory(ctx, Number(from.id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To the party stash' });
+    await logParty(ctx, campaign, 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From ' + from.name });
+    return moved;
+  });
+}
+
+/**
+ * How many of a pack stack aren't on offer to sell. Locks the stack before counting its offers, so an offer sent at the
+ * same moment can't count the same items. Call inside a transaction, before any plain (unlocked) read: MySQL takes a
+ * transaction's snapshot at its first plain read, and one taken before the stack lock would miss an offer committed
+ * while this waited for it.
+ */
+async function notOffered(ctx: Ctx, row: PackRow): Promise<number> {
+  const held = await lockedStackQty(ctx, 'inventory', Number(row.id));
+  return held - ((await offeredQuantities(ctx, Number(row.character_id))).get(stackKey(Number(row.item_id), row.notes)) ?? 0);
+}
+
+/** Whose pack a stack is in. */
+async function packOwner(ctx: Ctx, row: PackRow): Promise<{ id: number; name: string }> {
+  const owner = await ctx.db.one<{ id: number; name: string }>('SELECT id, name FROM characters WHERE id = ?', [row.character_id]);
+  if (!owner) {
+    throw new UserError('That character has left the party.');
+  }
+  return owner;
+}
+
+/**
+ * Hand `qty` (null = all) of a pack stack (from inventoryRow()) to another character in the same campaign, logging both
+ * sides, in one transaction. With `keepOffered`, items on offer to sell stay in the pack. Returns how many moved.
+ */
+export function packToPack(ctx: Ctx, row: PackRow, toId: number, qty: number | null, keepOffered = false): Promise<number> {
   const db = ctx.db;
   return db.transaction(async () => {
-    const char = await db.one<{ id: number; name: string; campaign_id: number }>('SELECT id, name, campaign_id FROM characters WHERE id = ?', [
-      row.character_id,
+    // The campaign, then the one receiving, so a pack gets one stack of a thing however many hand it over at once. Only
+    // locking reads until notOffered() has run (see there).
+    await lockCampaign(ctx, Number(row.campaign_id));
+    const to = await db.one<{ id: number; name: string }>('SELECT id, name FROM characters WHERE id = ? AND campaign_id = ?' + db.forUpdate, [
+      toId,
+      row.campaign_id,
     ]);
-    if (!char) {
-      throw new UserError('That character has left the party.');
+    if (!to) {
+      throw new UserError('They have left the party.');
     }
-    await lockCampaign(ctx, Number(char.campaign_id));
-    let most: number | null = null;
-    if (keepOffered) {
-      // Lock the stack before counting its offers, so an offer sent at the same moment can't count the same items.
-      most =
-        (await lockedStackQty(ctx, 'inventory', Number(row.id))) -
-        ((await offeredQuantities(ctx, Number(char.id))).get(stackKey(Number(row.item_id), row.notes)) ?? 0);
+    if (Number(to.id) === Number(row.character_id)) {
+      throw new UserError(`${to.name} already has it.`);
     }
+    const most = keepOffered ? await notOffered(ctx, row) : null;
     const moved = await takeFromStack(ctx, 'inventory', Number(row.id), qty, most);
-    await addToPartyStash(ctx, Number(char.campaign_id), Number(row.item_id), moved, row.notes);
-    await logInventory(ctx, Number(char.id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To the party stash' });
-    await logParty(ctx, Number(char.campaign_id), 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From ' + char.name });
+    const from = await packOwner(ctx, row);
+    await addToInventory(ctx, Number(to.id), Number(row.item_id), moved, row.notes);
+    await logInventory(ctx, Number(from.id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To ' + to.name });
+    await logInventory(ctx, Number(to.id), 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From ' + from.name });
     return moved;
   });
 }

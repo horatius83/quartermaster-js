@@ -4,7 +4,7 @@ import path from 'node:path';
 import Sqlite from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
-import { DbError, UPGRADES, alreadyApplied, openDatabase, sqlStatements, type Database } from '../src/db/index.js';
+import { DbError, UPGRADES, alreadyApplied, ensureServiceCategory, openDatabase, sqlStatements, type Conn, type Database } from '../src/db/index.js';
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures');
 const SQL = path.join(import.meta.dirname, '..', 'sql');
@@ -84,6 +84,10 @@ describe('openDatabase', () => {
     // Upgrade 003 widened the role check, so an admin can be added.
     await conn.run("INSERT INTO users (username, password_hash, role, created_at) VALUES ('admin', 'x', 'admin', '2026-01-01 00:00:00')");
     expect(Number(await conn.val("SELECT COUNT(*) FROM users WHERE role = 'admin'"))).toBe(1);
+    // And the Service category the schema now seeds, once however often it opens.
+    expect(await conn.all("SELECT name, sort_order FROM categories WHERE slug = 'service'")).toEqual([{ name: 'Service', sort_order: 9 }]);
+    await ensureServiceCategory(conn);
+    expect(Number(await conn.val("SELECT COUNT(*) FROM categories WHERE slug = 'service'"))).toBe(1);
   });
 
   it('names the upgraded campaign from CAMPAIGN_NAME', async () => {
@@ -93,6 +97,44 @@ describe('openDatabase', () => {
     old.close();
     opened = await openDatabase(loadConfig({ DB_DRIVER: 'sqlite', SQLITE_PATH: file, SESSION_SECRET: 'x', CAMPAIGN_NAME: 'The Old Game' }));
     expect(await opened.connect().val('SELECT name FROM campaigns WHERE id = 1')).toBe('The Old Game');
+  });
+});
+
+describe('ensureServiceCategory', () => {
+  /** A connection that answers the Service check from `found` in turn, and records the lock and the inserts. */
+  function fakeConn(found: number[]) {
+    const calls: string[] = [];
+    const conn = {
+      driver: 'mysql',
+      val: async () => found.shift() ?? 1,
+      run: async (sql: string) => {
+        calls.push(sql.startsWith('INSERT') ? 'insert' : sql);
+        return { insertId: 1, changes: 1 };
+      },
+      withLock: async (name: string, fn: () => Promise<unknown>) => {
+        calls.push(`lock ${name}`);
+        return fn();
+      },
+    } as unknown as Conn;
+    return { conn, calls };
+  }
+
+  it('doesn’t take the lock when the category is there', async () => {
+    const { conn, calls } = fakeConn([1]);
+    await ensureServiceCategory(conn);
+    expect(calls).toEqual([]);
+  });
+
+  it('adds it under the upgrade lock', async () => {
+    const { conn, calls } = fakeConn([0, 0]);
+    await ensureServiceCategory(conn);
+    expect(calls).toEqual(['lock upgrade', 'insert']);
+  });
+
+  it('adds nothing when another process added it while this one waited for the lock', async () => {
+    const { conn, calls } = fakeConn([0, 1]);
+    await ensureServiceCategory(conn);
+    expect(calls).toEqual(['lock upgrade']);
   });
 });
 

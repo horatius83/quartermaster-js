@@ -160,3 +160,71 @@ describe('the party stash', () => {
     expect(Number(await t.conn.val('SELECT quantity FROM inventory'))).toBe(3);
   });
 });
+
+describe('giving to someone in the party', () => {
+  let sela: number;
+
+  beforeEach(async () => {
+    await dm.post('/dm/party', { name: 'Sela', username: 'sela', password: 'adventure' });
+    sela = Number(await t.conn.val("SELECT id FROM characters WHERE name = 'Sela'"));
+  });
+
+  it('offers the other players, not NPCs, and no one while you travel alone', async () => {
+    await dm.post('/dm/party', { name: 'Pip', username: '', password: '' });
+    expect(await t.conn.val("SELECT user_id FROM characters WHERE name = 'Pip'")).toBeNull();
+    const page = await player.get('/pack');
+    expect(page.text).toContain(`action="/pack/${stack}/give"`);
+    expect(page.text).toContain('<option value="">Choose…</option>');
+    expect(page.text).toContain(`<option value="${sela}">Sela</option>`);
+    expect(page.text).not.toContain('>Pip</option>');
+    expect(page.text).not.toContain(`<option value="${bryn}">Bryn</option>`);
+    await t.conn.run('DELETE FROM characters WHERE id = ?', [sela]);
+    expect((await player.get('/pack')).text).not.toContain('/give"');
+  });
+
+  it('hands some of a stack over, stacking onto theirs and logging both sides', async () => {
+    await t.conn.run('INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (?, ?, 1, ?)', [sela, ruby, 'cut']);
+    expect(await packPost(`/pack/${stack}/give`, { to: String(sela), quantity: '2' })).toContain('Gave 2 × Ruby to Sela.');
+    expect(await t.conn.all('SELECT character_id, quantity, notes FROM inventory ORDER BY character_id')).toEqual([
+      { character_id: bryn, quantity: 1, notes: 'cut' },
+      { character_id: sela, quantity: 3, notes: 'cut' },
+    ]);
+    expect(await t.conn.all("SELECT character_name, actor_name, action, quantity, detail FROM inventory_log WHERE action LIKE 'move%' ORDER BY id")).toEqual([
+      { character_name: 'Bryn', actor_name: 'bryn', action: 'move_out', quantity: -2, detail: 'To Sela' },
+      { character_name: 'Sela', actor_name: 'bryn', action: 'move_in', quantity: 2, detail: 'From Bryn' },
+    ]);
+    expect(await packPost(`/pack/${stack}/give`, { to: String(sela), quantity: '1' })).toContain('Gave 1 × Ruby to Sela.');
+    expect(await t.conn.all('SELECT character_id, quantity FROM inventory')).toEqual([{ character_id: sela, quantity: 4 }]);
+    expect(await packPost(`/pack/${stack}/give`, { to: String(sela), quantity: '1' })).toContain('That item is no longer in your pack.');
+  });
+
+  it('keeps what is on offer to sell', async () => {
+    await packPost(`/pack/${stack}/sell`, { quantity: '2', price: '60 gp' });
+    expect(await packPost(`/pack/${stack}/give`, { to: String(sela), quantity: '2' })).toContain('There’s only 1 that can go.');
+    await packPost(`/pack/${stack}/sell`, { quantity: '1', price: '30 gp' });
+    expect(await packPost(`/pack/${stack}/give`, { to: String(sela), quantity: '1' })).toContain('All of those are on offer to sell.');
+    expect(Number(await t.conn.val('SELECT quantity FROM inventory WHERE id = ?', [stack]))).toBe(3);
+  });
+
+  it('refuses yourself, nobody, an NPC, another campaign and another pack’s stack', async () => {
+    await dm.post('/dm/party', { name: 'Pip', username: '', password: '' });
+    const pip = Number(await t.conn.val("SELECT id FROM characters WHERE name = 'Pip'"));
+    expect(pip).toBeGreaterThan(0);
+    const elsewhere = (await t.conn.run("INSERT INTO campaigns (owner_user_id, name, ruleset, created_at) VALUES (1, 'Other', '5e', '2026-01-01 00:00:00')")).insertId;
+    const stranger = (await t.conn.run("INSERT INTO characters (campaign_id, name, created_at) VALUES (?, 'Stranger', '2026-01-01 00:00:00')", [elsewhere])).insertId;
+    const selas = (await t.conn.run('INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (?, ?, 1, ?)', [sela, ruby, ''])).insertId;
+    for (const [path, to, message] of [
+      [`/pack/${stack}/give`, String(bryn), 'That’s already in your pack.'],
+      [`/pack/${stack}/give`, '', 'Pick who should get it.'],
+      [`/pack/${stack}/give`, String(pip), 'Pick who should get it.'],
+      [`/pack/${stack}/give`, String(stranger), 'Pick who should get it.'],
+      [`/pack/${selas}/give`, String(bryn), 'That item is no longer in your pack.'],
+    ]) {
+      expect(await packPost(path, { to, quantity: '1' })).toContain(message);
+    }
+    expect(await t.conn.all('SELECT character_id, quantity FROM inventory ORDER BY id')).toEqual([
+      { character_id: bryn, quantity: 3 },
+      { character_id: sela, quantity: 1 },
+    ]);
+  });
+});
