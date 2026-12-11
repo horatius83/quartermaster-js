@@ -128,6 +128,8 @@ test('a reply sent after switching campaigns in another tab says where the reque
 });
 
 test('the dashboard lists the first few open requests and links to the rest', async ({ page }) => {
+  // Seven requests sent one by one take a third of the usual 30 seconds in Firefox on CI, and more on a busy machine.
+  test.slow();
   await signIn(page, 'bryn');
   for (let i = 1; i <= 7; i++) {
     await sendRequest(page, `Dashboard request ${i}`);
@@ -139,6 +141,8 @@ test('the dashboard lists the first few open requests and links to the rest', as
 });
 
 test('a player can have only so many requests waiting', async ({ page }) => {
+  // Twenty requests sent one by one take two thirds of the usual 30 seconds in Firefox on CI.
+  test.slow();
   await signIn(page, 'bryn');
   for (let i = 1; i <= 20; i++) {
     await sendRequest(page, `Request ${i}`);

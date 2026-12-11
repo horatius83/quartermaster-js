@@ -16,10 +16,22 @@ const PASSWORD = randomBytes(12).toString('hex');
 const docker = (...args) => spawnSync('docker', args, { encoding: 'utf8' });
 const cleanUp = () => docker('rm', '-f', '-v', CONTAINER);
 
-/** Wait for the server to answer. Its first start sets the data folder up, with the network off, then restarts. */
+/** The container's log, which says why a server stopped. */
+const logsOf = () => {
+  const logs = docker('logs', '--tail', '40', CONTAINER);
+  return (logs.stdout + logs.stderr).trim();
+};
+
+/**
+ * Wait for the server to answer. Its first start sets the data folder up, with the network off, then restarts, and a
+ * mistake in its settings only stops it then.
+ */
 async function waitFor(port) {
   let last;
   for (let tries = 0; tries < 120; tries++) {
+    if (docker('inspect', '--format', '{{.State.Running}}', CONTAINER).stdout.trim() !== 'true') {
+      throw new Error(`The database stopped before it took connections:\n${logsOf()}`);
+    }
     try {
       const conn = await mysql.createConnection({ host: '127.0.0.1', port, user: 'root', password: PASSWORD, allowPublicKeyRetrieval: true, connectTimeout: 2000 });
       const [rows] = await conn.query('SELECT VERSION() AS version');
@@ -42,7 +54,12 @@ async function test(image) {
     image, '--max-connections=1000',
   );
   if (started.status !== 0) throw new Error(`Couldn’t start ${image}: ${started.stderr || started.error}`);
-  const port = Number(docker('port', CONTAINER, '3306/tcp').stdout.trim().split(':').pop());
+  const published = docker('port', CONTAINER, '3306/tcp').stdout.trim();
+  const port = Number(published.split(':').pop());
+  if (!published || !Number.isInteger(port) || port < 1) {
+    // Usually the server stopped as soon as it started; its log says why.
+    throw new Error(`${image} has no port to connect to:\n${logsOf()}`);
+  }
   console.log(`Version ${await waitFor(port)}, on port ${port}`);
 
   const vitest = spawn(
