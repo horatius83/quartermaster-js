@@ -14,26 +14,80 @@ function bind(params: Params): unknown[] {
   return params.map((p) => (p === undefined ? null : p));
 }
 
+/** Connections for requests' own queries. */
+const REQUEST_CONNECTIONS = 10;
+/** Connections for the session store, which needs one while a request still holds its own (see MysqlDatabase). */
+const SESSION_CONNECTIONS = 4;
+/** How long a query waits for a free connection before it fails, in milliseconds. */
+const CONNECTION_WAIT_MS = 10_000;
+
+/** The parts of a mysql2 pool used here, so the tests can stand in for one. */
+export interface PoolLike {
+  getConnection(): Promise<PoolConnectionLike>;
+  end(): Promise<void>;
+}
+export interface PoolConnectionLike {
+  query(sql: string, params: unknown[]): Promise<[unknown, unknown]>;
+  release(): void;
+}
+
 /**
- * A request's MySQL connection, taken from the pool on its first query and handed back when the request ends, so a
- * transaction or GET_LOCK() covers everything the request does in between.
+ * A connection from `pool`, or an error if there is none within `waitMs`: mysql2 itself waits forever. It can't be told
+ * to stop waiting either, so a connection that turns up after that goes straight back.
+ */
+function takeConnection(pool: PoolLike, waitMs: number): Promise<PoolConnectionLike> {
+  return new Promise((resolve, reject) => {
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      reject(new DbError(`Couldn’t get a database connection within ${waitMs / 1000} seconds.`, null, 'POOL_TIMEOUT'));
+    }, waitMs);
+    pool.getConnection().then(
+      (conn) => {
+        clearTimeout(timer);
+        if (late) conn.release();
+        else resolve(conn);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+/**
+ * A request's MySQL connection, taken from the pool on its first query and handed back when its handler is done, so a
+ * transaction or GET_LOCK() covers everything the request does in between. Once handed back it can't be used again: a
+ * query after that would take another connection, with nothing left to return it.
  */
 class MysqlConn implements Conn {
   readonly driver = 'mysql' as const;
   readonly forUpdate = ' FOR UPDATE';
-  private conn: mysql.PoolConnection | null = null;
-  private connecting: Promise<mysql.PoolConnection> | null = null;
+  private conn: PoolConnectionLike | null = null;
+  private connecting: Promise<PoolConnectionLike> | null = null;
   private inTx = false;
+  private released = false;
 
-  constructor(private readonly pool: mysql.Pool) {}
+  constructor(
+    private readonly pool: PoolLike,
+    private readonly waitMs: number,
+  ) {}
 
   get inTransaction(): boolean {
     return this.inTx;
   }
 
-  private async connection(): Promise<mysql.PoolConnection> {
+  private async connection(): Promise<PoolConnectionLike> {
+    if (this.released) throw new Error('This database connection has been handed back.');
     if (this.conn) return this.conn;
-    this.connecting ??= this.pool.getConnection().then((c) => (this.conn = c));
+    this.connecting ??= takeConnection(this.pool, this.waitMs).then((conn) => {
+      if (this.released) {
+        conn.release();
+        throw new Error('This database connection was handed back before it was ready.');
+      }
+      return (this.conn = conn);
+    });
     return this.connecting;
   }
 
@@ -99,46 +153,62 @@ class MysqlConn implements Conn {
   }
 
   release(): void {
-    if (this.conn) {
-      this.conn.release();
-      this.conn = null;
-    }
-    this.connecting = null;
+    this.released = true;
+    this.conn?.release();
+    this.conn = null;
   }
 }
 
+function createPool(cfg: Config['mysql'], connectionLimit: number): mysql.Pool {
+  const pool = mysql.createPool({
+    host: cfg.host,
+    port: cfg.port,
+    database: cfg.database,
+    user: cfg.user,
+    password: cfg.password,
+    charset: 'utf8mb4',
+    // Dates come back as 'YYYY-MM-DD HH:MM:SS' text, the same on MySQL as on SQLite, and DECIMAL weights as numbers.
+    dateStrings: true,
+    decimalNumbers: true,
+    supportBigNumbers: true,
+    timezone: 'Z',
+    connectionLimit,
+    waitForConnections: true,
+  });
+  pool.on('connection', (conn) => {
+    conn.query("SET time_zone = '+00:00'");
+  });
+  return pool;
+}
+
+/**
+ * Two pools, because the session store needs a connection while a request still holds one: signing in swaps the session
+ * partway through, and a response is sent once its session is saved. From a single pool, enough requests at once would
+ * hold every connection while each waited for one more, and none could finish. The session store never waits for a
+ * request's connection, so its own pool always frees up.
+ */
 export class MysqlDatabase implements Database {
   readonly driver = 'mysql' as const;
 
-  private constructor(private readonly pool: mysql.Pool) {}
+  constructor(
+    private readonly requests: PoolLike,
+    private readonly sessions: PoolLike,
+    private readonly waitMs = CONNECTION_WAIT_MS,
+  ) {}
 
   static async open(cfg: Config['mysql']): Promise<MysqlDatabase> {
-    const pool = mysql.createPool({
-      host: cfg.host,
-      port: cfg.port,
-      database: cfg.database,
-      user: cfg.user,
-      password: cfg.password,
-      charset: 'utf8mb4',
-      // Dates come back as 'YYYY-MM-DD HH:MM:SS' text, the same on MySQL as on SQLite, and DECIMAL weights as numbers.
-      dateStrings: true,
-      decimalNumbers: true,
-      supportBigNumbers: true,
-      timezone: 'Z',
-      connectionLimit: 10,
-      waitForConnections: true,
-    });
-    pool.on('connection', (conn) => {
-      conn.query("SET time_zone = '+00:00'");
-    });
-    return new MysqlDatabase(pool);
+    return new MysqlDatabase(createPool(cfg, REQUEST_CONNECTIONS), createPool(cfg, SESSION_CONNECTIONS));
   }
 
   connect(): MysqlConn {
-    return new MysqlConn(this.pool);
+    return new MysqlConn(this.requests, this.waitMs);
+  }
+
+  connectForSession(): MysqlConn {
+    return new MysqlConn(this.sessions, this.waitMs);
   }
 
   async close(): Promise<void> {
-    await this.pool.end();
+    await Promise.all([this.requests.end(), this.sessions.end()]);
   }
 }
