@@ -119,14 +119,13 @@ This runs as a **Node.js Web App**, which needs a Business or Cloud web hosting 
    - `PORT` is set by Hostinger; leave it.
 4. **Deploy.** Visit the site: a new database goes to `/setup`.
 
-### Deploying on each release
+### Every merge goes live
 
-Hostinger builds and deploys the app from GitHub itself, whenever the branch it watches is pushed to, so the PHP app's FTP upload isn't needed. To deploy releases rather than every merge, as the PHP app does:
+Hostinger builds and deploys the app from GitHub itself, so the PHP app's FTP upload isn't needed. It always deploys `main`, on every push, so merging a pull request deploys it. There are no releases to publish. To keep a broken build off the site:
 
-1. Publish a GitHub release, or run the *Deploy to Hostinger* workflow (`.github/workflows/deploy.yml`) from the *Actions* tab. Either one points the `production` branch at what it deploys, making the branch the first time.
-2. In hPanel, set the app's branch to `production` under *Deployments → Deployment settings*. This is only needed once. Until then, pushes to `main` go on deploying and the workflow changes nothing on the site.
-
-After that, publishing a release deploys its tag. A run by hand deploys the branch or tag picked there, so picking an older release's tag rolls the site back (but not its database), and its dry run only lists what would change. The workflow needs no secrets. Don't push to `production` yourself: each run replaces what's there. GitHub may refuse to move it to an old tag whose workflow files no branch has any more; push that one by hand.
+- **Try it first.** Hostinger builds a preview of each pull request, and its bot links it in a comment. A new push rebuilds it, and closing the pull request deletes it. Check which database the previews use before changing anything there.
+- **Merge only when the tests pass.** A branch protection rule on `main` (*Settings → Branches*) that requires the *Tests* workflow's checks enforces this: `test (22)`, `test (24)`, `End-to-end (chromium)`, `End-to-end (firefox)` and `MySQL and MariaDB`.
+- **Roll back with a revert.** Reverting the merge on GitHub and merging the revert deploys the code as it was. The database isn't rolled back: an upgrade the reverted version ran stays, so make sure the older code still works with it before reverting one that brought an upgrade.
 
 Hostinger starts the app through LiteSpeed's `lsnode.js`, which `require()`s the entry file. Node can `require()` an ES module only if nothing it loads uses top-level `await`, so `src/server.ts` keeps its startup in an async `main()`: a top-level `await` anywhere in the app makes every request answer 503, with `ERR_REQUIRE_ASYNC_MODULE` in the app's *Runtime logs*. Check those logs first when the site won't come up.
 
