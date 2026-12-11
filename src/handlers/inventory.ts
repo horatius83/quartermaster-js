@@ -12,7 +12,7 @@ import {
   packToPack,
   packToStash,
   partyStashHeld,
-  stepStack,
+  stepPack,
   takeFromStack,
   type PackRow,
 } from '../repo/inventory.js';
@@ -159,13 +159,7 @@ export async function dmInvQty(ctx: Ctx, rowId: number): Promise<void> {
   await requireDm(ctx);
   const row = await packRowOr404(ctx, rowId);
   const delta = ctx.postInt('delta') >= 0 ? 1 : -1;
-  const newQty = await orFail(ctx, () =>
-    ctx.db.transaction(async () => {
-      const left = await stepStack(ctx, 'inventory', rowId, delta);
-      await logInventory(ctx, Number(row.character_id), 'adjust', { item: row, qty: delta, notes: row.notes });
-      return left;
-    }),
-  );
+  const newQty = await orFail(ctx, () => stepPack(ctx, row, delta));
   const characterId = Number(row.character_id);
   const now = newQty > 0 ? await inventoryRow(ctx, rowId) : null;
   ctx.fragment(html`${

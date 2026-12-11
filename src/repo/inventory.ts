@@ -1,11 +1,14 @@
 // Packs and the party stash: their stacks, and moving items between them.
 
-import type { Param } from '../db/types.js';
+import { DbError, type Param } from '../db/types.js';
+import { currentUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { campaignId } from './campaigns.js';
-import { logInventory, logParty } from './log.js';
+import { AMMUNITION_SLUG, categoryById, createItem, itemByName, SERVICE_SLUG, setItemTags, withItemTags } from './items.js';
+import { lastPackEntry, logInventory, logParty } from './log.js';
 import { lockCampaign } from './purse.js';
+import type { Item } from './types.js';
 
 /** A stack in a pack or the party stash, with its item and category, as the pack and stash tables draw it. */
 export interface StackRow {
@@ -252,6 +255,129 @@ export function packToPack(ctx: Ctx, row: PackRow, toId: number, qty: number | n
     await logInventory(ctx, Number(to.id), 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From ' + from.name });
     return moved;
   });
+}
+
+/**
+ * Lock a pack to change its stacks: its campaign, then its character, the order everything that moves items locks them
+ * in. Call inside a transaction, before locking a stack. Even a change to one stack needs it: writing the history locks
+ * both rows too (its foreign keys), so one that held only the stack could deadlock with a cart approved at that moment.
+ */
+async function lockPack(ctx: Ctx, campaign: number, characterId: number): Promise<void> {
+  await lockCampaign(ctx, campaign);
+  await ctx.db.val('SELECT id FROM characters WHERE id = ?' + ctx.db.forUpdate, [characterId]);
+}
+
+/**
+ * Take one from a pack stack (from inventoryRow()) or add one, as − and + do, logging it. With `keepOffered`, items on
+ * offer to sell can't be taken. Returns how many it holds now; at 0 the stack is gone.
+ */
+export function stepPack(ctx: Ctx, row: PackRow, delta: 1 | -1, keepOffered = false): Promise<number> {
+  return ctx.db.transaction(async () => {
+    const id = Number(row.id);
+    await lockPack(ctx, Number(row.campaign_id), Number(row.character_id));
+    const held = await lockedStackQty(ctx, 'inventory', id);
+    if (delta < 0 && keepOffered && (await notOffered(ctx, row)) < 1) {
+      throw new UserError(`All your ${row.name} are on offer to sell.`);
+    }
+    const left = await stepStack(ctx, 'inventory', id, delta, held);
+    await logInventory(ctx, Number(row.character_id), 'adjust', { item: row, qty: delta, notes: row.notes });
+    return left;
+  });
+}
+
+/**
+ * Put one of an item back in a pack whose last one its player used with −, as when they pick their arrows up after a
+ * fight. That has to be the latest thing the history says happened to it, and by the signed-in player, so it can't bring
+ * back what the DM took away or what was since sold or handed over. If the pack has some again, it's the same as +.
+ */
+export function putBackInPack(ctx: Ctx, char: { id: number; campaign_id: number }, itemId: number, notes: string): Promise<void> {
+  const db = ctx.db;
+  const charId = Number(char.id);
+  return db.transaction(async () => {
+    await lockPack(ctx, Number(char.campaign_id), charId);
+    const held = (await db.val('SELECT id FROM inventory WHERE character_id = ? AND item_id = ? AND notes = ?', [charId, itemId, notes])) != null;
+    if (!held) {
+      const last = await lastPackEntry(ctx, charId, itemId, notes);
+      const mine = last?.actor_user_id != null && Number(last.actor_user_id) === Number((await currentUser(ctx))?.id);
+      if (!last || !mine || last.action !== 'adjust' || Number(last.quantity) >= 0) {
+        throw new UserError('You have none of those to put back.');
+      }
+    }
+    const item = await db.one<{ item_id: number; name: string }>('SELECT id AS item_id, name FROM items WHERE id = ?', [itemId]);
+    if (!item) {
+      throw new UserError('You have none of those to put back.');
+    }
+    await addToInventory(ctx, charId, itemId, 1, notes);
+    await logInventory(ctx, charId, 'adjust', { item, qty: 1, notes });
+  });
+}
+
+/**
+ * What a bundle of ammunition holds, going by its name: the SRD sells it as "Arrows (20)", one item in the catalog,
+ * which is 20 × "Arrows". null for anything else, as a number after another kind of item may be its charges or its level
+ * ("Wand of fireballs (7)"). Shuriken count as ammunition, though the 3.5e SRD lists them with the weapons.
+ */
+export function bundleOf(item: { name: string; category_slug: string }): { single: string; size: number } | null {
+  if (item.category_slug !== AMMUNITION_SLUG && !/^shuriken\b/i.test(item.name)) {
+    return null;
+  }
+  const m = /^(.*\S)\s*\((\d{1,4})\)$/.exec(item.name);
+  const size = Number(m?.[2]);
+  return m && size > 1 ? { single: m[1]!, size } : null;
+}
+
+/**
+ * The catalog item for one piece of a bundle, added to the bundle's system the first time one is unpacked, with an even
+ * share of the bundle's price and weight. They're rounded to what the catalog holds, a whole cp and 0.01 lb, but never
+ * to nothing. An item the catalog already has under that name is used as it is. Call inside a transaction.
+ */
+async function singleItem(ctx: Ctx, bundle: Item, single: string, size: number): Promise<Item> {
+  const known = await itemByName(ctx, single, bundle.ruleset);
+  if (known) {
+    if ((await categoryById(ctx, Number(known.category_id)))?.slug === SERVICE_SLUG) {
+      throw new UserError(`${known.name} is a service in the catalog, so the ${bundle.name} can’t be unpacked.`);
+    }
+    return known;
+  }
+  const share = (whole: number) => (whole > 0 ? Math.max(1, Math.round(whole / size)) : 0);
+  const weight = share(Number(bundle.weight) * 100) / 100;
+  const item = await createItem(ctx, bundle.ruleset, single, Number(bundle.category_id), weight, share(Number(bundle.price_cp)), bundle.description ?? '');
+  const [tagged] = await withItemTags(ctx, [bundle]);
+  await setItemTags(ctx, Number(item.id), tagged!.tags);
+  return item;
+}
+
+/**
+ * Open one bundle of a pack stack (from inventoryRow()): it becomes that many single items in the same pack, with the
+ * same notes, which can then be used, given or sold one at a time. Bundles on offer to sell stay shut. Returns what
+ * came out.
+ */
+export async function unpackBundle(ctx: Ctx, row: PackRow): Promise<{ name: string; size: number }> {
+  const db = ctx.db;
+  const bundle = bundleOf(row);
+  if (!bundle) {
+    throw new UserError(`${row.name} doesn’t come in a bundle.`);
+  }
+  const { single, size } = bundle;
+  const charId = Number(row.character_id);
+  const unpack = () =>
+    db.transaction(async () => {
+      // Only locking reads until notOffered() has run (see there).
+      await lockPack(ctx, Number(row.campaign_id), charId);
+      await takeFromStack(ctx, 'inventory', Number(row.id), 1, await notOffered(ctx, row));
+      const item = await singleItem(ctx, (await db.one<Item>('SELECT * FROM items WHERE id = ?', [row.item_id]))!, single, size);
+      await addToInventory(ctx, charId, Number(item.id), size, row.notes);
+      await logInventory(ctx, charId, 'unpack', { item: row, qty: -1, notes: row.notes, detail: `Into ${size} × ${item.name}` });
+      await logInventory(ctx, charId, 'unpack', { item: { item_id: Number(item.id), name: item.name }, qty: size, notes: row.notes, detail: 'From ' + row.name });
+      return { name: item.name, size };
+    });
+  try {
+    return await unpack();
+  } catch (e) {
+    if (!(e instanceof DbError && e.isDuplicate)) throw e;
+    // Someone in another campaign unpacked the first of these just now. Start over, to see the item they added.
+    return unpack();
+  }
 }
 
 /** The current campaign's party stash, with the columns inventoryRows() gives a pack. */

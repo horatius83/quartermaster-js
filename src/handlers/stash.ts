@@ -79,6 +79,8 @@ export async function dmStashQty(ctx: Ctx, rowId: number): Promise<void> {
   const delta = ctx.postInt('delta') >= 0 ? 1 : -1;
   const left = await orFail(ctx, () =>
     ctx.db.transaction(async () => {
+      // Before the stack, as everything that moves items does: writing the history locks the campaign too.
+      await lockCampaign(ctx, Number(row.campaign_id));
       const n = await stepStack(ctx, 'party_items', rowId, delta);
       await logParty(ctx, Number(row.campaign_id), 'adjust', { item: row, qty: delta, notes: row.notes });
       return n;

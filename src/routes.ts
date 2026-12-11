@@ -181,6 +181,9 @@ export function appRouter(): Router {
   router.post('/shop/:id/withdraw', run(shop.shopWithdraw));
   router.post('/shop/line/:id', run(shop.shopLineQty));
   router.get('/pack', run(pack.playerPack));
+  router.post('/pack/put-back', run(pack.packPutBack));
+  router.post('/pack/:id/qty', run(pack.packQty));
+  router.post('/pack/:id/unpack', run(pack.packUnpack));
   router.post('/pack/:id/sell', run(pack.packSell));
   router.post('/pack/:id/stash', run(pack.packToParty));
   router.post('/pack/:id/give', run(pack.packGive));
@@ -285,6 +288,9 @@ export function appRouter(): Router {
     '/shop/:id/withdraw',
     '/shop/line/:id',
     '/pack',
+    '/pack/put-back',
+    '/pack/:id/qty',
+    '/pack/:id/unpack',
     '/pack/:id/sell',
     '/pack/:id/stash',
     '/pack/:id/give',

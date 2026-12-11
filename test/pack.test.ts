@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Browser, makeApp, setUpDm, toasts, type TestApp } from './helpers.js';
+import { bundleOf } from '../src/repo/inventory.js';
+import { Browser, hxPost, makeApp, setUpDm, toasts, toastsOf, type TestApp } from './helpers.js';
 
 let t: TestApp;
 let dm: Browser;
@@ -134,6 +135,182 @@ describe('offering to sell', () => {
       expect(await packPost(`/pack/sales/${sale}/decline`)).toContain('That counter-offer has been withdrawn or already settled.');
       expect(await packPost(`/pack/sales/${sale}/withdraw`)).toContain('Your DM has already answered that offer.');
     });
+  });
+});
+
+describe('using things up', () => {
+  const step = (id: number, delta: number) => hxPost(player, `/pack/${id}/qty`, { delta: String(delta) });
+  const log = () => t.conn.all("SELECT item_name, actor_name, action, quantity FROM inventory_log WHERE action = 'adjust' ORDER BY id");
+
+  it('takes one away and puts one back, redrawing the row and the total', async () => {
+    expect((await player.get('/pack')).text).toContain('aria-label="Use one Ruby"');
+    let res = await step(stack, -1);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(`<tr id="pack-row-${stack}">`);
+    expect(res.text).toContain('<output>2</output>');
+    expect(res.text).toContain('max="2" value="2"');
+    expect(res.text).toContain('id="carried" class="muted right" style="margin:0" hx-swap-oob="true"');
+    expect(res.text).toContain('<strong style="color:var(--ink)">1 lb</strong>');
+    await step(stack, -1);
+    res = await step(stack, 1);
+    expect(res.text).toContain('<output>2</output>');
+    expect(Number(await t.conn.val('SELECT quantity FROM inventory WHERE id = ?', [stack]))).toBe(2);
+    expect(await log()).toEqual([
+      { item_name: 'Ruby', actor_name: 'bryn', action: 'adjust', quantity: -2 },
+      { item_name: 'Ruby', actor_name: 'bryn', action: 'adjust', quantity: 1 },
+    ]);
+  });
+
+  it('uses the last one, which can still be put back with its notes', async () => {
+    const notes = `cut "fine" & <clear>`;
+    await t.conn.run('UPDATE inventory SET quantity = 1, notes = ? WHERE id = ?', [notes, stack]);
+    let res = await step(stack, -1);
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory'))).toBe(0);
+    expect(res.text).toContain('<output>0</output>');
+    expect(res.text).toContain('Used up');
+    // − keeps its place for the keyboard, but asks for nothing.
+    expect(res.text).toContain('aria-label="Use one Ruby" aria-disabled="true">−</button>');
+    expect(res.text).toContain('hx-post="/pack/put-back"');
+    const vals = /hx-post="\/pack\/put-back" hx-vals="([^"]*)"/.exec(res.text)![1]!;
+    const form = JSON.parse(vals.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#039;', "'").replaceAll('&amp;', '&'));
+    expect(form).toEqual({ item_id: ruby, notes });
+    res = await hxPost(player, '/pack/put-back', { ...form });
+    expect(res.text).toContain('<output>1</output>');
+    expect(await t.conn.all('SELECT character_id, item_id, quantity, notes FROM inventory')).toEqual([{ character_id: bryn, item_id: ruby, quantity: 1, notes }]);
+  });
+
+  it('puts back only what this character used up', async () => {
+    const sword = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Vorpal sword', 1, 3, 100)")).insertId;
+    for (const form of [{ item_id: sword, notes: '' }, { item_id: ruby, notes: 'uncut' }, {}]) {
+      const res = await hxPost(player, '/pack/put-back', form);
+      expect(res.headers['hx-redirect']).toBe('/pack');
+      expect(toasts((await player.follow(res)).text)).toContain('You have none of those to put back.');
+    }
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory'))).toBe(1);
+  });
+
+  it('doesn’t put back what the DM took away, or what went elsewhere since', async () => {
+    const refused = async () => {
+      const res = await hxPost(player, '/pack/put-back', { item_id: ruby, notes: 'cut' });
+      expect(toasts((await player.follow(res)).text)).toContain('You have none of those to put back.');
+    };
+    // Bryn uses two and the DM takes the last with their own −.
+    await step(stack, -1);
+    await step(stack, -1);
+    await hxPost(dm, `/dm/inv/${stack}/qty`, { delta: '-1' });
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory'))).toBe(0);
+    await refused();
+    // Bryn uses one and hands the other over.
+    const again = (await t.conn.run("INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (?, ?, 2, 'cut')", [bryn, ruby])).insertId;
+    await step(again, -1);
+    await dm.post('/dm/party', { name: 'Sela', username: 'sela', password: 'adventure' });
+    await packPost(`/pack/${again}/give`, { to: String(await t.conn.val("SELECT id FROM characters WHERE name = 'Sela'")), quantity: '1' });
+    await refused();
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory WHERE character_id = ?', [bryn]))).toBe(0);
+  });
+
+  it('puts one more back when the pack has some again', async () => {
+    const res = await hxPost(player, '/pack/put-back', { item_id: ruby, notes: 'cut' });
+    expect(res.text).toContain(`<tr id="pack-row-${stack}">`);
+    expect(res.text).toContain('<output>4</output>');
+  });
+
+  it('refuses anything but one at a time', async () => {
+    for (const form of [{}, { delta: 'abc' }, { delta: '0' }, { delta: '5' }, { delta: '-2' }]) {
+      expect(toastsOf(await hxPost(player, `/pack/${stack}/qty`, form))).toEqual([{ message: 'Use one or put one back at a time.', kind: 'error' }]);
+    }
+    expect(Number(await t.conn.val('SELECT quantity FROM inventory WHERE id = ?', [stack]))).toBe(3);
+  });
+
+  it('keeps what is on offer, and leaves other packs alone', async () => {
+    await packPost(`/pack/${stack}/sell`, { quantity: '2', price: '60 gp' });
+    const used = await step(stack, -1);
+    expect(used.text).toContain('<output>2</output>');
+    expect(used.text).toContain('aria-label="Use one Ruby" aria-disabled="true">−</button>');
+    const refused = await step(stack, -1);
+    expect(toasts((await player.follow(refused)).text)).toContain('All your Ruby are on offer to sell.');
+    await dm.post('/dm/party', { name: 'Sela' });
+    const hers = (await t.conn.run("INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (2, ?, 1, '')", [ruby])).insertId;
+    expect(toasts((await player.follow(await step(hers, -1))).text)).toContain('That item is no longer in your pack.');
+    expect(await t.conn.all('SELECT quantity FROM inventory ORDER BY id')).toEqual([{ quantity: 2 }, { quantity: 1 }]);
+  });
+});
+
+describe('unpacking a bundle', () => {
+  let arrows: number;
+  let quiver: number;
+
+  beforeEach(async () => {
+    arrows = (
+      await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp, description) VALUES ('5e', 'Arrows (20)', (SELECT id FROM categories WHERE slug = 'ammunition'), 1, 100, 'Pointy.')")
+    ).insertId;
+    await t.conn.run("INSERT INTO item_tags (item_id, tag) VALUES (?, 'ranged')", [arrows]);
+    quiver = (await t.conn.run("INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (?, ?, 2, 'silvered')", [bryn, arrows])).insertId;
+  });
+
+  const pack = () =>
+    t.conn.all('SELECT i.name, inv.quantity, inv.notes FROM inventory inv JOIN items i ON i.id = inv.item_id WHERE inv.item_id <> ? ORDER BY inv.id', [ruby]);
+
+  it('knows a bundle by its name', () => {
+    expect(bundleOf({ name: 'Arrows (20)', category_slug: 'ammunition' })).toEqual({ single: 'Arrows', size: 20 });
+    expect(bundleOf({ name: 'Shuriken (5)', category_slug: 'weapon' })).toEqual({ single: 'Shuriken', size: 5 });
+    for (const name of ['Arrows', 'Arrows (1)', 'Arrows (0)', '(20)', 'Arrows (20 ft)']) {
+      expect(bundleOf({ name, category_slug: 'ammunition' })).toBeNull();
+    }
+    // A number after anything else may be its charges or its level.
+    expect(bundleOf({ name: 'Wand of fireballs (7)', category_slug: 'magic' })).toBeNull();
+  });
+
+  it('offers Unpack rather than −, which would use all 20', async () => {
+    const page = (await player.get('/pack')).text;
+    expect(page).toContain(`action="/pack/${quiver}/unpack"`);
+    expect(page).not.toContain('aria-label="Use one Arrows (20)"');
+  });
+
+  it('turns one bundle into single items, sharing out its price and weight', async () => {
+    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('Unpacked Arrows (20): 20 × Arrows to use one at a time.');
+    expect(await pack()).toEqual([
+      { name: 'Arrows (20)', quantity: 1, notes: 'silvered' },
+      { name: 'Arrows', quantity: 20, notes: 'silvered' },
+    ]);
+    expect(
+      await t.conn.one("SELECT i.ruleset, i.weight, i.price_cp, i.description, c.slug, t.tag FROM items i JOIN categories c ON c.id = i.category_id JOIN item_tags t ON t.item_id = i.id WHERE i.name = 'Arrows'"),
+    ).toEqual({ ruleset: '5e', weight: 0.05, price_cp: 5, description: 'Pointy.', slug: 'ammunition', tag: 'ranged' });
+    expect(await t.conn.all("SELECT item_name, quantity, detail FROM inventory_log WHERE action = 'unpack' ORDER BY id")).toEqual([
+      { item_name: 'Arrows (20)', quantity: -1, detail: 'Into 20 × Arrows' },
+      { item_name: 'Arrows', quantity: 20, detail: 'From Arrows (20)' },
+    ]);
+    expect((await player.get('/history')).text).toContain('Unpacked');
+
+    // The next bundle goes on the same stack, and one arrow is one arrow.
+    await packPost(`/pack/${quiver}/unpack`);
+    const loose = Number(await t.conn.val("SELECT inv.id FROM inventory inv JOIN items i ON i.id = inv.item_id WHERE i.name = 'Arrows'"));
+    expect((await hxPost(player, `/pack/${loose}/qty`, { delta: '-1' })).text).toContain('<output>39</output>');
+    expect(await pack()).toEqual([{ name: 'Arrows', quantity: 39, notes: 'silvered' }]);
+  });
+
+  it('rounds a share to what the catalog holds, but never to nothing', async () => {
+    await t.conn.run("UPDATE items SET weight = 1.5, price_cp = 4 WHERE id = ?", [arrows]);
+    await packPost(`/pack/${quiver}/unpack`);
+    expect(await t.conn.one("SELECT weight, price_cp FROM items WHERE name = 'Arrows'")).toEqual({ weight: 0.08, price_cp: 1 });
+  });
+
+  it('uses the single item the catalog already has, unless it’s a service', async () => {
+    const own = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'arrows', 3, 0.1, 7)")).insertId;
+    await t.conn.run("UPDATE items SET category_id = (SELECT id FROM categories WHERE slug = 'service') WHERE id = ?", [own]);
+    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('arrows is a service in the catalog, so the Arrows (20) can’t be unpacked.');
+    await t.conn.run('UPDATE items SET category_id = 3 WHERE id = ?', [own]);
+    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('Unpacked Arrows (20): 20 × arrows to use one at a time.');
+    expect(await t.conn.one('SELECT weight, price_cp FROM items WHERE id = ?', [own])).toEqual({ weight: 0.1, price_cp: 7 });
+  });
+
+  it('leaves bundles on offer shut, and refuses what isn’t a bundle', async () => {
+    expect(await packPost(`/pack/${stack}/unpack`)).toContain('Ruby doesn’t come in a bundle.');
+    await packPost(`/pack/${quiver}/sell`, { quantity: '2', price: '1 gp' });
+    expect((await player.get('/pack')).text).not.toContain('/unpack"');
+    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('All of those are on offer to sell.');
+    expect(await pack()).toEqual([{ name: 'Arrows (20)', quantity: 2, notes: 'silvered' }]);
+    expect(await t.conn.val("SELECT 1 FROM items WHERE name = 'Arrows'")).toBeNull();
   });
 });
 

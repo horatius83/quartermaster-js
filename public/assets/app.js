@@ -430,9 +430,9 @@ document.addEventListener('htmx:afterSwap', (evt) => {
   });
 });
 
-// An item's description in a DM's pack or stash row (inventoryRow in src/views/partials/pack.ts) stays open when htmx
-// draws the row again, as − / + do, so reading it while changing the count doesn't fold it away. Kept by the row's
-// id.
+// An item's description in a pack or stash row (inventoryRow in src/views/partials/pack.ts, packRow in
+// src/views/player/pack.ts) stays open when htmx draws the row again, as − / + do, so reading it while changing the
+// count doesn't fold it away. Kept by the row's id.
 const openDescriptions = new Set();
 document.addEventListener(
   'toggle',
@@ -450,6 +450,49 @@ htmx.onLoad((elt) => {
     const row = desc.closest('tr[id]');
     if (row && openDescriptions.has(row.id)) desc.open = true;
   }
+});
+
+// − / + on a pack or stash row (qtyCell in src/views/player/pack.ts, inventoryRow in src/views/partials/pack.ts). Each
+// reply replaces the row, buttons and all, and htmx drops what was tapped on the old ones: shooting three arrows with
+// three quick taps would use one. So taps made while a row waits for its reply are held, then made on the row that
+// replaces it, which also takes over the keyboard's focus. A reply with no row (the stack is gone, or an error) ends them.
+const steppedRows = new Map(); // row → the taps held for it, each the button's place in the row
+const stepButtons = (row) => [...row.querySelectorAll('.stepper .round-btn')];
+function steppedRow(elt) {
+  const button = elt?.closest?.('.stepper .round-btn[hx-target="closest tr"]');
+  return button ? button.closest('tr') : null;
+}
+document.addEventListener('htmx:confirm', (evt) => {
+  const held = steppedRows.get(steppedRow(evt.detail.elt));
+  if (!held) return;
+  evt.preventDefault();
+  held.push(stepButtons(steppedRow(evt.detail.elt)).indexOf(evt.detail.elt));
+});
+document.addEventListener('htmx:beforeRequest', (evt) => {
+  const row = steppedRow(evt.detail.elt);
+  if (!row) return;
+  const held = [];
+  const { xhr } = evt.detail;
+  steppedRows.set(row, held);
+  xhr.qmStepped = true;
+  xhr.addEventListener('loadend', () => {
+    steppedRows.delete(row);
+    const now = xhr.qmRow;
+    if (!now) return;
+    if (xhr.qmFocus >= 0 && document.activeElement === document.body) stepButtons(now)[xhr.qmFocus]?.focus({ preventScroll: true });
+    if (!held.length) return;
+    // The new row isn't wired up until the swap settles, so do that now. The first tap sends a request, and the rest are
+    // held again for its reply.
+    htmx.process(now);
+    for (const i of held) stepButtons(now)[i]?.click();
+  });
+});
+document.addEventListener('htmx:beforeSwap', (evt) => {
+  const { xhr, target } = evt.detail;
+  if (xhr.qmStepped) xhr.qmFocus = stepButtons(target).indexOf(document.activeElement);
+});
+document.addEventListener('htmx:afterSwap', (evt) => {
+  if (evt.detail.xhr?.qmStepped && evt.target.matches?.('tr')) evt.detail.xhr.qmRow = evt.target;
 });
 
 document.addEventListener('reset', (evt) => {

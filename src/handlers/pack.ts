@@ -1,9 +1,10 @@
-// The player's own pack: offering stacks for sale and answering the DM's counter-offers, handing things to others in
-// the party, and the party stash.
+// The player's own pack: using things up, unpacking bundles of ammunition, offering stacks for sale and answering the
+// DM's counter-offers, handing things to others in the party, and the party stash.
 
 import { requirePlayer } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
+import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { now } from '../lib/text.js';
 import { cartDetail, type CartDetail } from '../repo/carts.js';
@@ -17,13 +18,29 @@ import {
   packToStash,
   partyStashRow,
   partyStashRows,
+  putBackInPack,
   stackKey,
   stashToPack,
+  stepPack,
+  unpackBundle,
+  type StackRow,
 } from '../repo/inventory.js';
 import { MAX_SALE_CP, sharesPurse, spendableCp } from '../repo/purse.js';
 import { saleDetail, saleList, settleSale, type SaleRow } from '../repo/sales.js';
 import type { Character } from '../repo/types.js';
-import { packView } from '../views/player/pack.js';
+import { carriedTotal } from '../views/partials/pack.js';
+import { packRow, packView, type PackStack } from '../views/player/pack.js';
+
+/** Stacks with how many of each aren't on offer to sell. */
+async function withSellable(ctx: Ctx, charId: number, rows: StackRow[]): Promise<PackStack[]> {
+  const offered = await offeredQuantities(ctx, charId);
+  return rows.map((r) => ({ ...r, sellable: Math.max(0, Number(r.quantity) - (offered.get(stackKey(Number(r.item_id), r.notes)) ?? 0)) }));
+}
+
+/** The other players in the party, who a stack can be handed to. */
+async function otherPlayers(ctx: Ctx, charId: number) {
+  return (await playerNames(ctx)).filter((c) => Number(c.id) !== charId);
+}
 
 export async function playerPack(ctx: Ctx): Promise<void> {
   const char = await requirePlayer(ctx);
@@ -38,11 +55,7 @@ export async function playerPack(ctx: Ctx): Promise<void> {
     const order = await cartDetail(ctx, Number(id));
     if (order) orders.push(order);
   }
-  const offered = await offeredQuantities(ctx, charId);
-  const rows = (await inventoryRows(ctx, charId)).map((r) => ({
-    ...r,
-    sellable: Math.max(0, Number(r.quantity) - (offered.get(stackKey(Number(r.item_id), r.notes)) ?? 0)),
-  }));
+  const rows = await withSellable(ctx, charId, await inventoryRows(ctx, charId));
   const shared = await sharesPurse(ctx);
   const mine = 'sa.character_id = ? AND ';
   const view = packView(ctx, {
@@ -53,14 +66,14 @@ export async function playerPack(ctx: Ctx): Promise<void> {
     offers: await saleList(ctx, mine + "sa.status IN ('countered','pending')", [charId], "CASE sa.status WHEN 'countered' THEN 0 ELSE 1 END, sa.created_at"),
     sold: await saleList(ctx, mine + "sa.status IN ('sold','rejected','declined')", [charId], 'sa.decided_at DESC', 8),
     shared,
-    others: (await playerNames(ctx)).filter((c) => Number(c.id) !== charId),
+    others: await otherPlayers(ctx, charId),
     coin: await spendableCp(ctx, char),
     stash: shared ? await partyStashRows(ctx) : [],
   });
   await ctx.page(view, 'My pack', 'pack');
 }
 
-/** Back to the pack with a message; the pack's forms are plain (boosted) forms, so the whole page redraws. */
+/** Back to the pack with a message, redrawing the whole page. */
 function backToPack(ctx: Ctx, message: string, kind: 'ok' | 'error' = 'ok'): never {
   ctx.flash(message, kind);
   ctx.redirect('/pack');
@@ -85,6 +98,44 @@ async function ownStack(ctx: Ctx, char: Character, rowId: number) {
     backToPack(ctx, 'That item is no longer in your pack.', 'error');
   }
   return row;
+}
+
+/** Answer − or + with the row as it is now and the new "Total carried". */
+async function packRowFragment(ctx: Ctx, char: Character, row: StackRow): Promise<never> {
+  const charId = Number(char.id);
+  const [stack] = await withSellable(ctx, charId, [row]);
+  ctx.fragment(html`${packRow(ctx, stack!, await sharesPurse(ctx), await otherPlayers(ctx, charId))}${carriedTotal(char, await carriedWeight(ctx, charId))}`);
+}
+
+/** − or + on a stack: use one, or put one back. A stack used up stays on the page at 0, so one can still go back. */
+export async function packQty(ctx: Ctx, rowId: number): Promise<void> {
+  const char = await requirePlayer(ctx);
+  const row = await ownStack(ctx, char, rowId);
+  const posted = ctx.postInt('delta');
+  const delta = posted === 1 ? 1 : posted === -1 ? -1 : await ctx.abort(400, 'Use one or put one back at a time.');
+  const left = await orBack(ctx, () => stepPack(ctx, row, delta, true));
+  await packRowFragment(ctx, char, { ...row, quantity: left });
+}
+
+/** + on a stack that − used up: its row is gone from the pack, so the item and notes say what to put back. */
+export async function packPutBack(ctx: Ctx): Promise<void> {
+  const char = await requirePlayer(ctx);
+  const itemId = ctx.postInt('item_id');
+  const notes = ctx.postStr('notes');
+  await orBack(ctx, () => putBackInPack(ctx, char, itemId, notes));
+  const row = (await inventoryRows(ctx, Number(char.id))).find((r) => Number(r.item_id) === itemId && r.notes === notes);
+  if (!row) {
+    backToPack(ctx, 'That item is no longer in your pack.', 'error');
+  }
+  await packRowFragment(ctx, char, row);
+}
+
+/** Open one bundle, such as "Arrows (20)", so its pieces can be used one at a time. */
+export async function packUnpack(ctx: Ctx, rowId: number): Promise<void> {
+  const char = await requirePlayer(ctx);
+  const row = await ownStack(ctx, char, rowId);
+  const { name, size } = await orBack(ctx, () => unpackBundle(ctx, row));
+  backToPack(ctx, `Unpacked ${row.name}: ${size} × ${name} to use one at a time.`);
 }
 
 /** Put some of a pack stack in the party stash, for anyone in the party to take. Items on offer to sell stay. */
