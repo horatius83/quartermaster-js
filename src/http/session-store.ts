@@ -28,7 +28,7 @@ export class DbSessionStore extends session.Store {
   }
 
   private async use<T>(fn: (conn: ReturnType<Database['connect']>) => Promise<T>): Promise<T> {
-    const conn = this.db.connect();
+    const conn = this.db.connectForSession();
     try {
       return await fn(conn);
     } finally {

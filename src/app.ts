@@ -69,19 +69,9 @@ export function createApp({ config, db }: AppOptions): express.Express {
     }),
   );
 
-  // Each request gets a database connection of its own, handed back when the response ends, and a Ctx around it.
+  // Each request gets a Ctx with a database connection of its own, which the router hands back once the handler is done.
   const withCtx = (req: Request, res: Response, next: NextFunction) => {
-    const conn = db.connect();
-    let released = false;
-    const release = () => {
-      if (!released) {
-        released = true;
-        conn.release();
-      }
-    };
-    res.on('finish', release);
-    res.on('close', release);
-    res.locals.ctx = new Ctx(req, res, conn, config, renderLayout);
+    res.locals.ctx = new Ctx(req, res, db.connect(), config, renderLayout);
     next();
   };
   app.use(base || '/', withCtx, appRouter());

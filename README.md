@@ -144,7 +144,7 @@ test/              Vitest tests, and fixtures/
 
 `app.ts` gives each request a `Ctx` (`src/http/context.ts`, kept in `res.locals.ctx`) holding the request, the response, a database connection of its own and the config. `src/routes.ts` registers each route on an Express `Router`; its `run()` adapter checks a POST's CSRF token, then calls the handler, an `async (ctx, ...ids) => void` given the route's `:id` as a number (`router.param('id')` lets only whole numbers through). `ctx.redirect()`, `ctx.page()`, `ctx.fragment()`, `ctx.htmxFail()` and `ctx.abort()` send the response and throw `Halt`, which `run()` catches, so code after them never runs. A path the router has under another method answers 405, anything else 404. A refusal meant for the person is a `UserError`, shown as a toast or flash; database errors are `DbError`.
 
-On MySQL, a request's connection is taken from the pool on its first query and handed back when the response ends, so a transaction or `GET_LOCK()` covers everything the request does in between. SQLite shares one handle, and a mutex keeps one request's transaction from interleaving with another's statements.
+On MySQL, a request's connection is taken from the pool on its first query and handed back when its handler is done, so a transaction or `GET_LOCK()` covers everything the request does in between. The session store has a small pool of its own, since it needs a connection while a request still holds one: 14 connections at most, 10 for requests and 4 for sessions. A query that can't get a connection within 10 seconds fails, and the visitor gets an error page. SQLite shares one handle, and a mutex keeps one request's transaction from interleaving with another's statements.
 
 ## License
 

@@ -32,13 +32,15 @@ export interface Conn {
   readonly inTransaction: boolean;
   /** Row-locking suffix for SELECTs inside a transaction (SQLite locks the whole file instead). */
   readonly forUpdate: string;
-  /** Hand the connection back. Safe to call more than once. */
+  /** Hand the connection back, once nothing more will be asked of it. Safe to call more than once. */
   release(): void;
 }
 
 export interface Database {
   readonly driver: Driver;
   connect(): Conn;
+  /** A connection for the session store, which can need one while a request still holds its own. */
+  connectForSession(): Conn;
   close(): Promise<void>;
 }
 
