@@ -646,8 +646,8 @@ export async function settleLoot(ctx: Ctx, lootId: number, boxUnclaimed: boolean
 
 /**
  * A player's claim on (or pass of) a stack in an open haul of their campaign; a null `choice` takes back what they said.
- * A claim is for `quantity` of it, or with null all of it. Returns the stack's name, how many it holds, and how many
- * they claimed.
+ * A claim is for `quantity` of the `of` the player saw in the stack, or with a null `quantity` all of it. Returns the
+ * stack's name, how many it holds, and how many they claimed.
  */
 export async function setClaim(
   ctx: Ctx,
@@ -655,6 +655,7 @@ export async function setClaim(
   lineId: number,
   choice: ClaimChoice | null,
   quantity: number | null = null,
+  of: number | null = null,
 ): Promise<{ name: string; stack: number; claimed: number }> {
   return ctx.db.transaction(async () => {
     await lockCampaign(ctx, Number(char.campaign_id));
@@ -671,6 +672,11 @@ export async function setClaim(
       throw new UserError(`Your DM has already handed out the ${line.name}.`);
     }
     const stack = Number(line.quantity);
+    // Some of it has been handed out since their page was drawn, maybe to them: a number they chose before that would
+    // ask for it on top of what they got.
+    if (choice === 'claim' && quantity !== null && of !== stack) {
+      throw new UserError(`There ${stack === 1 ? 'is' : 'are'} ${stack} × ${line.name} left to claim now. Check how many more you want.`);
+    }
     const claimed = choice === 'claim' ? (quantity ?? stack) : 0;
     if (choice === 'claim' && (claimed < 1 || claimed > stack)) {
       throw new UserError(stack === 1 ? `There’s only 1 × ${line.name} to claim.` : `Claim from 1 to ${stack} of the ${line.name}.`);

@@ -40,17 +40,26 @@ function characterSelect(id: string, name: string, characters: NamedCharacter[],
   </select>`;
 }
 
-/** Tick boxes for who shares coin, everyone ticked. */
-function shareChecks(prefix: string, characters: NamedCharacter[]): Html {
+/** Tick boxes for who shares coin: those in `ticked`, or everyone. */
+function shareChecks(prefix: string, characters: NamedCharacter[], ticked: Set<number> | null = null): Html {
   return html`${join(
     characters.map((c) => {
       const id = `${prefix}-${Number(c.id)}`;
-      return html`<label class="check" for="${id}"><input type="checkbox" id="${id}" name="share[]" value="${Number(c.id)}" checked> ${c.name}</label>`;
+      return html`<label class="check" for="${id}"><input type="checkbox" id="${id}" name="share[]" value="${Number(c.id)}"${attr('checked', ticked === null || ticked.has(Number(c.id)))}> ${c.name}</label>`;
     }),
   )}`;
 }
 
 // ---- The list ---------------------------------------------------------------------------------------------------------
+
+/** The sale form as the DM filled it in: ids ticked, and what they typed. */
+export interface OldSale {
+  sell: Set<number>;
+  price: string;
+  share: Set<number>;
+  one: number;
+  amounts: Map<number, string>;
+}
 
 export interface LootIndexPage {
   waiting: LootSummary[];
@@ -58,8 +67,8 @@ export interface LootIndexPage {
   box: StackRow[];
   characters: NamedCharacter[];
   shared: boolean;
-  /** What the new-haul form held when it was sent back with an error. */
-  old: { name: string; coin: string };
+  /** What the new-haul form, or the sale form, held when it was sent back with an error. */
+  old: { name: string; coin: string; sale: OldSale | null };
 }
 
 function lootCard(ctx: Ctx, l: LootSummary): Html {
@@ -76,12 +85,12 @@ function lootCard(ctx: Ctx, l: LootSummary): Html {
   </a>`;
 }
 
-function boxRow(ctx: Ctx, r: StackRow, characters: NamedCharacter[]): Html {
+function boxRow(ctx: Ctx, r: StackRow, characters: NamedCharacter[], ticked: boolean): Html {
   const id = Number(r.id);
   const qty = Number(r.quantity);
   const base = ctx.url(`/dm/loot-box/${id}`);
   return html`<tr id="box-row-${id}">
-    <td><label class="check"><input type="checkbox" name="sell[]" value="${id}" form="loot-sale" aria-label="Sell ${r.name}"></label></td>
+    <td><label class="check"><input type="checkbox" name="sell[]" value="${id}" form="loot-sale"${attr('checked', ticked)} aria-label="Sell ${r.name}"></label></td>
     ${itemCell(r)}
     <td>${categoryTag(r.category, r.category_slug)}</td>
     <td>${qty}</td>
@@ -118,7 +127,7 @@ function lootBoxSection(ctx: Ctx, p: LootIndexPage): Html {
       <table class="ledger">
         <thead><tr><th><span class="visually-hidden">Sell</span></th><th>Item</th><th>Category</th><th>Qty</th><th>Catalog value</th><th class="right">Actions</th></tr></thead>
         <tbody id="box-body">
-          ${join(p.box.map((r) => boxRow(ctx, r, p.characters)))}
+          ${join(p.box.map((r) => boxRow(ctx, r, p.characters, p.old.sale?.sell.has(Number(r.id)) ?? false)))}
           ${p.box.length ? '' : html`<tr><td colspan="6" class="empty">The loot box is empty.</td></tr>`}
         </tbody>
       </table>
@@ -132,25 +141,25 @@ function lootBoxSection(ctx: Ctx, p: LootIndexPage): Html {
         p.shared
           ? html`<div class="form-row">
         <label class="field mid">Sale price, for all
-          <input name="price" maxlength="40" placeholder="${coins(value)}">
+          <input name="price" maxlength="40" placeholder="${coins(value)}" value="${p.old.sale?.price ?? ''}">
         </label>
         <button class="btn btn-primary" type="submit" name="mode" value="even">Sell into the party purse</button>
       </div>
       <p class="muted small" style="margin:0">Leave the price blank to sell at the catalog’s value. Your party shares its purse, so the proceeds go there.</p>`
           : html`<label class="field mid">Sale price, for all
-        <input name="price" maxlength="40" placeholder="${coins(value)}">
+        <input name="price" maxlength="40" placeholder="${coins(value)}" value="${p.old.sale?.price ?? ''}">
       </label>
       <p class="muted small" style="margin:0">Leave the price blank to sell at the catalog’s value (all of it comes to ${coins(value)}).</p>
       <fieldset class="box card-stack">
         <legend>Split it evenly</legend>
-        <div class="form-row">${shareChecks('sale-share', p.characters)}</div>
+        <div class="form-row">${shareChecks('sale-share', p.characters, p.old.sale?.share ?? null)}</div>
         <div><button class="btn btn-primary" type="submit" name="mode" value="even">Sell and split evenly</button></div>
       </fieldset>
       <fieldset class="box">
         <legend>Give it all to one</legend>
         <div class="form-row">
           <label class="visually-hidden" for="sale-one">Who gets the proceeds</label>
-          ${characterSelect('sale-one', 'one', p.characters)}
+          ${characterSelect('sale-one', 'one', p.characters, p.old.sale?.one ?? null)}
           <button class="btn btn-primary" type="submit" name="mode" value="one">Sell and give to them</button>
         </div>
       </fieldset>
@@ -160,7 +169,7 @@ function lootBoxSection(ctx: Ctx, p: LootIndexPage): Html {
           ${join(
             p.characters.map(
               (c) => html`<label class="field tiny" style="width:120px">${c.name}
-            <input name="amount[${Number(c.id)}]" maxlength="40" placeholder="0 gp">
+            <input name="amount[${Number(c.id)}]" maxlength="40" placeholder="0 gp" value="${p.old.sale?.amounts.get(Number(c.id)) ?? ''}">
           </label>`,
             ),
           )}
@@ -225,6 +234,15 @@ export interface LootPage {
   claimants: NamedCharacter[];
   shared: boolean;
   categories: Category[];
+  /** What the draft's own form, or one stack's split, held when it was sent back with an error. */
+  old: { name: string | null; coin: string | null; split: OldSplit | null };
+}
+
+/** A stack's split as the DM typed it. */
+export interface OldSplit {
+  line: number;
+  give: Map<number, string>;
+  box: boolean;
 }
 
 /** Who claimed a stack (and how many of it, when there's more than one), who passed, and who hasn't said. */
@@ -253,21 +271,22 @@ function giveOneForm(ctx: Ctx, base: string, line: LootLine, characters: NamedCh
 
 /**
  * How many of a stack each character gets, filled in with what they claimed, or with an even deal of the stack when they
- * claimed more than there is.
+ * claimed more than there is; or with what the DM typed, `old`, when that was refused.
  */
-function splitForm(ctx: Ctx, base: string, line: LootLine, characters: NamedCharacter[]): Html {
+function splitForm(ctx: Ctx, base: string, line: LootLine, characters: NamedCharacter[], old: OldSplit | null): Html {
   const qty = Number(line.quantity);
   const shares = fairSplit(line);
+  const filled = (id: number) => (old ? (old.give.get(id) ?? '') : shares.get(id) || '');
   return html`<form class="loot-split" method="post" action="${base}/give">
-      ${ctx.csrfField()}<input type="hidden" name="of" value="${qty}">
+      ${ctx.csrfField()}<input type="hidden" name="line" value="${Number(line.id)}"><input type="hidden" name="of" value="${qty}">
       ${join(
         characters.map(
           (c) => html`<label>${c.name}
-        <input class="input-sm" type="number" name="give[${Number(c.id)}]" min="0" max="${qty}" step="1" placeholder="0" value="${shares.get(Number(c.id)) || ''}" aria-label="How many ${line.name} for ${c.name}">
+        <input class="input-sm" type="number" name="give[${Number(c.id)}]" min="0" max="${qty}" step="1" placeholder="0" value="${filled(Number(c.id))}" aria-label="How many ${line.name} for ${c.name}">
       </label>`,
         ),
       )}
-      <label class="check"><input type="checkbox" name="box" value="1"> Rest to loot box</label>
+      <label class="check"><input type="checkbox" name="box" value="1"${attr('checked', old?.box ?? false)}> Rest to loot box</label>
       <button class="btn btn-go" type="submit">Give these</button>
     </form>`;
 }
@@ -285,7 +304,7 @@ function lineActions(ctx: Ctx, line: LootLine, p: LootPage): Html {
     ${
       p.characters.length
         ? Number(line.quantity) > 1
-          ? splitForm(ctx, base, line, p.characters)
+          ? splitForm(ctx, base, line, p.characters, p.old.split?.line === Number(line.id) ? p.old.split : null)
           : giveOneForm(ctx, base, line, p.characters)
         : ''
     }
@@ -303,7 +322,7 @@ function lineActions(ctx: Ctx, line: LootLine, p: LootPage): Html {
       ${ctx.csrfField()}
       <button class="btn btn-ghost" type="submit">${Number(line.quantity) > 1 ? 'All to loot box' : 'To loot box'}</button>
     </form>
-    <form method="post" action="${base}/delete">
+    <form method="post" action="${base}/delete" hx-confirm="Take ${Number(line.quantity) > 1 ? `all ${Number(line.quantity)} × ` : 'the '}${line.name} out of the haul? Nobody gets ${Number(line.quantity) > 1 ? 'them' : 'it'}.">
       ${ctx.csrfField()}
       <button class="link-btn danger" type="submit">Remove</button>
     </form>
@@ -404,8 +423,8 @@ export function lootView(ctx: Ctx, p: LootPage): Html {
       draft
         ? html`<form class="card form-row" method="post" action="${base}" style="padding:12px 16px">
       ${ctx.csrfField()}
-      <label class="field mid">Name <input name="name" maxlength="100" required value="${loot.name}"></label>
-      <label class="field mid">Coin <input name="coin" maxlength="40" value="${Number(loot.coin_cp) > 0 ? coins(Number(loot.coin_cp)) : ''}" placeholder="e.g. 120 gp"></label>
+      <label class="field mid">Name <input name="name" maxlength="100" required value="${p.old.name ?? loot.name}"></label>
+      <label class="field mid">Coin <input name="coin" maxlength="40" value="${p.old.coin ?? (Number(loot.coin_cp) > 0 ? coins(Number(loot.coin_cp)) : '')}" placeholder="e.g. 120 gp"></label>
       <button class="btn btn-dark" type="submit">Save</button>
     </form>`
         : ''

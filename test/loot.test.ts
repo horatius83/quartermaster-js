@@ -118,6 +118,16 @@ describe('making a haul', () => {
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM loot'))).toBe(0);
   });
 
+  it('keeps a draft’s new name and coin when the coin can’t be read', async () => {
+    const id = await haul('Chest', 100);
+    await dm.get(`/dm/loot/${id}`);
+    const r = await postAndFollow(dm, `/dm/loot/${id}`, { name: 'Ogre chest', coin: 'lots' });
+    expect(r.toasts).toEqual(['Write the coin like “120 gp” or “3 gp 5 sp”, or leave it blank.']);
+    expect(r.text).toContain('value="Ogre chest"');
+    expect(r.text).toContain('value="lots"');
+    expect(await t.conn.val('SELECT name FROM loot')).toBe('Chest');
+  });
+
   it('keeps another campaign’s hauls out of reach', async () => {
     await t.conn.run("INSERT INTO campaigns (owner_user_id, name, created_at) VALUES (1, 'Other', '2026-01-01')");
     const other = (await t.conn.run("INSERT INTO loot (campaign_id, name, created_at) VALUES (2, 'Theirs', '2026-01-01')")).insertId;
@@ -264,6 +274,13 @@ describe('claiming loot', () => {
     ]);
   });
 
+  it('refuses a choice that isn’t one, such as a name every object has', async () => {
+    for (const choice of ['', 'maybe', 'toString']) {
+      expect((await postAndFollow(brynB, `/loot/items/${swordLine}`, { choice })).toasts).toEqual(['Pick whether you want it.']);
+    }
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM loot_claims'))).toBe(0);
+  });
+
   it('refuses claims on loot that’s settled or not shared out', async () => {
     await t.conn.run("UPDATE loot_items SET status = 'given' WHERE id = ?", [swordLine]);
     let r = await postAndFollow(brynB, `/loot/items/${swordLine}`, { choice: 'claim' });
@@ -343,7 +360,7 @@ describe('claiming and handing out part of a stack', () => {
   let brynB: Browser;
   let selaB: Browser;
 
-  const claim = (who: Browser, quantity: string) => postAndFollow(who, `/loot/items/${line}`, { choice: 'claim', quantity });
+  const claim = (who: Browser, quantity: string, of = '4') => postAndFollow(who, `/loot/items/${line}`, { choice: 'claim', quantity, of });
   const give = (amounts: Record<number, string>, more: Record<string, string> = {}) =>
     postAndFollow(dm, `/dm/loot-items/${line}/give`, { of: '4', ...Object.fromEntries(Object.entries(amounts).map(([c, n]) => [`give[${c}]`, n])), ...more });
   const packs = () => t.conn.all('SELECT character_id, quantity FROM inventory WHERE item_id = ? ORDER BY character_id', [potion]);
@@ -437,7 +454,42 @@ describe('claiming and handing out part of a stack', () => {
     const page = await selaB.get('/loot');
     expect(page.text).toContain('<span class="status status-approved">Given</span> to you');
     expect(page.text).toMatch(/<span id="loot-badge" class="badge badge-empty">/);
-    expect((await claim(selaB, '3')).toasts).toEqual(['Claim from 1 to 2 of the Potion of Healing.']);
+    expect((await claim(selaB, '3', '2')).toasts).toEqual(['Claim from 1 to 2 of the Potion of Healing.']);
+  });
+
+  it('refuses a number chosen before some of it was handed out, which may have gone to them', async () => {
+    await claim(brynB, '2');
+    expect((await brynB.get('/loot')).text).toContain('<input type="hidden" name="of" value="4">');
+    await give({ [bryn]: '2' });
+    const r = await claim(brynB, '1'); // "make that 1", from the page still saying they want 2
+    expect(r.toasts).toEqual(['There are 2 × Potion of Healing left to claim now. Check how many more you want.']);
+    expect(await t.conn.val('SELECT choice FROM loot_claims')).toBe('pass');
+    expect((await claim(brynB, '1', '2')).toasts).toEqual(['You claimed 1 of the 2 × Potion of Healing.']); // meaning it
+  });
+
+  it('keeps what the DM typed when it’s refused, on that stack only', async () => {
+    await t.conn.run("INSERT INTO loot_items (loot_id, item_id, quantity, notes) VALUES (?, ?, 4, 'dusty')", [id, potion]);
+    await claim(brynB, '1');
+    let r = await give({ [bryn]: '3', [sela]: '2', [tam]: '' }, { line: String(line), box: '1' });
+    expect(r.toasts).toEqual(['That’s 5 × Potion of Healing, but there are only 4.']);
+    const rows = r.text.split('<tr id="loot-line-').slice(1);
+    const row = rows.find((x) => x.startsWith(`${line}"`))!;
+    const other = rows.find((x) => !x.startsWith(`${line}"`))!;
+    expect([bryn, sela, tam].map((c) => filledIn(row, c))).toEqual(['3', '2', '']);
+    expect(row).toContain('name="box" value="1" checked');
+    expect([bryn, sela, tam].map((c) => filledIn(other, c))).toEqual(['', '', '']);
+    expect(other).not.toContain('name="box" value="1" checked');
+    expect(filledIn((await dm.get(`/dm/loot/${id}`)).text, bryn)).toBe('1'); // only once: then back to the claims
+    // Numbers for a stack that has changed since may be the ones already given, so they aren't filled in again.
+    await give({ [bryn]: '1' }, { line: String(line) });
+    r = await give({ [bryn]: '1' }, { line: String(line) });
+    expect(r.toasts).toEqual(['There are 3 × Potion of Healing left now, not 4. Check the numbers and try again.']);
+    expect(filledIn(r.text, bryn)).toBe('');
+  });
+
+  it('asks before taking a stack out of a haul the party is claiming from', async () => {
+    const { text } = await dm.get(`/dm/loot/${id}`);
+    expect(text).toContain(`action="/dm/loot-items/${line}/delete" hx-confirm="Take all 4 × Potion of Healing out of the haul? Nobody gets them."`);
   });
 
   it('never counts a claim for more than is left', async () => {
@@ -596,6 +648,34 @@ describe('the loot box', () => {
     r = await postAndFollow(dm, '/dm/loot-box/sell', { 'sell[]': [String(potionRow)], mode: 'one', one: String(bryn) });
     expect(r.toasts).toEqual(['Some of that has already left the loot box. Reload the page.']);
     expect(Number(await t.conn.val('SELECT SUM(coin_cp) FROM characters'))).toBe(0);
+  });
+
+  it('keeps what the DM ticked and typed when a sale is refused', async () => {
+    const r = await postAndFollow(dm, '/dm/loot-box/sell', {
+      'sell[]': [String(potionRow)],
+      mode: 'custom',
+      price: '40 gp',
+      one: String(sela),
+      'share[]': [String(tam)],
+      [`amount[${bryn}]`]: '10 gp',
+      [`amount[${sela}]`]: 'a <lot>',
+    });
+    expect(r.toasts).toEqual(['Write each share like “10 gp” or “2 gp 5 sp”, or leave it blank for nothing.']);
+    const ticked = (text: string) => [...text.matchAll(/name="(sell|share)\[\]" value="(\d+)"[^>]* checked/g)].map((m) => [m[1], Number(m[2])]);
+    expect(ticked(r.text)).toEqual([
+      ['sell', potionRow],
+      ['share', tam],
+    ]);
+    expect(r.text).toMatch(/name="price"[^>]* value="40 gp"/);
+    expect(r.text).toMatch(new RegExp(`name="one">[^]*?<option value="${sela}" selected`));
+    expect(r.text).toMatch(new RegExp(`name="amount\\[${bryn}\\]"[^>]* value="10 gp"`));
+    expect(r.text).toMatch(new RegExp(`name="amount\\[${sela}\\]"[^>]* value="a &lt;lot&gt;"`));
+    // Asked for again, the form starts afresh.
+    expect(ticked((await dm.get('/dm/loot')).text)).toEqual([
+      ['share', bryn],
+      ['share', sela],
+      ['share', tam],
+    ]);
   });
 
   it('keeps looted items in the catalog while they wait, and lets them go once handed out', async () => {

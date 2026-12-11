@@ -43,7 +43,7 @@ function claimForm(ctx: Ctx, line: LootLine, claimed: number): Html {
     return claimed ? html`` : choiceButton(ctx, id, 'claim', 'Claim it', 'btn btn-go');
   }
   return html`<form class="move-form" method="post" action="${ctx.url(`/loot/items/${id}`)}">
-    ${ctx.csrfField()}<input type="hidden" name="choice" value="claim">
+    ${ctx.csrfField()}<input type="hidden" name="choice" value="claim"><input type="hidden" name="of" value="${qty}">
     <label class="visually-hidden" for="claim-${id}">How many ${line.name} you want</label>
     <input class="input-sm" style="width:70px" type="number" id="claim-${id}" name="quantity" min="1" max="${qty}" step="1" required value="${claimed || 1}">
     <span class="muted">of ${qty}</span>

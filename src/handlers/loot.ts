@@ -47,12 +47,16 @@ function back(ctx: Ctx, path: string, message: string, kind: 'ok' | 'error' = 'o
   ctx.redirect(path);
 }
 
-/** Run `fn`, sending a refusal (UserError) back to `path` as an error. */
-async function orBack<T>(ctx: Ctx, path: string, fn: () => Promise<T>): Promise<T> {
+/**
+ * Run `fn`, sending a refusal (UserError) back to `path` as an error, with the `keep` fields for the page to fill in
+ * again (see backWithError).
+ */
+async function orBack<T>(ctx: Ctx, path: string, fn: () => Promise<T>, keep: readonly string[] = []): Promise<T> {
   try {
     return await fn();
   } catch (e) {
     if (e instanceof UserError) {
+      if (keep.length) ctx.backWithError(path, e.message, keep);
       back(ctx, path, e.message, 'error');
     }
     throw e;
@@ -89,6 +93,23 @@ function postedByCharacter(ctx: Ctx, key: string): Map<number, string> {
   return typed;
 }
 
+type OldInput = ReturnType<Ctx['takeOldInput']>;
+
+const oldText = (old: OldInput, key: string) => (typeof old[key] === 'string' ? old[key] : '');
+
+/** Kept ticked boxes and the like, as ids. */
+const oldIds = (old: OldInput, key: string) => new Set(formList(old[key]).map(Number));
+
+/** Kept boxes named by character id (name[12]), by id. */
+function oldByCharacter(old: OldInput, name: string): Map<number, string> {
+  const kept = new Map<number, string>();
+  for (const [key, value] of Object.entries(old)) {
+    const id = key.startsWith(name + '[') ? key.slice(name.length + 1, -1) : '';
+    if (/^\d+$/.test(id) && typeof value === 'string') kept.set(Number(id), value);
+  }
+  return kept;
+}
+
 /** A whole number as typed, or null when it isn't one. */
 function wholeNumber(text: string): number | null {
   return /^\d{1,9}$/.test(text) ? Number(text) : null;
@@ -115,7 +136,14 @@ export async function dmLootIndex(ctx: Ctx): Promise<void> {
     box: await lootBoxRows(ctx),
     characters: await partyNames(ctx),
     shared: await sharesPurse(ctx),
-    old: { name: typeof old.name === 'string' ? old.name : '', coin: typeof old.coin === 'string' ? old.coin : '' },
+    old: {
+      name: oldText(old, 'name'),
+      coin: oldText(old, 'coin'),
+      // Each of the sale form's buttons sends a mode, so a kept one says the rest is the sale's.
+      sale: oldText(old, 'mode')
+        ? { sell: oldIds(old, 'sell'), price: oldText(old, 'price'), share: oldIds(old, 'share'), one: Number(oldText(old, 'one')), amounts: oldByCharacter(old, 'amount') }
+        : null,
+    },
   });
   await ctx.page(view, 'Loot', 'loot');
 }
@@ -131,6 +159,9 @@ export async function dmLootCreate(ctx: Ctx): Promise<void> {
   back(ctx, lootPath(id), `Started ${name}. Add what the party found, then hand it out.`);
 }
 
+/** The sale form's fields, kept when a sale is refused. */
+const SALE_FIELDS = ['sell', 'price', 'mode', 'share', 'one', 'amount[key]'];
+
 /** Sell ticked loot box stacks, sharing the proceeds evenly, to one character, or in amounts the DM chose. */
 export async function dmLootBoxSell(ctx: Ctx): Promise<void> {
   await requireDm(ctx);
@@ -139,7 +170,7 @@ export async function dmLootBoxSell(ctx: Ctx): Promise<void> {
   const priceText = ctx.postStr('price', 40);
   const price = priceText === '' ? null : parsePrice(priceText);
   if (priceText !== '' && (price === null || price < 0)) {
-    back(ctx, '/dm/loot', 'Write the sale price like “40 gp”, or leave it blank to sell at the catalog’s value.', 'error');
+    ctx.backWithError('/dm/loot', 'Write the sale price like “40 gp”, or leave it blank to sell at the catalog’s value.', SALE_FIELDS);
   }
   let result;
   if (mode === 'custom') {
@@ -147,18 +178,18 @@ export async function dmLootBoxSell(ctx: Ctx): Promise<void> {
     for (const [id, text] of postedByCharacter(ctx, 'amount')) {
       const cp = parsePrice(text);
       if (cp === null || cp < 0) {
-        back(ctx, '/dm/loot', 'Write each share like “10 gp” or “2 gp 5 sp”, or leave it blank for nothing.', 'error');
+        ctx.backWithError('/dm/loot', 'Write each share like “10 gp” or “2 gp 5 sp”, or leave it blank for nothing.', SALE_FIELDS);
       }
       if (cp > 0) amounts.set(id, cp);
     }
     if (!amounts.size) {
-      back(ctx, '/dm/loot', 'Write how much each of them gets.', 'error');
+      ctx.backWithError('/dm/loot', 'Write how much each of them gets.', SALE_FIELDS);
     }
-    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'custom', amounts }));
+    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'custom', amounts }), SALE_FIELDS);
   } else if (mode === 'one') {
-    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'one', id: ctx.postInt('one'), priceCp: price }));
+    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'one', id: ctx.postInt('one'), priceCp: price }), SALE_FIELDS);
   } else {
-    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'even', ids: postedIds(ctx, 'share'), priceCp: price }));
+    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'even', ids: postedIds(ctx, 'share'), priceCp: price }), SALE_FIELDS);
   }
   const to = result.detail === PARTY_PURSE_DETAIL ? ', into the party purse' : result.detail !== '' ? `: ${result.detail}` : '';
   back(ctx, '/dm/loot', `Sold ${result.sold} for ${coins(result.total)}${to}.`);
@@ -181,6 +212,7 @@ export async function dmLootBoxDelete(ctx: Ctx, rowId: number): Promise<void> {
 export async function dmLoot(ctx: Ctx, id: number): Promise<void> {
   await requireDm(ctx);
   const loot = await lootOr404(ctx, id);
+  const old = ctx.takeOldInput();
   const view = lootView(ctx, {
     loot,
     lines: (await lootLines(ctx, [id])).get(id) ?? [],
@@ -188,6 +220,11 @@ export async function dmLoot(ctx: Ctx, id: number): Promise<void> {
     claimants: await claimants(ctx),
     shared: await sharesPurse(ctx),
     categories: await categories(ctx),
+    old: {
+      name: oldText(old, 'name') || null,
+      coin: typeof old.coin === 'string' ? old.coin : null,
+      split: oldText(old, 'line') ? { line: Number(oldText(old, 'line')), give: oldByCharacter(old, 'give'), box: oldText(old, 'box') === '1' } : null,
+    },
   });
   await ctx.page(view, loot.name, 'loot');
 }
@@ -197,7 +234,7 @@ export async function dmLootUpdate(ctx: Ctx, id: number): Promise<void> {
   await requireDm(ctx);
   const loot = await lootOr404(ctx, id);
   const name = ctx.postStr('name', 100) || loot.name;
-  const coin = postedCoin(ctx) ?? back(ctx, lootPath(id), COIN_HELP, 'error');
+  const coin = postedCoin(ctx) ?? ctx.backWithError(lootPath(id), COIN_HELP, ['name', 'coin']);
   await orBack(ctx, lootPath(id), () => updateLoot(ctx, id, name, coin));
   back(ctx, lootPath(id), `Saved ${name}: ${coin > 0 ? coins(coin) : 'no coin'}.`);
 }
@@ -267,14 +304,18 @@ export async function dmLootLineGive(ctx: Ctx, lineId: number): Promise<void> {
   await requireDm(ctx);
   const [line, path] = await lineAndPath(ctx, lineId);
   let split: LineSplit = { mode: 'one', id: ctx.postInt('to') };
+  let keep: string[] = [];
   if (ctx.body.give !== undefined) {
     const amounts = new Map<number, number>();
+    const of = ctx.postInt('of');
+    // Numbers for a stack that has changed since aren't filled in again: they may be the ones already handed out.
+    if (of === Number(line.quantity)) keep = ['line', 'give[key]', 'box'];
     for (const [id, text] of postedByCharacter(ctx, 'give')) {
-      amounts.set(id, wholeNumber(text) ?? back(ctx, path, 'Write how many each of them gets as a whole number, or leave it blank for none.', 'error'));
+      amounts.set(id, wholeNumber(text) ?? ctx.backWithError(path, 'Write how many each of them gets as a whole number, or leave it blank for none.', keep));
     }
-    split = { mode: 'shares', amounts, of: ctx.postInt('of'), boxRest: ctx.postInt('box') === 1 };
+    split = { mode: 'shares', amounts, of, boxRest: ctx.postInt('box') === 1 };
   }
-  const r = await orBack(ctx, path, () => giveLootLine(ctx, Number(line.loot_id), lineId, split));
+  const r = await orBack(ctx, path, () => giveLootLine(ctx, Number(line.loot_id), lineId, split), keep);
   if (split.mode === 'one') {
     back(ctx, path, `Gave the ${r.name} to ${r.given[0]!.name}.${allDone(r.done)}`);
   }
@@ -329,7 +370,7 @@ const CHOICES: Record<string, ClaimChoice | null> = { claim: 'claim', pass: 'pas
 export async function playerLootClaim(ctx: Ctx, lineId: number): Promise<void> {
   const char = await requirePlayer(ctx);
   const key = ctx.postStr('choice', 10);
-  if (!(key in CHOICES)) {
+  if (!Object.hasOwn(CHOICES, key)) {
     back(ctx, '/loot', 'Pick whether you want it.', 'error');
   }
   const choice = CHOICES[key] ?? null;
@@ -339,7 +380,7 @@ export async function playerLootClaim(ctx: Ctx, lineId: number): Promise<void> {
   if (choice === 'claim' && typed !== '' && quantity === null) {
     back(ctx, '/loot', 'Write how many you want as a whole number.', 'error');
   }
-  const { name, stack, claimed } = await orBack(ctx, '/loot', () => setClaim(ctx, char, lineId, choice, quantity));
+  const { name, stack, claimed } = await orBack(ctx, '/loot', () => setClaim(ctx, char, lineId, choice, quantity, ctx.postInt('of')));
   const claimText = stack === 1 ? `You claimed the ${name}.` : `You claimed ${claimed === stack ? `all ${stack}` : `${claimed} of the ${stack}`} × ${name}.`;
   back(ctx, '/loot', choice === 'claim' ? claimText : choice === 'pass' ? `The ${name} can go in the loot box, as far as you’re concerned.` : `Took back your say on the ${name}.`);
 }

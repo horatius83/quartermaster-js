@@ -143,7 +143,8 @@ export class Ctx {
   /**
    * Send a failed form submit back to `path` with an error, keeping the `keep` fields so they needn't be retyped. Only
    * fields named in `keep` are kept, so a password or token can't end up in the session by accident. A field posted as
-   * a list (checkboxes, multi-selects) is kept as a list of strings, each cut to `maxLength` characters. Line breaks are
+   * a list (checkboxes, multi-selects) is kept as a list of strings, each cut to `maxLength` characters. Fields with a
+   * key of their own (give[12]=2) are named 'give[key]' in `keep`, and each is kept under its full name. Line breaks are
    * kept as \n, counting one character each as the browser's maxlength does (see postText).
    */
   backWithError(p: string, message: string, keep: readonly string[], maxLength = 255): never {
@@ -151,6 +152,14 @@ export class Ctx {
     const fields: Record<string, string | string[]> = {};
     const body = this.body;
     for (const key of keep) {
+      if (key.endsWith('[key]')) {
+        const name = key.slice(0, -'[key]'.length);
+        const keyed = body[name];
+        for (const [k, v] of Object.entries(keyed && typeof keyed === 'object' ? keyed : {})) {
+          if (typeof v === 'string') fields[`${name}[${k}]`] = cut(v);
+        }
+        continue;
+      }
       const value = body[key];
       if (typeof value === 'string') fields[key] = cut(value);
       else if (value && typeof value === 'object') fields[key] = formList(value).map(cut);
