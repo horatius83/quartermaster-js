@@ -374,6 +374,9 @@ details.inline > summary { list-style: none; cursor: pointer; display: inline-fl
 details.inline > summary::-webkit-details-marker { display: none; }
 details.inline[open] > summary { color: var(--ink-soft); }
 .move-form { display: inline-flex; gap: 6px; align-items: center; }
+.loot-split { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: flex-end; }
+.loot-split label { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.loot-split .input-sm { width: 64px; }
 
 /* The store form's party list: who can shop there, each with the share of the prices they pay. */
 .form-row > .shop-access { flex: 1 1 250px; flex-direction: column; flex-wrap: nowrap; }
@@ -391,7 +394,7 @@ details.inline[open] > summary { color: var(--ink-soft); }
 
 /* ---------- Tables ---------- */
 
-.table-wrap { overflow-x: auto; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--wobble); }
+.table-wrap { position: relative; overflow-x: auto; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--wobble); }
 table.ledger { width: 100%; min-width: 720px; border-collapse: collapse; }
 .ledger caption { text-align: left; padding: 14px 18px 4px; font-family: var(--display); font-size: 30px; font-weight: 700; }
 .ledger th { text-align: left; font-weight: 400; color: var(--ink-soft); font-size: 16px; padding: 12px; border-bottom: 2px solid var(--ink); }

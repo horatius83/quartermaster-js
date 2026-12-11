@@ -5,7 +5,7 @@ import type { Ctx } from '../../http/context.js';
 import { html, join, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
 import type { StackRow } from '../../repo/inventory.js';
-import type { Loot, LootLine } from '../../repo/loot.js';
+import { claimsOn, type Loot, type LootLine } from '../../repo/loot.js';
 import type { Character } from '../../repo/types.js';
 import { categoryTag } from '../partials/common.js';
 
@@ -35,10 +35,30 @@ function choiceButton(ctx: Ctx, lineId: number, choice: string, label: string, c
   </form>`;
 }
 
+/** Claim a stack, choosing how many of it when there's more than one; or change how many. */
+function claimForm(ctx: Ctx, line: LootLine, claimed: number): Html {
+  const id = Number(line.id);
+  const qty = Number(line.quantity);
+  if (qty === 1) {
+    return claimed ? html`` : choiceButton(ctx, id, 'claim', 'Claim it', 'btn btn-go');
+  }
+  return html`<form class="move-form" method="post" action="${ctx.url(`/loot/items/${id}`)}">
+    ${ctx.csrfField()}<input type="hidden" name="choice" value="claim">
+    <label class="visually-hidden" for="claim-${id}">How many ${line.name} you want</label>
+    <input class="input-sm" style="width:70px" type="number" id="claim-${id}" name="quantity" min="1" max="${qty}" step="1" required value="${claimed || 1}">
+    <span class="muted">of ${qty}</span>
+    <button class="btn ${claimed ? 'btn-ghost' : 'btn-go'}" type="submit">${claimed ? 'Change' : 'Claim'}</button>
+  </form>`;
+}
+
 function lineRow(ctx: Ctx, char: Character, line: LootLine): Html {
   const id = Number(line.id);
-  const mine = line.claims.find((c) => c.character_id === Number(char.id))?.choice ?? null;
-  const rivals = line.claims.filter((c) => c.choice === 'claim' && c.character_id !== Number(char.id)).map((c) => c.name);
+  const many = Number(line.quantity) > 1;
+  const said = line.claims.find((c) => c.character_id === Number(char.id)) ?? null;
+  const mine = said?.choice ?? null;
+  const rivals = claimsOn(line)
+    .filter((c) => c.character_id !== Number(char.id))
+    .map((c) => (many ? `${c.name} (${c.quantity})` : c.name));
   let status: Html;
   if (line.status === 'given') {
     status = html`<span class="status status-approved">Given</span> to ${Number(line.given_to) === Number(char.id) ? 'you' : line.given_name}`;
@@ -47,7 +67,7 @@ function lineRow(ctx: Ctx, char: Character, line: LootLine): Html {
   } else {
     status = html`${
       mine === 'claim'
-        ? html`<span class="status status-open">You want it</span>`
+        ? html`<span class="status status-open">You want ${many ? said!.quantity : 'it'}</span>`
         : mine === 'pass'
           ? html`<span class="status status-closed">Loot box</span>`
           : html`<span class="status status-pending">Your call</span>`
@@ -63,7 +83,7 @@ function lineRow(ctx: Ctx, char: Character, line: LootLine): Html {
     <td class="right nowrap">${
       line.status !== 'open'
         ? ''
-        : html`${mine !== 'claim' ? choiceButton(ctx, id, 'claim', 'Claim it', 'btn btn-go') : ''}
+        : html`${claimForm(ctx, line, said?.quantity ?? 0)}
       ${mine !== 'pass' ? choiceButton(ctx, id, 'pass', 'Loot box', 'btn btn-ghost') : ''}
       ${mine !== null ? choiceButton(ctx, id, 'none', 'Undecided', 'link-btn') : ''}`
     }</td>
@@ -75,7 +95,7 @@ export function playerLootView(ctx: Ctx, p: PlayerLootPage): Html {
   <main class="main">
     <header>
       <h1 class="page-title">Loot</h1>
-      <p class="muted" style="margin:6px 0 0;max-width:680px">When your DM shares out a haul, claim the items you want and send the rest to the loot box. Your DM hands each item out, and settles it when more than one of you wants the same thing.</p>
+      <p class="muted" style="margin:6px 0 0;max-width:680px">When your DM shares out a haul, claim the items you want, as many of each as you like, and send the rest to the loot box. Your DM hands each item out, and settles it when more than one of you wants the same thing.</p>
     </header>
 
     ${p.hauls.length ? '' : html`<div class="card empty">No loot to claim right now.</div>`}

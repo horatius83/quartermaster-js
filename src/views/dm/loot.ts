@@ -6,7 +6,7 @@ import { attr, html, join, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
 import { timeAgo } from '../../lib/text.js';
 import type { StackRow } from '../../repo/inventory.js';
-import type { Loot, LootLine, LootSummary } from '../../repo/loot.js';
+import { claimedCount, claimsOn, fairSplit, isContested, type Loot, type LootLine, type LootSummary } from '../../repo/loot.js';
 import type { Category } from '../../repo/types.js';
 import { categoryTag } from '../partials/common.js';
 import { giveForm } from '../partials/items.js';
@@ -63,13 +63,13 @@ export interface LootIndexPage {
 }
 
 function lootCard(ctx: Ctx, l: LootSummary): Html {
-  const lines = Number(l.line_count);
+  const items = Number(l.item_count);
   return html`<a class="card card-stack loot-card" href="${ctx.url(`/dm/loot/${Number(l.id)}`)}" style="text-decoration:none;color:inherit">
     <div class="row-between" style="align-items:flex-start">
       <h3 class="card-title" style="font-size:30px;margin:0">${l.name}</h3>
       ${lootStatus(l.status)}
     </div>
-    <div class="muted">${Number(l.coin_cp) > 0 ? coins(Number(l.coin_cp)) : 'No coin'} · ${lines === 1 ? '1 item' : `${lines} items`}${
+    <div class="muted">${Number(l.coin_cp) > 0 ? coins(Number(l.coin_cp)) : 'No coin'} · ${items === 1 ? '1 item' : `${items} items`}${
       l.status === 'open' ? ` · ${Number(l.open_count)} still to hand out` : ''
     }</div>
     <div class="muted small">${l.status === 'draft' ? 'made ' + timeAgo(l.created_at) : 'shared out ' + timeAgo(l.opened_at)}</div>
@@ -227,52 +227,81 @@ export interface LootPage {
   categories: Category[];
 }
 
-/** Who claimed a stack, who passed, and who hasn't said. */
+/** Who claimed a stack (and how many of it, when there's more than one), who passed, and who hasn't said. */
 function claimsCell(line: LootLine, claimants: NamedCharacter[]): Html {
-  const claimed = line.claims.filter((c) => c.choice === 'claim');
+  const claimed = claimsOn(line);
+  const many = Number(line.quantity) > 1;
   const passed = line.claims.filter((c) => c.choice === 'pass');
   const silent = claimants.filter((c) => !line.claims.some((x) => x.character_id === Number(c.id)));
   return html`<td>
-    ${claimed.length ? html`<div><strong>Wanted by</strong> ${claimed.map((c) => c.name).join(', ')}${claimed.length > 1 ? html` <span class="status status-submitted">Contested</span>` : ''}</div>` : ''}
+    ${claimed.length ? html`<div><strong>Wanted by</strong> ${claimed.map((c) => (many ? `${c.name} (${c.quantity})` : c.name)).join(', ')}${isContested(line) ? html` <span class="status status-submitted">Contested</span>` : ''}</div>` : ''}
     ${passed.length ? html`<div class="muted small">Loot box: ${passed.map((c) => c.name).join(', ')}</div>` : ''}
     ${silent.length ? html`<div class="muted small">Waiting on ${silent.map((c) => c.name).join(', ')}</div>` : ''}
   </td>`;
 }
 
-function lineActions(ctx: Ctx, line: LootLine, p: LootPage): Html {
+/** Give a single item to one character: its claimant (or the first of them) picked to begin with. */
+function giveOneForm(ctx: Ctx, base: string, line: LootLine, characters: NamedCharacter[]): Html {
   const id = Number(line.id);
-  const base = ctx.url(`/dm/loot-items/${id}`);
-  const claimed = line.claims.filter((c) => c.choice === 'claim');
+  return html`<form class="form-row" method="post" action="${base}/give" style="gap:6px">
+      ${ctx.csrfField()}
+      <label class="visually-hidden" for="line-to-${id}">Give ${line.name} to</label>
+      ${characterSelect(`line-to-${id}`, 'to', characters, claimsOn(line)[0]?.character_id ?? null)}
+      <button class="btn btn-go" type="submit">Give</button>
+    </form>`;
+}
+
+/**
+ * How many of a stack each character gets, filled in with what they claimed, or with an even deal of the stack when they
+ * claimed more than there is.
+ */
+function splitForm(ctx: Ctx, base: string, line: LootLine, characters: NamedCharacter[]): Html {
+  const qty = Number(line.quantity);
+  const shares = fairSplit(line);
+  return html`<form class="loot-split" method="post" action="${base}/give">
+      ${ctx.csrfField()}<input type="hidden" name="of" value="${qty}">
+      ${join(
+        characters.map(
+          (c) => html`<label>${c.name}
+        <input class="input-sm" type="number" name="give[${Number(c.id)}]" min="0" max="${qty}" step="1" placeholder="0" value="${shares.get(Number(c.id)) || ''}" aria-label="How many ${line.name} for ${c.name}">
+      </label>`,
+        ),
+      )}
+      <label class="check"><input type="checkbox" name="box" value="1"> Rest to loot box</label>
+      <button class="btn btn-go" type="submit">Give these</button>
+    </form>`;
+}
+
+function lineActions(ctx: Ctx, line: LootLine, p: LootPage): Html {
+  const base = ctx.url(`/dm/loot-items/${Number(line.id)}`);
+  const claimed = claimsOn(line);
   if (p.loot.status === 'draft') {
     return html`<form method="post" action="${base}/delete" style="display:inline">
       ${ctx.csrfField()}
       <button class="link-btn danger" type="submit">Remove</button>
     </form>`;
   }
-  // Who it goes to by default: its one claimant, else the first to claim it.
-  const pick = claimed[0]?.character_id ?? null;
   return html`<div class="actions" style="justify-content:flex-end">
     ${
       p.characters.length
-        ? html`<form class="form-row" method="post" action="${base}/give" style="gap:6px">
-      ${ctx.csrfField()}
-      <label class="visually-hidden" for="line-to-${id}">Give ${line.name} to</label>
-      ${characterSelect(`line-to-${id}`, 'to', p.characters, pick)}
-      <button class="btn btn-go" type="submit">Give</button>
-    </form>`
+        ? Number(line.quantity) > 1
+          ? splitForm(ctx, base, line, p.characters)
+          : giveOneForm(ctx, base, line, p.characters)
         : ''
     }
     ${
-      claimed.length > 1
+      isContested(line)
         ? html`<form method="post" action="${base}/roll">
       ${ctx.csrfField()}
-      <button class="btn" type="submit" title="Give it to one of ${claimed.map((c) => c.name).join(', ')} at random">Roll for it</button>
+      <button class="btn" type="submit" title="${
+        Number(line.quantity) > 1 ? 'Give them what they claimed in random order, until it runs out' : `Give it to one of ${claimed.map((c) => c.name).join(', ')} at random`
+      }">Roll for it</button>
     </form>`
         : ''
     }
     <form method="post" action="${base}/box">
       ${ctx.csrfField()}
-      <button class="btn btn-ghost" type="submit">To loot box</button>
+      <button class="btn btn-ghost" type="submit">${Number(line.quantity) > 1 ? 'All to loot box' : 'To loot box'}</button>
     </form>
     <form method="post" action="${base}/delete">
       ${ctx.csrfField()}
@@ -333,7 +362,7 @@ function handOutSection(ctx: Ctx, p: LootPage): Html {
         <div class="form-row">${shareChecks('share', p.characters)}</div>
       </fieldset>`
       }
-      ${p.lines.length ? html`<p class="muted small" style="margin:0">Then each player can claim the items they want, or say they can go in the loot box. You hand each one out once they have.</p>` : ''}
+      ${p.lines.length ? html`<p class="muted small" style="margin:0">Then each player can claim the items they want, and how many, or say they can go in the loot box. You hand each one out once they have.</p>` : ''}
       <div><button class="btn btn-primary" type="submit">${
         p.lines.length ? (coin > 0 ? 'Share the coin and let the party claim' : 'Let the party claim') : 'Share the coin'
       }</button></div>
@@ -345,9 +374,10 @@ export function lootView(ctx: Ctx, p: LootPage): Html {
   const { loot } = p;
   const base = ctx.url(`/dm/loot/${Number(loot.id)}`);
   const draft = loot.status === 'draft';
-  const openLines = p.lines.filter((l) => l.status === 'open');
-  const singles = openLines.filter((l) => l.claims.filter((c) => c.choice === 'claim').length === 1).length;
-  const unclaimed = openLines.filter((l) => !l.claims.some((c) => c.choice === 'claim')).length;
+  // What the buttons below the items would give and box: contested stacks wait for the DM.
+  const clear = p.lines.filter((l) => l.status === 'open' && !isContested(l));
+  const claimed = clear.reduce((sum, l) => sum + claimedCount(l), 0);
+  const unclaimed = clear.reduce((sum, l) => sum + Number(l.quantity) - claimedCount(l), 0);
   // Above the items while the DM fills a draft; below them once the party is claiming, for anything they missed.
   const addForm = giveForm(ctx, {
     title: draft ? 'Add an item' : 'Add an item the party missed',
@@ -398,13 +428,13 @@ export function lootView(ctx: Ctx, p: LootPage): Html {
       </table>
     </div>
     ${
-      loot.status === 'open' && (singles || unclaimed)
+      loot.status === 'open' && (claimed || unclaimed)
         ? html`<div class="actions">
       ${
-        singles
+        claimed
           ? html`<form method="post" action="${base}/settle">
         ${ctx.csrfField()}
-        <button class="btn btn-go" type="submit">Give each item to its one claimant (${singles})</button>
+        <button class="btn btn-go" type="submit">Give everyone what they claimed (${claimed})</button>
       </form>`
           : ''
       }
@@ -412,7 +442,7 @@ export function lootView(ctx: Ctx, p: LootPage): Html {
         unclaimed
           ? html`<form method="post" action="${base}/settle">
         ${ctx.csrfField()}<input type="hidden" name="box" value="1">
-        <button class="btn btn-ghost" type="submit">${singles ? 'Do that, and put' : 'Put'} what nobody claimed in the loot box (${unclaimed})</button>
+        <button class="btn btn-ghost" type="submit">${claimed ? 'Do that, and put' : 'Put'} what nobody claimed in the loot box (${unclaimed})</button>
       </form>`
           : ''
       }

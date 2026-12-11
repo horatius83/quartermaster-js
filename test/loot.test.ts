@@ -320,7 +320,7 @@ describe('claiming loot', () => {
     await postAndFollow(selaB, `/loot/items/${toothLine}`, { choice: 'pass' });
     await dm.get(`/dm/loot/${id}`);
     const r = await postAndFollow(dm, `/dm/loot/${id}/settle`, { box: '1' });
-    expect(r.toasts).toEqual(['Gave out 1 item and put 1 item in the loot box.']);
+    expect(r.toasts).toEqual(['Gave out 2 items and put 1 item in the loot box.']);
     expect(await t.conn.all('SELECT character_id, item_id FROM inventory')).toEqual([{ character_id: bryn, item_id: potion }]);
     expect(await t.conn.all('SELECT item_id FROM loot_box')).toEqual([{ item_id: tooth }]);
     expect(await t.conn.all("SELECT id FROM loot_items WHERE status = 'open'")).toEqual([{ id: swordLine }]);
@@ -334,6 +334,173 @@ describe('claiming loot', () => {
     await hxPost(dm, `/dm/party/${bryn}/delete`);
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM loot_claims'))).toBe(0);
     expect(await t.conn.one('SELECT given_to, given_name FROM loot_items WHERE id = ?', [potionLine])).toEqual({ given_to: null, given_name: 'Bryn' });
+  });
+});
+
+describe('claiming and handing out part of a stack', () => {
+  let id: number;
+  let line: number;
+  let brynB: Browser;
+  let selaB: Browser;
+
+  const claim = (who: Browser, quantity: string) => postAndFollow(who, `/loot/items/${line}`, { choice: 'claim', quantity });
+  const give = (amounts: Record<number, string>, more: Record<string, string> = {}) =>
+    postAndFollow(dm, `/dm/loot-items/${line}/give`, { of: '4', ...Object.fromEntries(Object.entries(amounts).map(([c, n]) => [`give[${c}]`, n])), ...more });
+  const packs = () => t.conn.all('SELECT character_id, quantity FROM inventory WHERE item_id = ? ORDER BY character_id', [potion]);
+  const open = () => t.conn.one("SELECT id, quantity FROM loot_items WHERE status = 'open'");
+  /** What the DM's page fills in for a character. */
+  const filledIn = (text: string, who: number) => text.match(new RegExp(`name="give\\[${who}\\]"[^>]* value="(\\d*)"`))?.[1];
+
+  beforeEach(async () => {
+    id = await haul('Ogre chest', 0, [[potion, 4]], 'open');
+    line = await lineId(id, potion);
+    brynB = await signIn('bryn');
+    selaB = await signIn('sela');
+    await dm.get(`/dm/loot/${id}`);
+  });
+
+  it('lets a player claim some of it, change how many, and see what others want', async () => {
+    let r = await claim(brynB, '3');
+    expect(r.toasts).toEqual(['You claimed 3 of the 4 × Potion of Healing.']);
+    expect(r.text).toContain('You want 3');
+    r = await claim(brynB, '2');
+    expect(r.toasts).toEqual(['You claimed 2 of the 4 × Potion of Healing.']);
+    r = await claim(selaB, '4');
+    expect(r.toasts).toEqual(['You claimed all 4 × Potion of Healing.']);
+    expect(r.text).toContain('Also wanted by Bryn (2)');
+    expect(await t.conn.all('SELECT character_id, quantity FROM loot_claims ORDER BY character_id')).toEqual([
+      { character_id: bryn, quantity: 2 },
+      { character_id: sela, quantity: 4 },
+    ]);
+  });
+
+  it('refuses a claim for none, too many, or not a whole number', async () => {
+    for (const bad of ['0', '5']) {
+      expect((await claim(brynB, bad)).toasts).toEqual(['Claim from 1 to 4 of the Potion of Healing.']);
+    }
+    for (const bad of ['1.5', '-1', 'some']) {
+      expect((await claim(brynB, bad)).toasts).toEqual(['Write how many you want as a whole number.']);
+    }
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM loot_claims'))).toBe(0);
+  });
+
+  it('isn’t contested until they claim more than there is, and fills in the DM’s numbers', async () => {
+    await claim(brynB, '1');
+    let r = await claim(selaB, '3');
+    let { text } = await dm.get(`/dm/loot/${id}`);
+    expect(text).toContain('<strong>Wanted by</strong> Bryn (1), Sela (3)');
+    expect(text).not.toContain('Contested');
+    expect(text).toContain('Give everyone what they claimed (4)');
+    expect([bryn, sela, tam].map((c) => filledIn(text, c))).toEqual(['1', '3', '']);
+    r = await claim(brynB, '3');
+    ({ text } = await dm.get(`/dm/loot/${id}`));
+    expect(r.text).toContain('You want 3');
+    expect(text).toContain('Contested');
+    expect(text).not.toContain('Give everyone what they claimed');
+    expect([bryn, sela, tam].map((c) => filledIn(text, c))).toEqual(['2', '2', '']); // dealt out one at a time
+  });
+
+  it('gives each character as many as the DM writes, whatever they claimed', async () => {
+    await claim(brynB, '4');
+    const r = await give({ [bryn]: '1', [sela]: '2', [tam]: '1' });
+    expect(r.toasts).toEqual(['Gave out the Potion of Healing: Bryn 1, Sela 2, Tam 1. That’s the whole haul handed out.']);
+    expect(await packs()).toEqual([
+      { character_id: bryn, quantity: 1 },
+      { character_id: sela, quantity: 2 },
+      { character_id: tam, quantity: 1 },
+    ]);
+    expect(await t.conn.all("SELECT character_name, quantity FROM inventory_log WHERE action = 'loot' ORDER BY character_name")).toEqual([
+      { character_name: 'Bryn', quantity: 1 },
+      { character_name: 'Sela', quantity: 2 },
+      { character_name: 'Tam', quantity: 1 },
+    ]);
+    expect(await t.conn.all('SELECT given_name, quantity, status FROM loot_items ORDER BY given_name')).toEqual([
+      { given_name: 'Bryn', quantity: 1, status: 'given' },
+      { given_name: 'Sela', quantity: 2, status: 'given' },
+      { given_name: 'Tam', quantity: 1, status: 'given' },
+    ]);
+    expect((await dm.get('/dm/loot')).text).toContain('4 items'); // still 4, however it was split
+  });
+
+  it('leaves the rest up for claims, taking what they got off their claim', async () => {
+    await claim(brynB, '3');
+    await claim(selaB, '1');
+    const r = await give({ [bryn]: '1', [sela]: '1', [tam]: '' });
+    expect(r.toasts).toEqual(['Gave out the Potion of Healing: Bryn 1, Sela 1. 2 still to hand out.']);
+    expect(await open()).toEqual({ id: line, quantity: 2 });
+    // Bryn still wants the 2 they’re short; Sela has all they asked for, and isn't asked again.
+    expect(r.text).toContain('<strong>Wanted by</strong> Bryn (2)');
+    expect(await t.conn.all('SELECT character_id, choice, quantity FROM loot_claims ORDER BY character_id')).toEqual([
+      { character_id: bryn, choice: 'claim', quantity: 2 },
+      { character_id: sela, choice: 'pass', quantity: null },
+    ]);
+    const page = await selaB.get('/loot');
+    expect(page.text).toContain('<span class="status status-approved">Given</span> to you');
+    expect(page.text).toMatch(/<span id="loot-badge" class="badge badge-empty">/);
+    expect((await claim(selaB, '3')).toasts).toEqual(['Claim from 1 to 2 of the Potion of Healing.']);
+  });
+
+  it('never counts a claim for more than is left', async () => {
+    await claim(selaB, '4');
+    await give({ [bryn]: '3' });
+    const { text } = await dm.get(`/dm/loot/${id}`);
+    expect(text).toContain('<strong>Wanted by</strong> Sela');
+    expect(text).not.toContain('Contested');
+    const r = await postAndFollow(dm, `/dm/loot/${id}/settle`);
+    expect(r.toasts).toEqual(['Gave out 1 item. That’s all of Ogre chest.']);
+    expect(await packs()).toEqual([
+      { character_id: bryn, quantity: 3 },
+      { character_id: sela, quantity: 1 },
+    ]);
+  });
+
+  it('puts the rest in the loot box when the DM ticks it', async () => {
+    const r = await give({ [bryn]: '1' }, { box: '1' });
+    expect(r.toasts).toEqual(['Gave out the Potion of Healing: Bryn 1. Put the other 3 in the loot box. That’s the whole haul handed out.']);
+    expect(await t.conn.all('SELECT item_id, quantity FROM loot_box')).toEqual([{ item_id: potion, quantity: 3 }]);
+  });
+
+  it('refuses numbers that don’t work, or a form sent twice, changing nothing', async () => {
+    expect((await give({ [bryn]: '3', [sela]: '2' })).toasts).toEqual(['That’s 5 × Potion of Healing, but there are only 4.']);
+    expect((await give({ [bryn]: '', [sela]: '0' })).toasts).toEqual(['Write how many of the Potion of Healing each of them gets.']);
+    expect((await give({ [bryn]: '1.5' })).toasts).toEqual(['Write how many each of them gets as a whole number, or leave it blank for none.']);
+    expect((await give({ [bryn]: '-1', [sela]: '2' })).toasts).toEqual(['Write how many each of them gets as a whole number, or leave it blank for none.']);
+    expect((await give({ 9999: '1' })).toasts).toEqual(['Someone you picked has left the party. Reload the page.']);
+    expect(await packs()).toEqual([]);
+    await give({ [bryn]: '2' });
+    expect((await give({ [bryn]: '2' })).toasts).toEqual(['There are 2 × Potion of Healing left now, not 4. Check the numbers and try again.']);
+    expect(await packs()).toEqual([{ character_id: bryn, quantity: 2 }]);
+  });
+
+  it('settles what everyone claimed, boxing what’s left over', async () => {
+    await claim(brynB, '1');
+    await claim(selaB, '2');
+    const r = await postAndFollow(dm, `/dm/loot/${id}/settle`, { box: '1' });
+    expect(r.toasts).toEqual(['Gave out 3 items and put 1 item in the loot box. That’s all of Ogre chest.']);
+    expect(await packs()).toEqual([
+      { character_id: bryn, quantity: 1 },
+      { character_id: sela, quantity: 2 },
+    ]);
+  });
+
+  it('rolls for who goes first, each getting what they claimed until it runs out', async () => {
+    await claim(brynB, '1');
+    await claim(selaB, '3');
+    expect((await postAndFollow(dm, `/dm/loot-items/${line}/roll`)).toasts).toEqual(['Nobody is competing for the Potion of Healing.']);
+    await claim(brynB, '3');
+    const r = await postAndFollow(dm, `/dm/loot-items/${line}/roll`);
+    expect([
+      'The dice shared out the Potion of Healing: Bryn 3, Sela 1. That’s the whole haul handed out.',
+      'The dice shared out the Potion of Healing: Sela 3, Bryn 1. That’s the whole haul handed out.',
+    ]).toContain(r.toasts[0]);
+    expect(Number(await t.conn.val('SELECT SUM(quantity) FROM inventory'))).toBe(4);
+  });
+
+  it('reads a claim from before claims had numbers as the whole stack', async () => {
+    await t.conn.run("INSERT INTO loot_claims (loot_item_id, character_id, choice, created_at) VALUES (?, ?, 'claim', '2026-12-01')", [line, bryn]);
+    expect((await dm.get(`/dm/loot/${id}`)).text).toContain('<strong>Wanted by</strong> Bryn (4)');
+    await give({ [bryn]: '1' });
+    expect(await t.conn.val('SELECT quantity FROM loot_claims')).toBe(3);
   });
 });
 

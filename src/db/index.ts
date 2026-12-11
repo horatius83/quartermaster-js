@@ -29,6 +29,7 @@ export const UPGRADES: ReadonlyArray<readonly [name: string, probe: string]> = [
   ['013-store-bias', 'SELECT 1 FROM store_prices LIMIT 1'],
   // This app's own from here on: the PHP app stops at 013 and ignores the tables these add.
   ['014-loot', 'SELECT 1 FROM loot_box LIMIT 1'],
+  ['015-loot-quantities', 'SELECT quantity FROM loot_claims LIMIT 1'],
 ];
 
 /** A .sql file's statements: comment lines dropped, split on semicolons. */

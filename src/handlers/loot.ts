@@ -9,12 +9,12 @@ import { partyNames } from '../repo/characters.js';
 import { categories } from '../repo/items.js';
 import {
   addLootLine,
-  assignLootLine,
   boxLootLine,
   claimants,
   createLoot,
   deleteLoot,
   giveAllLoot,
+  giveLootLine,
   lootBoxRows,
   lootBoxToPack,
   lootById,
@@ -30,6 +30,8 @@ import {
   shareOutLoot,
   updateLoot,
   type ClaimChoice,
+  type LineGiven,
+  type LineSplit,
   PARTY_PURSE_DETAIL,
   type Loot,
   type LootLine,
@@ -72,6 +74,24 @@ function postedIds(ctx: Ctx, key: string): number[] {
   return formList(ctx.body[key])
     .filter((v) => /^\d+$/.test(v))
     .map(Number);
+}
+
+/** What was typed in boxes named by character id (name[12]=…), leaving out the blank ones. */
+function postedByCharacter(ctx: Ctx, key: string): Map<number, string> {
+  const typed = new Map<number, string>();
+  const posted = ctx.body[key];
+  if (posted && typeof posted === 'object' && !Array.isArray(posted)) {
+    for (const [id, value] of Object.entries(posted as Record<string, unknown>)) {
+      const text = typeof value === 'string' ? value.trim() : '';
+      if (text !== '' && /^\d+$/.test(id)) typed.set(Number(id), text);
+    }
+  }
+  return typed;
+}
+
+/** A whole number as typed, or null when it isn't one. */
+function wholeNumber(text: string): number | null {
+  return /^\d{1,9}$/.test(text) ? Number(text) : null;
 }
 
 async function lootOr404(ctx: Ctx, id: number): Promise<Loot> {
@@ -124,17 +144,12 @@ export async function dmLootBoxSell(ctx: Ctx): Promise<void> {
   let result;
   if (mode === 'custom') {
     const amounts = new Map<number, number>();
-    const posted = ctx.body.amount;
-    if (posted && typeof posted === 'object' && !Array.isArray(posted)) {
-      for (const [key, value] of Object.entries(posted as Record<string, unknown>)) {
-        const text = typeof value === 'string' ? value.trim() : '';
-        if (text === '' || !/^\d+$/.test(key)) continue;
-        const cp = parsePrice(text);
-        if (cp === null || cp < 0) {
-          back(ctx, '/dm/loot', 'Write each share like “10 gp” or “2 gp 5 sp”, or leave it blank for nothing.', 'error');
-        }
-        if (cp > 0) amounts.set(Number(key), cp);
+    for (const [id, text] of postedByCharacter(ctx, 'amount')) {
+      const cp = parsePrice(text);
+      if (cp === null || cp < 0) {
+        back(ctx, '/dm/loot', 'Write each share like “10 gp” or “2 gp 5 sp”, or leave it blank for nothing.', 'error');
       }
+      if (cp > 0) amounts.set(id, cp);
     }
     if (!amounts.size) {
       back(ctx, '/dm/loot', 'Write how much each of them gets.', 'error');
@@ -224,7 +239,7 @@ export async function dmLootShare(ctx: Ctx, id: number): Promise<void> {
   back(ctx, lootPath(id), loot.status === 'open' ? `${coin} The party can claim ${loot.name}’s items now.`.trim() : coin || `${loot.name} is handed out.`);
 }
 
-/** Give each stack one character claimed to them, and with box=1 put the unclaimed ones in the loot box. */
+/** Give everyone what they claimed of the stacks that aren't contested, and with box=1 put the rest in the loot box. */
 export async function dmLootSettle(ctx: Ctx, id: number): Promise<void> {
   await requireDm(ctx);
   const loot = await lootOr404(ctx, id);
@@ -244,19 +259,36 @@ async function lineAndPath(ctx: Ctx, lineId: number): Promise<[LootLine, string]
 
 const allDone = (done: boolean) => (done ? ' That’s the whole haul handed out.' : '');
 
+/** Who got how many of a stack: "Bryn 2, Sela 1". */
+const sharesText = (r: LineGiven) => r.given.map((g) => `${g.name} ${g.quantity}`).join(', ');
+
+/** Give a stack to one character (to=12), or as many of it to each as the DM wrote (give[12]=2). */
 export async function dmLootLineGive(ctx: Ctx, lineId: number): Promise<void> {
   await requireDm(ctx);
   const [line, path] = await lineAndPath(ctx, lineId);
-  const [name, to, done] = await orBack(ctx, path, () => assignLootLine(ctx, Number(line.loot_id), lineId, ctx.postInt('to')));
-  back(ctx, path, `Gave the ${name} to ${to}.${allDone(done)}`);
+  let split: LineSplit = { mode: 'one', id: ctx.postInt('to') };
+  if (ctx.body.give !== undefined) {
+    const amounts = new Map<number, number>();
+    for (const [id, text] of postedByCharacter(ctx, 'give')) {
+      amounts.set(id, wholeNumber(text) ?? back(ctx, path, 'Write how many each of them gets as a whole number, or leave it blank for none.', 'error'));
+    }
+    split = { mode: 'shares', amounts, of: ctx.postInt('of'), boxRest: ctx.postInt('box') === 1 };
+  }
+  const r = await orBack(ctx, path, () => giveLootLine(ctx, Number(line.loot_id), lineId, split));
+  if (split.mode === 'one') {
+    back(ctx, path, `Gave the ${r.name} to ${r.given[0]!.name}.${allDone(r.done)}`);
+  }
+  const rest = r.left === 0 ? '' : split.mode === 'shares' && split.boxRest ? ` Put the other ${r.left} in the loot box.` : ` ${r.left} still to hand out.`;
+  back(ctx, path, `Gave out the ${r.name}: ${sharesText(r)}.${rest}${allDone(r.done)}`);
 }
 
-/** Give a contested stack to one of its claimants at random. */
+/** Roll between the claimants of a contested stack. */
 export async function dmLootLineRoll(ctx: Ctx, lineId: number): Promise<void> {
   await requireDm(ctx);
   const [line, path] = await lineAndPath(ctx, lineId);
-  const [name, to, done] = await orBack(ctx, path, () => assignLootLine(ctx, Number(line.loot_id), lineId, null));
-  back(ctx, path, `The dice chose ${to} for the ${name}.${allDone(done)}`);
+  const r = await orBack(ctx, path, () => giveLootLine(ctx, Number(line.loot_id), lineId, { mode: 'roll' }));
+  const only = r.given.length === 1 ? r.given[0]! : null;
+  back(ctx, path, `${only ? `The dice chose ${only.name} for the ${r.name}.` : `The dice shared out the ${r.name}: ${sharesText(r)}.`}${allDone(r.done)}`);
 }
 
 export async function dmLootLineBox(ctx: Ctx, lineId: number): Promise<void> {
@@ -293,7 +325,7 @@ export async function playerLoot(ctx: Ctx): Promise<void> {
 
 const CHOICES: Record<string, ClaimChoice | null> = { claim: 'claim', pass: 'pass', none: null };
 
-/** Claim a stack, pass it to the loot box, or take back either. */
+/** Claim a stack or some of it, pass it to the loot box, or take back either. */
 export async function playerLootClaim(ctx: Ctx, lineId: number): Promise<void> {
   const char = await requirePlayer(ctx);
   const key = ctx.postStr('choice', 10);
@@ -301,6 +333,13 @@ export async function playerLootClaim(ctx: Ctx, lineId: number): Promise<void> {
     back(ctx, '/loot', 'Pick whether you want it.', 'error');
   }
   const choice = CHOICES[key] ?? null;
-  const name = await orBack(ctx, '/loot', () => setClaim(ctx, char, lineId, choice));
-  back(ctx, '/loot', choice === 'claim' ? `You claimed the ${name}.` : choice === 'pass' ? `The ${name} can go in the loot box, as far as you’re concerned.` : `Took back your say on the ${name}.`);
+  // No number is the whole stack: a stack of one has no box to type it in.
+  const typed = ctx.postStr('quantity', 20);
+  const quantity = typed === '' ? null : wholeNumber(typed);
+  if (choice === 'claim' && typed !== '' && quantity === null) {
+    back(ctx, '/loot', 'Write how many you want as a whole number.', 'error');
+  }
+  const { name, stack, claimed } = await orBack(ctx, '/loot', () => setClaim(ctx, char, lineId, choice, quantity));
+  const claimText = stack === 1 ? `You claimed the ${name}.` : `You claimed ${claimed === stack ? `all ${stack}` : `${claimed} of the ${stack}`} × ${name}.`;
+  back(ctx, '/loot', choice === 'claim' ? claimText : choice === 'pass' ? `The ${name} can go in the loot box, as far as you’re concerned.` : `Took back your say on the ${name}.`);
 }

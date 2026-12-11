@@ -2,9 +2,12 @@
 // nobody wanted, which the DM sells when they see fit.
 //
 // A haul starts as a draft. The DM then gives the whole thing to one character, or shares out its coin and opens its
-// items to the party, who claim them or pass them to the loot box. The DM gives each item to whoever should have it
-// (picking at random between rival claims if they like), or puts it in the loot box. Once every item is settled the
-// haul is done.
+// items to the party, who claim them (all of a stack or some of it) or pass them to the loot box. The DM gives each item
+// to whoever should have it, splitting a stack between them however they like (or rolling between rival claims), or puts
+// it in the loot box. Once every item is settled the haul is done.
+//
+// Handing out part of a stack splits it: what was given becomes a settled stack of its own, and the rest stays up for
+// claims under the same id.
 //
 // Everything that moves coin or items locks the campaign first, as the rest of the app does, then the haul.
 
@@ -35,9 +38,9 @@ export interface Loot {
   closed_at: string | null;
 }
 
-/** A haul in a list, with how many of its stacks there are and how many still wait to be settled. */
+/** A haul in a list, with how many items are in it and how many still wait to be settled (4 potions count as 4). */
 export interface LootSummary extends Loot {
-  line_count: number;
+  item_count: number;
   open_count: number;
 }
 
@@ -45,6 +48,8 @@ export interface LootClaim {
   character_id: number;
   name: string;
   choice: ClaimChoice;
+  /** How many of the stack they want, never more than it holds; 0 for a pass. */
+  quantity: number;
 }
 
 /** A stack in a haul, with its item, and what the party said about it. */
@@ -75,8 +80,8 @@ const LINE_SQL = `SELECT li.id, li.loot_id, li.quantity, li.notes, li.status, li
 export async function lootList(ctx: Ctx, statuses: LootStatus[], limit: number | null = null): Promise<LootSummary[]> {
   return ctx.db.all<LootSummary>(
     `SELECT l.*,
-            (SELECT COUNT(*) FROM loot_items li WHERE li.loot_id = l.id) AS line_count,
-            (SELECT COUNT(*) FROM loot_items li WHERE li.loot_id = l.id AND li.status = 'open') AS open_count
+            (SELECT COALESCE(SUM(li.quantity), 0) FROM loot_items li WHERE li.loot_id = l.id) AS item_count,
+            (SELECT COALESCE(SUM(li.quantity), 0) FROM loot_items li WHERE li.loot_id = l.id AND li.status = 'open') AS open_count
        FROM loot l
       WHERE l.campaign_id = ? AND l.status IN (${statuses.map(() => '?').join(', ')})
       ORDER BY COALESCE(l.closed_at, l.opened_at, l.created_at) DESC, l.id DESC
@@ -96,8 +101,8 @@ export async function lootLines(ctx: Ctx, lootIds: number[]): Promise<Map<number
   if (!lootIds.length) return byLoot;
   const marks = lootIds.map(() => '?').join(', ');
   const lines = await ctx.db.all<Omit<LootLine, 'claims'>>(`${LINE_SQL} WHERE li.loot_id IN (${marks}) ORDER BY cat.sort_order, i.name, li.notes, li.id`, lootIds);
-  const claims = await ctx.db.all<LootClaim & { loot_item_id: number }>(
-    `SELECT lc.loot_item_id, lc.character_id, ch.name, lc.choice
+  const claims = await ctx.db.all<LootClaim & { loot_item_id: number; stack: number }>(
+    `SELECT lc.loot_item_id, lc.character_id, ch.name, lc.choice, COALESCE(lc.quantity, li.quantity) AS quantity, li.quantity AS stack
        FROM loot_claims lc
        JOIN characters ch ON ch.id = lc.character_id
        JOIN loot_items li ON li.id = lc.loot_item_id
@@ -108,7 +113,9 @@ export async function lootLines(ctx: Ctx, lootIds: number[]): Promise<Map<number
   const claimsByLine = new Map<number, LootClaim[]>();
   for (const c of claims) {
     const list = claimsByLine.get(Number(c.loot_item_id)) ?? [];
-    list.push({ character_id: Number(c.character_id), name: c.name, choice: c.choice });
+    // The DM may have handed out part of the stack since the claim, so it can't ask for more than what's left.
+    const quantity = c.choice === 'claim' ? Math.min(Number(c.quantity), Number(c.stack)) : 0;
+    list.push({ character_id: Number(c.character_id), name: c.name, choice: c.choice, quantity });
     claimsByLine.set(Number(c.loot_item_id), list);
   }
   for (const line of lines) {
@@ -144,6 +151,44 @@ export async function lootBoxRows(ctx: Ctx): Promise<StackRow[]> {
 /** Characters of the current campaign with a login, who can claim loot. */
 export async function claimants(ctx: Ctx): Promise<{ id: number; name: string }[]> {
   return ctx.db.all('SELECT id, name FROM characters WHERE campaign_id = ? AND user_id IS NOT NULL ORDER BY name', [await campaignId(ctx)]);
+}
+
+// ---- Claims on a stack ------------------------------------------------------------------------------------------------
+
+/** The claims (not passes) on a stack. */
+export function claimsOn(line: LootLine): LootClaim[] {
+  return line.claims.filter((c) => c.choice === 'claim');
+}
+
+/** How many of a stack the party claimed between them; more than it holds when it's contested. */
+export function claimedCount(line: LootLine): number {
+  return claimsOn(line).reduce((sum, c) => sum + c.quantity, 0);
+}
+
+/** Whether the party claimed more of a stack than there is. */
+export function isContested(line: LootLine): boolean {
+  return claimedCount(line) > Number(line.quantity);
+}
+
+/**
+ * How many of a stack each claimant gets if it's dealt out one at a time, in name order, until everyone has what they
+ * claimed or it runs out. Character id → how many.
+ */
+export function fairSplit(line: LootLine): Map<number, number> {
+  const claims = claimsOn(line);
+  const shares = new Map(claims.map((c) => [c.character_id, 0]));
+  let left = Math.min(Number(line.quantity), claimedCount(line));
+  while (left > 0) {
+    // As many whole rounds at once as there's enough for, so a stack of thousands doesn't take thousands of rounds.
+    const wanting = claims.filter((c) => shares.get(c.character_id)! < c.quantity);
+    const each = Math.max(1, Math.floor(left / wanting.length));
+    for (const c of wanting) {
+      const more = Math.min(each, c.quantity - shares.get(c.character_id)!, left);
+      shares.set(c.character_id, shares.get(c.character_id)! + more);
+      left -= more;
+    }
+  }
+  return shares;
 }
 
 // ---- Counts, for the badges -----------------------------------------------------------------------------------------
@@ -271,9 +316,18 @@ export async function lockLoot(ctx: Ctx, lootId: number, statuses: LootStatus[])
   return [campaign, loot];
 }
 
+/** A stack being handed out. */
+interface OpenLine {
+  id: number;
+  item_id: number;
+  quantity: number;
+  notes: string;
+  name: string;
+}
+
 /** Lock a stack of a haul, which must still wait to be settled. */
-async function lockOpenLine(ctx: Ctx, loot: Loot, lineId: number): Promise<{ id: number; item_id: number; quantity: number; notes: string; name: string }> {
-  const line = await ctx.db.one<{ id: number; item_id: number; quantity: number; notes: string; status: LineStatus; name: string }>(
+async function lockOpenLine(ctx: Ctx, loot: Loot, lineId: number): Promise<OpenLine> {
+  const line = await ctx.db.one<OpenLine & { status: LineStatus }>(
     `SELECT li.id, li.item_id, li.quantity, li.notes, li.status, i.name FROM loot_items li JOIN items i ON i.id = li.item_id
       WHERE li.id = ? AND li.loot_id = ?` + ctx.db.forUpdate,
     [lineId, loot.id],
@@ -284,7 +338,7 @@ async function lockOpenLine(ctx: Ctx, loot: Loot, lineId: number): Promise<{ id:
   if (line.status !== 'open') {
     throw new UserError(`The ${line.name} has already been handed out.`);
   }
-  return line;
+  return { ...line, quantity: Number(line.quantity) };
 }
 
 /** Add a stack to a draft or open haul. */
@@ -342,20 +396,67 @@ async function closeIfSettled(ctx: Ctx, loot: Loot): Promise<boolean> {
   return true;
 }
 
-/** Give a locked, open stack to a character's pack, logging it, and mark it given. */
-async function giveLine(
-  ctx: Ctx,
-  loot: Loot,
-  line: { id: number; item_id: number; quantity: number; notes: string; name: string },
-  char: { id: number; name: string },
-): Promise<void> {
-  await addToInventory(ctx, Number(char.id), Number(line.item_id), Number(line.quantity), line.notes);
-  await logInventory(ctx, Number(char.id), 'loot', { item: line, qty: Number(line.quantity), notes: line.notes, detail: 'From ' + loot.name });
-  await ctx.db.run("UPDATE loot_items SET status = 'given', given_to = ?, given_name = ?, decided_at = ? WHERE id = ?", [char.id, char.name, now(), line.id]);
+/** Someone getting some of a stack. */
+export interface LootShare {
+  id: number;
+  name: string;
+  quantity: number;
+}
+
+/**
+ * Give a locked, open stack out to characters' packs, logging each. `shares` mustn't add up to more than the stack.
+ * Each share becomes a settled stack of its own, the last of the stack keeping its id; what's left over stays open, or
+ * goes in the loot box with `boxRest`. Returns how many were left over.
+ */
+async function giveLine(ctx: Ctx, loot: Loot, line: OpenLine, shares: LootShare[], boxRest = false): Promise<number> {
+  const db = ctx.db;
+  let left = Number(line.quantity);
+  for (const { id, name, quantity } of shares) {
+    if (quantity <= 0) continue;
+    if (quantity > left) {
+      throw new Error(`Giving ${quantity} of ${left} left of loot item ${line.id}`);
+    }
+    await addToInventory(ctx, Number(id), Number(line.item_id), quantity, line.notes);
+    await logInventory(ctx, Number(id), 'loot', { item: line, qty: quantity, notes: line.notes, detail: 'From ' + loot.name });
+    left -= quantity;
+    if (left === 0) {
+      await db.run("UPDATE loot_items SET quantity = ?, status = 'given', given_to = ?, given_name = ?, decided_at = ? WHERE id = ?", [quantity, id, name, now(), line.id]);
+    } else {
+      await db.run(
+        "INSERT INTO loot_items (loot_id, item_id, quantity, notes, status, given_to, given_name, decided_at) VALUES (?, ?, ?, ?, 'given', ?, ?, ?)",
+        [loot.id, line.item_id, quantity, line.notes, id, name, now()],
+      );
+      await db.run('UPDATE loot_items SET quantity = ? WHERE id = ?', [left, line.id]);
+      await answerClaim(ctx, line, Number(id), quantity);
+    }
+  }
+  if (left > 0 && boxRest) {
+    await boxLine(ctx, loot, { ...line, quantity: left });
+  }
+  return left;
+}
+
+/**
+ * Take what a character was just given off their claim on a stack, so they aren't down for it twice. Once they have all
+ * they asked for, they've no more to say about the rest: it counts as a pass, which they can still change.
+ */
+async function answerClaim(ctx: Ctx, line: OpenLine, characterId: number, got: number): Promise<void> {
+  const claim = await ctx.db.one<{ choice: ClaimChoice; quantity: number | null }>('SELECT choice, quantity FROM loot_claims WHERE loot_item_id = ? AND character_id = ?', [
+    line.id,
+    characterId,
+  ]);
+  if (claim?.choice !== 'claim') return;
+  const more = Math.min(Number(claim.quantity ?? line.quantity), Number(line.quantity)) - got;
+  await ctx.db.run('UPDATE loot_claims SET choice = ?, quantity = ? WHERE loot_item_id = ? AND character_id = ?', [
+    more > 0 ? 'claim' : 'pass',
+    more > 0 ? more : null,
+    line.id,
+    characterId,
+  ]);
 }
 
 /** Put a locked, open stack in the loot box and mark it boxed. */
-async function boxLine(ctx: Ctx, loot: Loot, line: { id: number; item_id: number; quantity: number; notes: string }): Promise<void> {
+async function boxLine(ctx: Ctx, loot: Loot, line: OpenLine): Promise<void> {
   await addToLootBox(ctx, Number(loot.campaign_id), Number(line.item_id), Number(line.quantity), line.notes);
   await ctx.db.run("UPDATE loot_items SET status = 'boxed', decided_at = ? WHERE id = ?", [now(), line.id]);
 }
@@ -381,13 +482,13 @@ export async function giveAllLoot(ctx: Ctx, lootId: number, characterId: number)
     const coin = Number(loot.coin_cp);
     const shares = new Map([[Number(char.id), coin]]);
     await payShares(ctx, campaign, shares, 'loot', 'From ' + loot.name);
-    const lines = await ctx.db.all<{ id: number; item_id: number; quantity: number; notes: string; name: string }>(
+    const lines = await ctx.db.all<OpenLine>(
       "SELECT li.id, li.item_id, li.quantity, li.notes, i.name FROM loot_items li JOIN items i ON i.id = li.item_id WHERE li.loot_id = ? AND li.status = 'open'" +
         ctx.db.forUpdate,
       [lootId],
     );
     for (const line of lines) {
-      await giveLine(ctx, loot, line, char);
+      await giveLine(ctx, loot, line, [{ ...char, quantity: Number(line.quantity) }]);
     }
     const detail = coin > 0 ? (campaignSharesPurse(campaign) ? PARTY_PURSE_DETAIL : sharesDetail([char], shares)) : '';
     const at = now();
@@ -436,31 +537,74 @@ export async function shareOutLoot(ctx: Ctx, lootId: number, recipientIds: numbe
   });
 }
 
-/**
- * Give an open haul's stack to a character: `characterId`, or with null one of its claimants picked at random. Returns
- * the stack's name, who got it, and whether the haul is now done.
- */
-export async function assignLootLine(ctx: Ctx, lootId: number, lineId: number, characterId: number | null): Promise<[string, string, boolean]> {
+/** How a stack is handed out. */
+export type LineSplit =
+  /** All of it to one character. */
+  | { mode: 'one'; id: number }
+  /**
+   * These many to each character, of the `of` the DM saw in the stack, the rest going in the loot box with `boxRest`
+   * or staying up for claims.
+   */
+  | { mode: 'shares'; amounts: Map<number, number>; of: number; boxRest: boolean }
+  /** A contested stack: its claimants in random order, each getting what they claimed until it runs out. */
+  | { mode: 'roll' };
+
+/** What handing out a stack did: who got how many, how many were left over, and whether the haul is now done. */
+export interface LineGiven {
+  name: string;
+  given: LootShare[];
+  left: number;
+  done: boolean;
+}
+
+/** Hand out an open haul's stack. */
+export async function giveLootLine(ctx: Ctx, lootId: number, lineId: number, split: LineSplit): Promise<LineGiven> {
   return ctx.db.transaction(async () => {
     const [campaign, loot] = await lockLoot(ctx, lootId, ['open']);
     const line = await lockOpenLine(ctx, loot, lineId);
-    let pick = characterId;
-    if (pick === null) {
-      const claimed = await ctx.db.all<{ character_id: number }>(
-        "SELECT lc.character_id FROM loot_claims lc JOIN characters ch ON ch.id = lc.character_id WHERE lc.loot_item_id = ? AND lc.choice = 'claim' ORDER BY ch.name",
-        [lineId],
-      );
-      if (claimed.length < 2) {
+    let amounts: [id: number, quantity: number][];
+    if (split.mode === 'one') {
+      amounts = [[split.id, line.quantity]];
+    } else if (split.mode === 'shares') {
+      // Sending the same form twice would otherwise hand out the rest of the stack the same way again.
+      if (split.of !== line.quantity) {
+        throw new UserError(`There are ${line.quantity} × ${line.name} left now, not ${split.of}. Check the numbers and try again.`);
+      }
+      amounts = [...split.amounts].filter(([, quantity]) => quantity > 0);
+      if (!amounts.length) {
+        throw new UserError(`Write how many of the ${line.name} each of them gets.`);
+      }
+      const total = amounts.reduce((sum, [, quantity]) => sum + quantity, 0);
+      if (total > line.quantity) {
+        throw new UserError(`That’s ${total} × ${line.name}, but there are only ${line.quantity}.`);
+      }
+    } else {
+      const full = (await lootLines(ctx, [lootId])).get(lootId)!.find((l) => Number(l.id) === lineId)!;
+      if (!isContested(full)) {
         throw new UserError(`Nobody is competing for the ${line.name}.`);
       }
-      pick = Number(claimed[randomInt(claimed.length)]!.character_id);
+      amounts = [];
+      let left = line.quantity;
+      const waiting = claimsOn(full);
+      while (left > 0 && waiting.length) {
+        const [next] = waiting.splice(randomInt(waiting.length), 1);
+        const quantity = Math.min(next!.quantity, left);
+        amounts.push([next!.character_id, quantity]);
+        left -= quantity;
+      }
     }
-    const [char] = await partyMembers(ctx, Number(campaign.id), [pick]);
-    if (!char) {
-      throw new UserError('Pick who gets it.');
+    const members = await partyMembers(
+      ctx,
+      Number(campaign.id),
+      amounts.map(([id]) => id),
+    );
+    if (members.length !== amounts.length) {
+      throw new UserError(split.mode === 'one' ? 'Pick who gets it.' : 'Someone you picked has left the party. Reload the page.');
     }
-    await giveLine(ctx, loot, line, char);
-    return [line.name, char.name, await closeIfSettled(ctx, loot)];
+    const given = amounts.map(([id, quantity]) => ({ id, name: members.find((m) => Number(m.id) === id)!.name, quantity }));
+    if (split.mode === 'shares') given.sort((a, b) => members.findIndex((m) => Number(m.id) === a.id) - members.findIndex((m) => Number(m.id) === b.id));
+    const left = await giveLine(ctx, loot, line, given, split.mode === 'shares' && split.boxRest);
+    return { name: line.name, given, left, done: await closeIfSettled(ctx, loot) };
   });
 }
 
@@ -475,9 +619,9 @@ export async function boxLootLine(ctx: Ctx, lootId: number, lineId: number): Pro
 }
 
 /**
- * Settle what's clear in an open haul: each stack exactly one character claimed goes to them, and with `boxUnclaimed`
- * each stack nobody claimed goes in the loot box. Stacks claimed by more than one wait for the DM. Returns how many
- * were given and boxed, and whether the haul is now done.
+ * Settle what's clear in an open haul: everyone gets what they claimed of each stack that isn't contested, and with
+ * `boxUnclaimed` what nobody claimed goes in the loot box. Stacks the party claimed more of than there is wait for the
+ * DM. Returns how many items were given and boxed, and whether the haul is now done.
  */
 export async function settleLoot(ctx: Ctx, lootId: number, boxUnclaimed: boolean): Promise<{ given: number; boxed: number; done: boolean }> {
   return ctx.db.transaction(async () => {
@@ -487,29 +631,35 @@ export async function settleLoot(ctx: Ctx, lootId: number, boxUnclaimed: boolean
     let given = 0;
     let boxed = 0;
     for (const l of lines) {
-      const claims = l.claims.filter((c) => c.choice === 'claim');
+      if (isContested(l)) continue;
       const line = { id: Number(l.id), item_id: Number(l.item_id), quantity: Number(l.quantity), notes: l.notes, name: l.name };
-      if (claims.length === 1) {
-        const char = members.find((m) => Number(m.id) === claims[0]!.character_id);
-        if (char) {
-          await giveLine(ctx, loot, line, char);
-          given++;
-        }
-      } else if (claims.length === 0 && boxUnclaimed) {
-        await boxLine(ctx, loot, line);
-        boxed++;
-      }
+      const shares = claimsOn(l)
+        .filter((c) => members.some((m) => Number(m.id) === c.character_id))
+        .map((c) => ({ id: c.character_id, name: c.name, quantity: c.quantity }));
+      const left = await giveLine(ctx, loot, line, shares, boxUnclaimed);
+      given += line.quantity - left;
+      if (boxUnclaimed) boxed += left;
     }
     return { given, boxed, done: await closeIfSettled(ctx, loot) };
   });
 }
 
-/** A player's claim on (or pass of) a stack in an open haul of their campaign; null takes back what they said. */
-export async function setClaim(ctx: Ctx, char: { id: number; campaign_id: number }, lineId: number, choice: ClaimChoice | null): Promise<string> {
+/**
+ * A player's claim on (or pass of) a stack in an open haul of their campaign; a null `choice` takes back what they said.
+ * A claim is for `quantity` of it, or with null all of it. Returns the stack's name, how many it holds, and how many
+ * they claimed.
+ */
+export async function setClaim(
+  ctx: Ctx,
+  char: { id: number; campaign_id: number },
+  lineId: number,
+  choice: ClaimChoice | null,
+  quantity: number | null = null,
+): Promise<{ name: string; stack: number; claimed: number }> {
   return ctx.db.transaction(async () => {
     await lockCampaign(ctx, Number(char.campaign_id));
-    const line = await ctx.db.one<{ id: number; status: LineStatus; loot_status: LootStatus; name: string }>(
-      `SELECT li.id, li.status, l.status AS loot_status, i.name
+    const line = await ctx.db.one<{ id: number; quantity: number; status: LineStatus; loot_status: LootStatus; name: string }>(
+      `SELECT li.id, li.quantity, li.status, l.status AS loot_status, i.name
          FROM loot_items li JOIN loot l ON l.id = li.loot_id JOIN items i ON i.id = li.item_id
         WHERE li.id = ? AND l.campaign_id = ?` + ctx.db.forUpdate,
       [lineId, char.campaign_id],
@@ -520,11 +670,22 @@ export async function setClaim(ctx: Ctx, char: { id: number; campaign_id: number
     if (line.status !== 'open') {
       throw new UserError(`Your DM has already handed out the ${line.name}.`);
     }
+    const stack = Number(line.quantity);
+    const claimed = choice === 'claim' ? (quantity ?? stack) : 0;
+    if (choice === 'claim' && (claimed < 1 || claimed > stack)) {
+      throw new UserError(stack === 1 ? `There’s only 1 × ${line.name} to claim.` : `Claim from 1 to ${stack} of the ${line.name}.`);
+    }
     await ctx.db.run('DELETE FROM loot_claims WHERE loot_item_id = ? AND character_id = ?', [lineId, char.id]);
     if (choice !== null) {
-      await ctx.db.run('INSERT INTO loot_claims (loot_item_id, character_id, choice, created_at) VALUES (?, ?, ?, ?)', [lineId, char.id, choice, now()]);
+      await ctx.db.run('INSERT INTO loot_claims (loot_item_id, character_id, choice, quantity, created_at) VALUES (?, ?, ?, ?, ?)', [
+        lineId,
+        char.id,
+        choice,
+        choice === 'claim' ? claimed : null,
+        now(),
+      ]);
     }
-    return line.name;
+    return { name: line.name, stack, claimed };
   });
 }
 
