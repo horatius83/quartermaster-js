@@ -3,6 +3,7 @@ import type { Response } from 'supertest';
 import { createApp } from '../src/app.js';
 import { loadConfig, type Config } from '../src/config.js';
 import { openDatabase, type Conn, type Database } from '../src/db/index.js';
+import { closeLater, freshDatabase, onMysql } from './mysql/databases.js';
 
 export interface TestApp {
   app: ReturnType<typeof createApp>;
@@ -12,10 +13,15 @@ export interface TestApp {
   conn: Conn;
 }
 
-/** The app on a fresh in-memory SQLite database, hashing passwords at bcrypt's lowest cost. */
+/**
+ * The app on a fresh in-memory SQLite database, or a fresh MySQL / MariaDB one under `npm run test:mysql`, hashing
+ * passwords at bcrypt's lowest cost.
+ */
 export async function makeApp(env: Record<string, string> = {}): Promise<TestApp> {
-  const config = loadConfig({ DB_DRIVER: 'sqlite', SQLITE_PATH: ':memory:', SESSION_SECRET: 'test-secret', PASSWORD_COST: '4', ...env });
+  const database = onMysql ? await freshDatabase() : { DB_DRIVER: 'sqlite', SQLITE_PATH: ':memory:' };
+  const config = loadConfig({ ...database, SESSION_SECRET: 'test-secret', PASSWORD_COST: '4', ...env });
   const db = await openDatabase(config);
+  if (onMysql) closeLater(db);
   return { app: createApp({ config, db }), db, config, conn: db.connect() };
 }
 
