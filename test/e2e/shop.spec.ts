@@ -62,12 +62,12 @@ test('the DM can settle a haggle by changing a price in one cart, not on the she
   await price.fill('12 gp');
   await price.press('Tab');
   await expect(card.locator('.price-lg')).toHaveText('24 gp');
-  await expect(card).toContainText('shelf price 15 gp');
+  await expect(card).toContainText('listed at 15 gp');
 
   // The player sees the haggled price while the cart waits, and the shelf keeps its own.
   await signIn(page, 'bryn');
   await page.getByRole('link', { name: 'The Rusty Anvil' }).click();
-  await expect(cart).toContainText('12 gp each · shelf price 15 gp');
+  await expect(cart).toContainText('12 gp each · listed at 15 gp');
   await expect(cart.locator('.price-lg')).toHaveText('24 gp');
   await expect(page.locator('#wares article', { hasText: 'Longsword' })).toContainText('15 gp');
 
@@ -88,7 +88,7 @@ test('the DM can settle a haggle by changing a price in one cart, not on the she
   await page.goto('/pack');
   await expect(page.locator('#purse')).toHaveAttribute('aria-label', 'Purse: 388 gp');
   await page.goto('/history');
-  await expect(page.locator('tr', { hasText: 'Longsword' }).first()).toContainText('for 12 gp each (shelf price 15 gp)');
+  await expect(page.locator('tr', { hasText: 'Longsword' }).first()).toContainText('for 12 gp each (listed at 15 gp)');
 });
 
 test('a haggled price goes back to the shelf’s when cleared, or when the player changes the quantity', async ({ page }) => {
@@ -106,14 +106,14 @@ test('a haggled price goes back to the shelf’s when cleared, or when the playe
   const shield = card.getByLabel('Price of one Shield, in this cart');
   await sword.fill('10 gp');
   await sword.press('Tab');
-  await expect(card).toContainText('shelf price 15 gp');
+  await expect(card).toContainText('listed at 15 gp');
   await sword.fill('');
   await sword.press('Tab');
   await expect(sword).toHaveValue('15 gp');
-  await expect(card).not.toContainText('shelf price');
+  await expect(card).not.toContainText('listed at');
   await sword.fill('10 gp');
   await sword.press('Tab');
-  await expect(card).toContainText('shelf price 15 gp');
+  await expect(card).toContainText('listed at 15 gp');
   await shield.fill('5 sp');
   await shield.press('Tab');
   await expect(shield).toHaveValue('5 sp');
@@ -123,9 +123,9 @@ test('a haggled price goes back to the shelf’s when cleared, or when the playe
   await page.getByRole('link', { name: 'The Rusty Anvil' }).click();
   await cart.getByRole('button', { name: 'Withdraw to make changes' }).click();
   await cart.getByRole('button', { name: 'One more Longsword' }).click();
-  await expect(cart.locator('.cart-line', { hasText: 'Longsword' })).not.toContainText('shelf price');
+  await expect(cart.locator('.cart-line', { hasText: 'Longsword' })).not.toContainText('listed at');
   await expect(cart.locator('.cart-line', { hasText: 'Longsword' })).toContainText('30 gp');
-  await expect(cart.locator('.cart-line', { hasText: 'Shield' })).toContainText('5 sp each · shelf price 10 gp');
+  await expect(cart.locator('.cart-line', { hasText: 'Shield' })).toContainText('5 sp each · listed at 10 gp');
 });
 
 test('a haggle marks only prices the DM changed, not a shelf price changed since', async ({ page }) => {
@@ -148,12 +148,12 @@ test('a haggle marks only prices the DM changed, not a shelf price changed since
   await page.goto('/dm/carts');
   const card = page.locator('article', { hasText: 'Bryn Ashvale' });
   await expect(card.locator('.price-lg')).toHaveText('10 gp');
-  await expect(card).not.toContainText('shelf price');
+  await expect(card).not.toContainText('listed at');
   await card.getByRole('button', { name: 'Approve' }).click();
   await expect(card.locator('.status')).toHaveText('Approved');
 
   await page.goto('/dm/history');
-  await expect(page.locator('tr', { hasText: 'Shield' }).first()).not.toContainText('shelf price');
+  await expect(page.locator('tr', { hasText: 'Shield' }).first()).not.toContainText('listed at');
 });
 
 test('Approve refuses a cart that changed since the DM’s page showed it', async ({ page }) => {

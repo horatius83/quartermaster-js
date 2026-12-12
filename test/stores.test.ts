@@ -144,6 +144,20 @@ describe('a store', () => {
       });
     });
 
+    it('takes sales along with the shelves', async () => {
+      await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', notes: '+1' });
+      const [plain, magic] = (await t.conn.all('SELECT id FROM store_stock ORDER BY id')).map((r) => Number(r.id));
+      await hxPost(dm, `/dm/stock/${plain}/sale`, { on_sale: '1', sale_price: '12 gp' });
+      await dm.post(`/dm/stores/${store}/copy`, { campaign_id: '2' });
+      expect(
+        await t.conn.all(
+          `SELECT st.notes, os.sale_price_cp FROM stock_on_sale os JOIN store_stock st ON st.id = os.stock_id
+             JOIN stores s ON s.id = st.store_id WHERE s.campaign_id = 2`,
+        ),
+      ).toEqual([{ notes: '', sale_price_cp: 1200 }]);
+      expect(await t.conn.all('SELECT stock_id FROM stock_on_sale WHERE stock_id IN (?, ?)', [plain, magic])).toEqual([{ stock_id: plain }]);
+    });
+
     it('takes only the name to a campaign playing another system', async () => {
       const res = await dm.post(`/dm/stores/${store}/copy`, { campaign_id: '3' });
       expect(toasts((await dm.follow(res)).text)).toContain(
@@ -220,6 +234,17 @@ describe('the shelves', () => {
       ]);
     });
 
+    it('changes its price in open carts too, at what each player pays, but not in sent ones', async () => {
+      await t.conn.run('INSERT INTO store_prices (store_id, character_id, price_pct) VALUES (?, ?, 120)', [store, bryn]);
+      const open = await cartWith(store, 1, '', 'open', 1800);
+      const sent = await cartWith(store, 1, '', 'submitted', 1800);
+      const prices = async () => (await t.conn.all('SELECT unit_price_cp FROM cart_items WHERE cart_id IN (?, ?) ORDER BY cart_id', [open, sent])).map((r) => r.unit_price_cp);
+      await hxPost(dm, `/dm/stock/${line}`, { notes: '', price: '20 gp', quantity: '' });
+      expect(await prices()).toEqual([2400, 1800]);
+      await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', price: '10 gp' });
+      expect(await prices()).toEqual([1200, 1800]);
+    });
+
     it('takes a line with new notes out of open carts, but not while a sent cart holds it', async () => {
       const sent = await cartWith(store, 1, '', 'submitted');
       let res = await hxPost(dm, `/dm/stock/${line}`, { notes: '+1', price: '15 gp', quantity: '' });
@@ -249,6 +274,92 @@ describe('the shelves', () => {
       res = await hxPost(dm, `/dm/stock/${line}/viewers`, `viewers_shown[]=${bryn}&viewers_shown[]=${sela}&viewers[]=${bryn}&viewers[]=${sela}`);
       expect(toastsOf(res)).toEqual([{ message: 'Everyone can see Longsword.', kind: 'ok' }]);
       expect(Number(await t.conn.val('SELECT restricted FROM store_stock'))).toBe(0);
+    });
+
+    describe('on sale', () => {
+      const sale = (form: Record<string, unknown>) => hxPost(dm, `/dm/stock/${line}/sale`, form);
+      const saleRows = () => t.conn.all('SELECT stock_id, sale_price_cp FROM stock_on_sale');
+
+      it('goes on at its shelf price, takes a lower sale price, and comes off', async () => {
+        expect((await dm.get(`/dm/stores/${store}`)).text).not.toContain('name="sale_price"');
+        let res = await sale({ on_sale: '1' });
+        expect(toastsOf(res)).toEqual([{ message: 'Longsword is on sale, at its shelf price.', kind: 'ok' }]);
+        expect(res.text).toContain(`name="on_sale" value="1" checked`);
+        expect(res.text).toContain('name="sale_price" placeholder="Sale price" value=""');
+        expect(await saleRows()).toEqual([{ stock_id: line, sale_price_cp: null }]);
+
+        res = await sale({ on_sale: '1', sale_price: '12 gp 5 sp' });
+        expect(toastsOf(res)).toEqual([{ message: 'Longsword is on sale for 12 gp 5 sp.', kind: 'ok' }]);
+        expect(res.text).toContain('value="12 gp 5 sp"');
+        expect((await dm.get(`/dm/stores/${store}`)).text).toContain('value="12 gp 5 sp"');
+
+        // The sale price is still in the form the checkbox posts.
+        res = await sale({ sale_price: '12 gp 5 sp' });
+        expect(toastsOf(res)).toEqual([{ message: 'Longsword is no longer on sale.', kind: 'ok' }]);
+        expect(res.text).not.toContain('name="sale_price"');
+        expect(await saleRows()).toEqual([]);
+      });
+
+      it('refuses a sale price that isn’t one, or isn’t lower', async () => {
+        for (const price of ['20% off', '-5', '12 gp was 15 gp']) {
+          expect(toastsOf(await sale({ on_sale: '1', sale_price: price }))).toEqual([{ message: 'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.', kind: 'error' }]);
+        }
+        expect(toastsOf(await sale({ on_sale: '1', sale_price: '15 gp' }))).toEqual([
+          { message: 'A sale price has to be lower than the shelf price, 15 gp.', kind: 'error' },
+        ]);
+        expect(await saleRows()).toEqual([]);
+        await sale({ on_sale: '1', sale_price: '0' });
+        expect(await saleRows()).toEqual([{ stock_id: line, sale_price_cp: 0 }]);
+      });
+
+      it('loses a sale price its shelf price no longer beats, but stays on sale', async () => {
+        await sale({ on_sale: '1', sale_price: '12 gp' });
+        const cart = await cartWith(store, 1, '', 'open', 1200);
+        let res = await hxPost(dm, `/dm/stock/${line}`, { notes: '', price: '13 gp', quantity: '' });
+        expect(toastsOf(res)).toEqual([{ message: 'Saved Longsword: 13 gp, unlimited.', kind: 'ok' }]);
+        res = await hxPost(dm, `/dm/stock/${line}`, { notes: '', price: '11 gp', quantity: '' });
+        expect(toastsOf(res)).toEqual([{ message: 'Saved Longsword: 11 gp, unlimited. Its sale price wasn’t lower than that, so it was cleared.', kind: 'ok' }]);
+        expect(await saleRows()).toEqual([{ stock_id: line, sale_price_cp: null }]);
+        expect(await t.conn.val('SELECT unit_price_cp FROM cart_items WHERE cart_id = ?', [cart])).toBe(1100);
+
+        await sale({ on_sale: '1', sale_price: '10 gp' });
+        res = await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', price: '10 gp' });
+        expect(toastsOf(res)[0]!.message).toBe('Updated Longsword on the shelf. Its sale price wasn’t lower than that, so it was cleared.');
+        expect(await saleRows()).toEqual([{ stock_id: line, sale_price_cp: null }]);
+      });
+
+      it('changes the price in open carts, at what each player pays, but not in sent or haggled ones', async () => {
+        await t.conn.run('INSERT INTO store_prices (store_id, character_id, price_pct) VALUES (?, ?, 120)', [store, bryn]);
+        const open = await cartWith(store, 1, '', 'open', 1800);
+        const haggled = await cartWith(store, 1, '', 'open', 1700);
+        await t.conn.run('UPDATE cart_items SET list_price_cp = 1800 WHERE cart_id = ?', [haggled]);
+        const listed = () => t.conn.val('SELECT list_price_cp FROM cart_items WHERE cart_id = ?', [haggled]);
+        const sent = await cartWith(store, 1, '', 'submitted', 1800);
+        const prices = async () => (await t.conn.all('SELECT unit_price_cp FROM cart_items WHERE cart_id IN (?, ?, ?) ORDER BY cart_id', [open, haggled, sent])).map((r) => r.unit_price_cp);
+        await sale({ on_sale: '1', sale_price: '10 gp' });
+        expect(await prices()).toEqual([1200, 1700, 1800]);
+        // The haggled line keeps its deal, but goes back to today's price, not the one before the sale.
+        expect(await listed()).toBe(1200);
+        await sale({});
+        expect(await prices()).toEqual([1800, 1700, 1800]);
+        expect(await listed()).toBe(1800);
+      });
+
+      it('leaves no haggled price where the sale comes to the same', async () => {
+        const cart = await cartWith(store, 1, '', 'open', 1000);
+        await t.conn.run('UPDATE cart_items SET list_price_cp = 1500');
+        await sale({ on_sale: '1', sale_price: '10 gp' });
+        expect(await t.conn.one('SELECT unit_price_cp, list_price_cp FROM cart_items WHERE cart_id = ?', [cart])).toEqual({ unit_price_cp: 1000, list_price_cp: null });
+      });
+
+      it('ends when the line is pulled from the shelf, and can’t be set from another campaign', async () => {
+        await sale({ on_sale: '1' });
+        await dm.post('/dm/campaigns', { name: 'Second' });
+        expect(toastsOf(await sale({}))).toEqual([{ message: 'That item is no longer stocked.', kind: 'error' }]);
+        await dm.post('/dm/campaigns/switch', { campaign_id: '1' });
+        await hxPost(dm, `/dm/stock/${line}/delete`);
+        expect(await saleRows()).toEqual([]);
+      });
     });
 
     it('is pulled from the shelf and from open carts', async () => {
