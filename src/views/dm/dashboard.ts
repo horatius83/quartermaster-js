@@ -7,17 +7,9 @@ import type { RequestRow } from '../../repo/requests.js';
 import type { SaleRow } from '../../repo/sales.js';
 import type { StoreSummary } from '../../repo/stores.js';
 import type { Campaign } from '../../repo/types.js';
+import type { PendingCart } from '../../repo/carts.js';
 
 /** A cart sent to the DM, as the dashboard lists it. */
-export interface PendingCart {
-  id: number;
-  character_name: string;
-  store_name: string;
-  submitted_at: string;
-  total_cp: number;
-  unit_count: number;
-}
-
 export interface DashboardPage {
   campaign: Campaign | null;
   characters: CharacterWithLoad[];

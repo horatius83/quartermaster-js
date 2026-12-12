@@ -1,13 +1,12 @@
 // The player's shops: browsing a store's wares, filling a cart, sending it to the DM and taking it back.
 
 import type { Ctx } from '../http/context.js';
-import { UserError } from '../lib/errors.js';
-import { mergeTags, filterTags, namedWithNotes, now } from '../lib/text.js';
-import { activeCart, cartDetail } from '../repo/carts.js';
+import { mergeTags, filterTags } from '../lib/text.js';
+import { activeCart, addOneToCart, cartDetail, cartLineWithCart, deleteCartLine, reopenCart, setCartLineQty, submitCart } from '../repo/carts.js';
 import { characterById } from '../repo/characters.js';
 import { havingTags, withItemTags } from '../repo/items.js';
 import { sharesPurse, spendableCp } from '../repo/purse.js';
-import { removeUnsoldFromCart, repriceOpenCart, STOCK_SEEN_SQL, stockRowFor, storesForCharacter, storeWares, type Store } from '../repo/stores.js';
+import { removeUnsoldFromCart, repriceOpenCart, shelfStockFor, type Store, storesForCharacter, storeWares } from '../repo/stores.js';
 import type { Character } from '../repo/types.js';
 import { noShopsView, shopCart, shopView, shopWares } from '../views/player/shop.js';
 
@@ -78,54 +77,14 @@ export async function shop(ctx: Ctx, storeId: number): Promise<void> {
 export async function shopAdd(ctx: Ctx, storeId: number): Promise<void> {
   const char = ctx.character;
   const store = await playerStore(ctx, char, storeId);
-  const db = ctx.db;
-  // With the shelf line locked from the check to the add, so the DM can't hide it from this character between them.
-  const label = await db.transaction(async () => {
-    // At the price this character pays here; a line hidden from them is as good as gone.
-    const stock = await stockRowFor(ctx, ctx.postInt('stock_id'), Number(char.id), true);
-    if (!stock) {
-      throw new UserError('That item is no longer for sale.');
-    }
-    if (Number(stock.store_id) !== storeId) {
-      throw new UserError('That item is not sold here.');
-    }
-    const cart = (await activeCart(ctx, Number(char.id), storeId, true))!;
-    if (cart.status === 'submitted') {
-      throw new UserError('Your cart is with the DM. Withdraw it to make changes.');
-    }
-    const named = namedWithNotes(stock.name, stock.notes);
-    const line = await db.one<{ id: number; quantity: number }>('SELECT * FROM cart_items WHERE cart_id = ? AND item_id = ? AND notes = ?', [
-      cart.id,
-      stock.item_id,
-      stock.notes,
-    ]);
-    const newQty = (line ? Number(line.quantity) : 0) + 1;
-    if (stock.quantity !== null && newQty > Number(stock.quantity)) {
-      throw new UserError(`Only ${Number(stock.quantity)} × ${named} in stock.`);
-    }
-    if (line) {
-      // At today's price, which also ends any price the DM haggled for the lot they saw.
-      await db.run('UPDATE cart_items SET quantity = ?, unit_price_cp = ?, list_price_cp = NULL WHERE id = ?', [newQty, stock.price_cp, line.id]);
-    } else {
-      await db.run('INSERT INTO cart_items (cart_id, item_id, notes, quantity, unit_price_cp) VALUES (?, ?, ?, 1, ?)', [
-        cart.id,
-        stock.item_id,
-        stock.notes,
-        stock.price_cp,
-      ]);
-    }
-    return named;
-  });
+  const label = await ctx.db.transaction(() => addOneToCart(ctx, Number(char.id), storeId, ctx.postInt('stock_id')));
   ctx.toast(`Added ${label} to your cart.`);
   await cartPanel(ctx, char, store);
 }
 
 export async function shopLineQty(ctx: Ctx, lineId: number): Promise<void> {
   const char = ctx.character;
-  const line = await ctx.db.one<{ id: number; item_id: number; notes: string; quantity: number; character_id: number; store_id: number; status: string }>(
-    'SELECT ci.*, c.character_id, c.store_id, c.status FROM cart_items ci JOIN carts c ON c.id = ci.cart_id WHERE ci.id = ?',
-    [lineId],
-  );
+  const line = await cartLineWithCart(ctx, lineId);
   if (!line || Number(line.character_id) !== Number(char.id)) {
     return ctx.abort(404, 'That line is gone.');
   }
@@ -135,24 +94,17 @@ export async function shopLineQty(ctx: Ctx, lineId: number): Promise<void> {
   }
   const newQty = Number(line.quantity) + (ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.'));
   if (newQty <= 0) {
-    await ctx.db.run('DELETE FROM cart_items WHERE id = ?', [lineId]);
+    await deleteCartLine(ctx, lineId);
   } else {
     // Only lines still on the shelf for this character can grow (a cart back from the DM may hold others).
-    const stock = await ctx.db.one<{ quantity: number | null }>(
-      `SELECT st.quantity FROM store_stock st WHERE st.store_id = ? AND st.item_id = ? AND st.notes = ? AND ${STOCK_SEEN_SQL}`,
-      [line.store_id, line.item_id, line.notes, char.id],
-    );
+    const stock = await shelfStockFor(ctx, Number(line.store_id), Number(line.item_id), line.notes, Number(char.id));
     if (!stock && newQty > Number(line.quantity)) {
       ctx.htmxFail('That item is no longer for sale.');
     }
     if (stock && stock.quantity !== null && newQty > Number(stock.quantity)) {
       ctx.htmxFail(`Only ${Number(stock.quantity)} in stock.`);
     }
-    // A price the DM haggled was for the lot they saw, so a new quantity goes back to the price the line was added at.
-    await ctx.db.run('UPDATE cart_items SET quantity = ?, unit_price_cp = COALESCE(list_price_cp, unit_price_cp), list_price_cp = NULL WHERE id = ?', [
-      newQty,
-      lineId,
-    ]);
+    await setCartLineQty(ctx, lineId, newQty);
   }
   await cartPanel(ctx, char, store);
 }
@@ -164,13 +116,7 @@ export async function shopSubmit(ctx: Ctx, storeId: number): Promise<void> {
   if (!cart || cart.status !== 'open' || !(await cartDetail(ctx, Number(cart.id)))?.lines.length) {
     ctx.htmxFail('Add something to your cart first.');
   }
-  // With the share of the prices the character pays here, which its lines are at, for the DM to see.
-  await ctx.db.run(
-    `UPDATE carts SET status = 'submitted', player_note = ?, submitted_at = ?,
-            price_pct = COALESCE((SELECT p.price_pct FROM store_prices p WHERE p.store_id = ? AND p.character_id = ?), 100)
-      WHERE id = ?`,
-    [ctx.postStr('player_note', 500), now(), storeId, char.id, cart.id],
-  );
+  await submitCart(ctx, Number(cart.id), storeId, Number(char.id), ctx.postStr('player_note', 500));
   ctx.toast('Sent to your DM. Coin is only spent once they approve.');
   await cartPanel(ctx, char, store);
 }
@@ -185,8 +131,7 @@ export async function shopWithdraw(ctx: Ctx, storeId: number): Promise<void> {
   const cartId = Number(cart.id);
   const charId = Number(char.id);
   const result = await ctx.db.transaction(async () => {
-    const { changes } = await ctx.db.run("UPDATE carts SET status = 'open', submitted_at = NULL WHERE id = ? AND status = 'submitted'", [cartId]);
-    if (!changes) {
+    if (!(await reopenCart(ctx, cartId))) {
       return null; // The DM got to it first.
     }
     // While it was with the DM, they may have pulled or hidden things in it, or changed the shelf prices, a sale

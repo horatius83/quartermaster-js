@@ -2,7 +2,9 @@ import { hashPassword } from '../auth/passwords.js';
 import { currentUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
 import { clip, now } from '../lib/text.js';
-import type { User } from './types.js';
+import { UserError } from '../lib/errors.js';
+import { campaignInUse } from './campaigns.js';
+import type { Role, User, UserWithHash } from './types.js';
 
 export type UserLogAction = 'create' | 'delete' | 'password' | 'lockout' | 'move';
 
@@ -80,4 +82,129 @@ export async function usernameTaken(ctx: Ctx, username: string): Promise<boolean
  */
 export async function needsSetup(ctx: Ctx): Promise<boolean> {
   return !(await ctx.db.val("SELECT 1 FROM users WHERE role IN ('admin','dm') LIMIT 1"));
+}
+
+/** A login by id, or null: only one with `role` if given, and locked (inside a transaction) if `lock`. */
+export async function loginById(ctx: Ctx, id: number, { role, lock = false }: { role?: User['role']; lock?: boolean } = {}): Promise<User | null> {
+  const sql = 'SELECT id, username, role FROM users WHERE id = ?' + (role ? ' AND role = ?' : '') + (lock ? ctx.db.forUpdate : '');
+  return ctx.db.one<User>(sql, role ? [id, role] : [id]);
+}
+
+/** A login with its password hash, by name, for signing in. */
+export function loginByName(ctx: Ctx, username: string): Promise<UserWithHash | null> {
+  return ctx.db.one<UserWithHash>('SELECT * FROM users WHERE username = ?', [username]);
+}
+
+/** A login with its password hash, by id, for checking the password it was signed in with. */
+export function loginWithHashById(ctx: Ctx, id: number): Promise<UserWithHash | null> {
+  return ctx.db.one<UserWithHash>('SELECT id, username, role, password_hash FROM users WHERE id = ?', [id]);
+}
+
+/** Store a login's same password under a newer hash. Unlike setPassword, nobody is signed out and nothing is logged. */
+export async function rehashPassword(ctx: Ctx, id: number, hash: string): Promise<void> {
+  await ctx.db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hash, id]);
+}
+
+export interface InstallCounts {
+  dms: number;
+  players: number;
+  campaigns: number;
+  items: number;
+}
+
+export interface UserRow {
+  id: number;
+  username: string;
+  role: Role;
+  created_at: string;
+  character_name: string | null;
+  campaign_name: string | null;
+  dm_name: string | null;
+}
+
+export interface UserLogRow {
+  id: number;
+  actor_name: string;
+  action: string;
+  username: string;
+  role: string;
+  detail: string;
+  created_at: string;
+}
+
+
+/** How many DMs, players, campaigns and catalog items the install has, for the admin's dashboard. */
+export async function installCounts(ctx: Ctx): Promise<InstallCounts> {
+  return (await ctx.db.one<InstallCounts>(
+    `SELECT (SELECT COUNT(*) FROM users WHERE role = 'dm') AS dms,
+            (SELECT COUNT(*) FROM users WHERE role = 'player') AS players,
+            (SELECT COUNT(*) FROM campaigns) AS campaigns,
+            (SELECT COUNT(*) FROM items) AS items`,
+  ))!;
+}
+
+/** Every login, admins then DMs then players, each with the character and campaign a player has. */
+export function loginList(ctx: Ctx): Promise<UserRow[]> {
+  return ctx.db.all<UserRow>(
+    `SELECT u.id, u.username, u.role, u.created_at,
+            ch.name AS character_name, cp.name AS campaign_name, owner.username AS dm_name
+       FROM users u
+       LEFT JOIN characters ch ON ch.user_id = u.id
+       LEFT JOIN campaigns cp ON cp.id = ch.campaign_id
+       LEFT JOIN users owner ON owner.id = cp.owner_user_id
+      ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'dm' THEN 1 ELSE 2 END, u.username`,
+  );
+}
+
+/** Up to `limit` account log entries, newest first, older than the entry `before` if given. */
+export function userLogPage(ctx: Ctx, before: number, limit: number): Promise<UserLogRow[]> {
+  return before > 0
+    ? ctx.db.all<UserLogRow>(`SELECT * FROM user_log WHERE id < ? ORDER BY id DESC LIMIT ${limit}`, [before])
+    : ctx.db.all<UserLogRow>(`SELECT * FROM user_log ORDER BY id DESC LIMIT ${limit}`);
+}
+
+/** Whether there's an admin login, asked of the database every time (unlike adminExists). */
+export async function anyAdmin(ctx: Ctx): Promise<boolean> {
+  return Boolean(await ctx.db.val("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1"));
+}
+
+/**
+ * Delete a login, refusing (UserError) one that's gone, the last admin, or a DM who still runs a campaign with anything
+ * in it; a DM's empty campaigns go with them, and a player's character stays without a login. Returns the login. Call
+ * inside a transaction, holding the 'admins' lock.
+ */
+export async function deleteLoginIfFree(ctx: Ctx, id: number): Promise<User> {
+  const user = await loginById(ctx, id, { lock: true });
+  if (!user) {
+    throw new UserError('That login is already gone.');
+  }
+  let detail = '';
+  if (user.role === 'admin') {
+    if (Number(await ctx.db.val("SELECT COUNT(*) FROM users WHERE role = 'admin'")) <= 1) {
+      throw new UserError(`${user.username} is the last admin, so it stays.`);
+    }
+  } else if (user.role === 'dm') {
+    const campaigns = await ctx.db.all<{ id: number; name: string }>('SELECT id, name FROM campaigns WHERE owner_user_id = ?' + ctx.db.forUpdate, [id]);
+    for (const c of campaigns) {
+      if (await campaignInUse(ctx, Number(c.id))) {
+        throw new UserError(
+          `${user.username} still runs ${c.name}. Hand it to another DM, or they need to remove its characters, stores, party stash and loot first.`,
+        );
+      }
+    }
+    await ctx.db.run('DELETE FROM campaigns WHERE owner_user_id = ?', [id]);
+    if (campaigns.length) {
+      detail = 'Empty campaigns deleted too: ' + campaigns.map((c) => c.name).join(', ');
+    }
+  } else {
+    const char = await ctx.db.one<{ name: string; campaign_name: string }>(
+      'SELECT ch.name, cp.name AS campaign_name FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.user_id = ?',
+      [id],
+    );
+    if (char) {
+      detail = `${char.name} stays in ${char.campaign_name} without a login`;
+    }
+  }
+  await deleteLogin(ctx, user, detail);
+  return user;
 }

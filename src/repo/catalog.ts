@@ -101,3 +101,57 @@ export async function catalogPage(ctx: Ctx, f: CatalogFilters, page: number): Pr
     first: offset + 1,
   };
 }
+
+/** An item as the give and stock forms' suggestion list shows it. */
+export interface SuggestRow {
+  name: string;
+  weight: number;
+  price_cp: number;
+  category_id: number;
+  category: string;
+}
+
+const SUGGEST_SELECT = `SELECT i.name, i.weight, i.price_cp, i.category_id, cat.name AS category FROM items i
+                          JOIN categories cat ON cat.id = i.category_id`;
+
+/** Up to `limit` of one category's items A–Z, from `offset`, in the current campaign's system. */
+export async function suggestByCategory(ctx: Ctx, categoryId: number, offset: number, limit: number): Promise<SuggestRow[]> {
+  return ctx.db.all<SuggestRow>(`${SUGGEST_SELECT} WHERE i.category_id = ? AND i.ruleset = ? ORDER BY i.name, i.id LIMIT ${limit} OFFSET ${offset}`, [
+    categoryId,
+    await campaignRuleset(ctx),
+  ]);
+}
+
+/** The first dozen items A–Z whose names contain `search`, in the current campaign's system. */
+export async function suggestByName(ctx: Ctx, search: string): Promise<SuggestRow[]> {
+  return ctx.db.all<SuggestRow>(`${SUGGEST_SELECT} WHERE i.name LIKE ? ESCAPE '!' AND i.ruleset = ? ORDER BY i.name LIMIT 12`, [
+    likeContains(search),
+    await campaignRuleset(ctx),
+  ]);
+}
+
+/** Save a catalog item's fields. A blank description is stored as none. */
+export async function saveItem(
+  ctx: Ctx,
+  id: number,
+  item: { name: string; categoryId: number; weight: number; priceCp: number; description: string },
+): Promise<void> {
+  await ctx.db.run('UPDATE items SET name = ?, category_id = ?, weight = ?, price_cp = ?, description = ? WHERE id = ?', [
+    item.name,
+    item.categoryId,
+    item.weight,
+    item.priceCp,
+    item.description === '' ? null : item.description,
+    id,
+  ]);
+}
+
+/**
+ * Delete a catalog item, with the settled offers to sell and the loot lines already handed out that name it; the pack
+ * history keeps what was sold or given. Call inside a transaction.
+ */
+export async function deleteItem(ctx: Ctx, id: number): Promise<void> {
+  await ctx.db.run('DELETE FROM sales WHERE item_id = ?', [id]);
+  await ctx.db.run("DELETE FROM loot_items WHERE item_id = ? AND status <> 'open'", [id]);
+  await ctx.db.run('DELETE FROM items WHERE id = ?', [id]);
+}

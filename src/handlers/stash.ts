@@ -10,7 +10,7 @@ import { characterById, partyNames } from '../repo/characters.js';
 import { addToPartyStash, landedAs, lockedStackQty, partyPurse, partyStashRow, partyStashRows, stashToPack, stepStack, takeFromStack, type StashRow } from '../repo/inventory.js';
 import { categories } from '../repo/items.js';
 import { logParty } from '../repo/log.js';
-import { campaignSharesPurse, lockCampaign, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
+import { campaignSharesPurse, lockCampaign, postedCoinDelta, purseAfter, setPartyPurse, sharesPurse } from '../repo/purse.js';
 import { partyPurseForm, partyStashView } from '../views/dm/party-stash.js';
 import { inventoryBody, inventoryRow } from '../views/partials/pack.js';
 import { postedGive } from './give-form.js';
@@ -38,7 +38,7 @@ export async function dmPartyStashPurse(ctx: Ctx): Promise<void> {
     }
     const current = Number(campaign.purse_cp);
     const after = purseAfter(current, delta);
-    await ctx.db.run('UPDATE campaigns SET purse_cp = ? WHERE id = ?', [after, campaign.id]);
+    await setPartyPurse(ctx, Number(campaign.id), after);
     await logParty(ctx, Number(campaign.id), 'coin', { coinCp: after - current });
     return after;
   });

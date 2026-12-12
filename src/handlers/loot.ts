@@ -2,7 +2,6 @@
 
 import type { Ctx } from '../http/context.js';
 import { formList } from '../http/form.js';
-import { UserError } from '../lib/errors.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { partyNames } from '../repo/characters.js';
 import { categories } from '../repo/items.js';

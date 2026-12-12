@@ -1,12 +1,11 @@
 import type { Ctx } from '../http/context.js';
 import { DbError } from '../db/index.js';
 import { html } from '../lib/html.js';
-import { byteLength, now } from '../lib/text.js';
+import { byteLength } from '../lib/text.js';
 import { campaignId, currentCampaign } from '../repo/campaigns.js';
-import { characterById, charactersWithLoad } from '../repo/characters.js';
+import { addCharacter, characterById, charactersWithLoad, deleteCharacter, linkLogin } from '../repo/characters.js';
 import { sharesPurse } from '../repo/purse.js';
-import type { User } from '../repo/types.js';
-import { createLogin, deleteLogin, setPassword, usernameTaken } from '../repo/users.js';
+import { createLogin, deleteLogin, loginById, setPassword, usernameTaken } from '../repo/users.js';
 import { partyRow, partyView } from '../views/dm/party.js';
 
 /** Players' passwords are set by their DM, and can be shorter than staff ones. */
@@ -57,10 +56,7 @@ export async function dmPartyCreate(ctx: Ctx): Promise<void> {
       if (username !== '') {
         userId = await createLogin(ctx, username, password, 'player', `Player for ${name} in ${campaign}`);
       }
-      await ctx.db.run(
-        'INSERT INTO characters (campaign_id, user_id, name, class_label, coin_cp, carry_capacity, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)',
-        [id, userId, name, classLabel, Math.max(0, capacity), now()],
-      );
+      await addCharacter(ctx, { campaignId: id, userId, name, classLabel, carryCapacity: Math.max(0, capacity) });
     });
   } catch (e) {
     if (!(e instanceof DbError) || username === '' || !(await usernameTaken(ctx, username))) {
@@ -88,7 +84,7 @@ export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<vo
 
   if (char.user_id) {
     const login =
-      (await ctx.db.one<User>('SELECT id, username, role FROM users WHERE id = ?', [char.user_id])) ??
+      (await loginById(ctx, Number(char.user_id))) ??
       ctx.htmxFail(`${char.name}’s login was just deleted. Reload the page to give them a new one.`);
     await ctx.db.transaction(() => setPassword(ctx, login, password, `Reset by their DM, for ${char.name}`));
     ctx.toast(`Password updated for ${char.name}.`);
@@ -105,8 +101,7 @@ export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<vo
         const userId = await createLogin(ctx, username, password, 'player', `Player for ${char.name} in ${campaign}`);
         // Only link a character that still has no login, so a second submit racing this one can't leave the first
         // login behind with no character.
-        const linked = await ctx.db.run('UPDATE characters SET user_id = ? WHERE id = ? AND user_id IS NULL', [userId, char.id]);
-        if (linked.changes === 0) {
+        if (!(await linkLogin(ctx, Number(char.id), userId))) {
           throw new AlreadyLinked();
         }
       });
@@ -133,8 +128,8 @@ export async function dmPartyDelete(ctx: Ctx, characterId: number): Promise<void
   const char = (await characterById(ctx, characterId)) ?? (await ctx.abort(404, 'No such character.'));
   const campaign = await campaignName(ctx);
   await ctx.db.transaction(async () => {
-    await ctx.db.run('DELETE FROM characters WHERE id = ?', [char.id]);
-    const login = char.user_id ? await ctx.db.one<User>("SELECT id, username, role FROM users WHERE id = ? AND role = 'player'", [char.user_id]) : null;
+    await deleteCharacter(ctx, Number(char.id));
+    const login = char.user_id ? await loginById(ctx, Number(char.user_id), { role: 'player' }) : null;
     if (login) {
       await deleteLogin(ctx, login, `${char.name} left ${campaign}`);
     }

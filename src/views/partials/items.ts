@@ -4,6 +4,7 @@ import type { Ctx } from '../../http/context.js';
 import { html, join, raw, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
 import { fmtDecimal2, fmtWeight } from '../../lib/text.js';
+import type { SuggestRow } from '../../repo/catalog.js';
 import type { Category, Item } from '../../repo/types.js';
 
 /**
@@ -29,14 +30,6 @@ export function itemSuggest(ctx: Ctx, opts: { id: string; label: string; placeho
 }
 
 /** A catalog item as the suggestion list shows it. */
-export interface SuggestRow {
-  name: string;
-  weight: number;
-  price_cp: number;
-  category_id: number;
-  category: string;
-}
-
 /**
  * Options for the suggestion list: head (when browsing a category) above the rows, and "Show more…" when more says
  * where the next batch starts.

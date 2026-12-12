@@ -5,8 +5,7 @@ import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
-import { now } from '../lib/text.js';
-import { cartDetail, type CartDetail } from '../repo/carts.js';
+import { recentOrders } from '../repo/carts.js';
 import { characterById, playerNames } from '../repo/characters.js';
 import {
   carriedWeight,
@@ -25,7 +24,7 @@ import {
   type StackRow,
 } from '../repo/inventory.js';
 import { MAX_SALE_CP, sharesPurse, spendableCp } from '../repo/purse.js';
-import { saleDetail, saleList, settleSale, type SaleRow } from '../repo/sales.js';
+import { declineCounterOffer, offerForSale, saleDetail, saleList, type SaleRow, settleSale, withdrawSale } from '../repo/sales.js';
 import type { Character } from '../repo/types.js';
 import { carriedTotal } from '../views/partials/pack.js';
 import { packRow, packView, type PackStack } from '../views/player/pack.js';
@@ -44,16 +43,7 @@ async function otherPlayers(ctx: Ctx, charId: number) {
 export async function playerPack(ctx: Ctx): Promise<void> {
   const char = ctx.character;
   const charId = Number(char.id);
-  const orderIds = await ctx.db.all<{ id: number }>(
-    `SELECT c.id FROM carts c WHERE c.character_id = ? AND c.status IN ('submitted','approved','declined')
-      ORDER BY COALESCE(c.decided_at, c.submitted_at) DESC LIMIT 8`,
-    [charId],
-  );
-  const orders: CartDetail[] = [];
-  for (const { id } of orderIds) {
-    const order = await cartDetail(ctx, Number(id));
-    if (order) orders.push(order);
-  }
+  const orders = await recentOrders(ctx, charId);
   const rows = await withSellable(ctx, charId, await inventoryRows(ctx, charId));
   const shared = await sharesPurse(ctx);
   const mine = 'sa.character_id = ? AND ';
@@ -183,27 +173,8 @@ export async function packSell(ctx: Ctx, rowId: number): Promise<void> {
   if (price === null || price <= 0 || price > MAX_SALE_CP) {
     backToPack(ctx, 'Name your price, like “8 gp” or “1 gp 5 sp”.', 'error');
   }
-  const db = ctx.db;
   await ctx.orBack('/pack', () =>
-    db.transaction(async () => {
-      // Lock the stack first, so two offers sent at once can't both count the same items as free.
-      const held = await db.val('SELECT quantity FROM inventory WHERE id = ?' + db.forUpdate, [rowId]);
-      if (held == null) {
-        throw new UserError('That item is no longer in your pack.');
-      }
-      const free = Number(held) - ((await offeredQuantities(ctx, Number(char.id))).get(stackKey(Number(row.item_id), row.notes)) ?? 0);
-      if (free <= 0) {
-        throw new UserError(`All your ${row.name} are already on offer.`);
-      }
-      if (qty < 1 || qty > free) {
-        throw new UserError(free === 1 ? `You can offer 1 ${row.name}.` : `You can offer 1 to ${free} × ${row.name}.`);
-      }
-      await db.run(
-        `INSERT INTO sales (character_id, item_id, notes, quantity, asking_cp, status, player_note, created_at)
-         VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
-        [char.id, row.item_id, row.notes, qty, price, ctx.postStr('player_note', 500), now()],
-      );
-    }),
+    ctx.db.transaction(() => offerForSale(ctx, Number(char.id), { ...row, id: rowId }, qty, price, ctx.postStr('player_note', 500))),
   );
   backToPack(ctx, `Offered ${qty} × ${row.name} to your DM for ${coins(price)}. Nothing leaves your pack until it’s sold.`);
 }
@@ -212,8 +183,7 @@ export async function packSell(ctx: Ctx, rowId: number): Promise<void> {
 export async function packSaleWithdraw(ctx: Ctx, saleId: number): Promise<void> {
   const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
-  const { changes } = await ctx.db.run("DELETE FROM sales WHERE id = ? AND status = 'pending'", [saleId]);
-  if (!changes) {
+  if (!(await withdrawSale(ctx, saleId))) {
     backToPack(ctx, 'Your DM has already answered that offer.', 'error');
   }
   backToPack(ctx, `Withdrew your offer for the ${sale.name}.`);
@@ -237,8 +207,7 @@ export async function packSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
 export async function packSaleDecline(ctx: Ctx, saleId: number): Promise<void> {
   const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
-  const { changes } = await ctx.db.run("UPDATE sales SET status = 'declined', decided_at = ? WHERE id = ? AND status = 'countered'", [now(), saleId]);
-  if (!changes) {
+  if (!(await declineCounterOffer(ctx, saleId))) {
     backToPack(ctx, 'That counter-offer has been withdrawn or already settled.', 'error');
   }
   backToPack(ctx, `Turned down the offer for the ${sale.name}. It stays in your pack.`);

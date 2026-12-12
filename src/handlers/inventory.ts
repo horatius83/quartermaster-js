@@ -1,8 +1,7 @@
 import { headerJson, type Ctx } from '../http/context.js';
-import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
-import { coins, parsePrice } from '../lib/money.js';
-import { characterById, partyNames } from '../repo/characters.js';
+import { coins } from '../lib/money.js';
+import { characterById, partyNames, saveCharacterSheet } from '../repo/characters.js';
 import {
   addToInventory,
   landedAs,
@@ -16,11 +15,9 @@ import {
   takeFromStack,
   type PackRow,
 } from '../repo/inventory.js';
-import { campaignRuleset } from '../repo/campaigns.js';
-import { categories, categoryById, findOrCreateItem, itemByName, SERVICE_SLUG } from '../repo/items.js';
+import { categories } from '../repo/items.js';
 import { logInventory } from '../repo/log.js';
 import { lockPurse, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
-import type { Item } from '../repo/types.js';
 import { inventoryView } from '../views/dm/inventory.js';
 import { carriedTotal, characterSheet, inventoryBody, inventoryFilters, inventoryRow as inventoryRowView } from '../views/partials/pack.js';
 import { postedGive } from './give-form.js';
@@ -107,12 +104,11 @@ export async function dmInventorySheet(ctx: Ctx, characterId: number): Promise<v
     // While the party shares a purse, the coin is the party's (edited on the party stash page), so it's left alone.
     const current = Number(purse.char.coin_cp);
     const coin = purse.shared ? current : purseAfter(current, delta);
-    await ctx.db.run('UPDATE characters SET coin_cp = ?, class_label = ?, carry_capacity = ? WHERE id = ?', [
-      coin,
-      ctx.postStr('class_label', 100),
-      Math.max(0, ctx.postFloat('carry_capacity', Number(char.carry_capacity))),
-      characterId,
-    ]);
+    await saveCharacterSheet(ctx, characterId, {
+      coinCp: coin,
+      classLabel: ctx.postStr('class_label', 100),
+      carryCapacity: Math.max(0, ctx.postFloat('carry_capacity', Number(char.carry_capacity))),
+    });
     await logInventory(ctx, characterId, 'coin', { coinCp: coin - current });
     return purse.shared;
   });

@@ -4,6 +4,7 @@ import { campaignId } from './campaigns.js';
 import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
 import { now } from '../lib/text.js';
+import { offeredQuantities, OPEN_SALE_STATUSES, stackKey } from './inventory.js';
 import { logInventory } from './log.js';
 import { changePurse, lockPurse, MAX_PURSE_CP, PURSE_SQL } from './purse.js';
 import type { LoggedItem } from './types.js';
@@ -122,4 +123,65 @@ export function settleSale(ctx: Ctx, saleId: number, byPlayer: boolean, seenPric
     await changePurse(ctx, purse, price, 'sell', `For ${qty} × ${item.name}`, `For ${qty} × ${item.name}, sold by ${char.name}`);
     await db.run("UPDATE sales SET status = 'sold', sold_cp = ?, decided_at = ? WHERE id = ?", [price, now(), saleId]);
   });
+}
+
+/** Counter an offer still open, or change a counter-offer the player hasn't answered. False when it's settled already. */
+export async function counterSale(ctx: Ctx, saleId: number, offerCp: number, dmNote: string): Promise<boolean> {
+  const { changes } = await ctx.db.run(
+    `UPDATE sales SET status = 'countered', offer_cp = ?, dm_note = ?, countered_at = ? WHERE id = ? AND status IN ${OPEN_SALE_STATUSES}`,
+    [offerCp, dmNote, now(), saleId],
+  );
+  return changes > 0;
+}
+
+/** Turn down an offer still open, or take back a counter-offer. False when it's settled already. */
+export async function rejectSale(ctx: Ctx, saleId: number, dmNote: string): Promise<boolean> {
+  const { changes } = await ctx.db.run(
+    `UPDATE sales SET status = 'rejected', dm_note = ?, decided_at = ? WHERE id = ? AND status IN ${OPEN_SALE_STATUSES}`,
+    [dmNote, now(), saleId],
+  );
+  return changes > 0;
+}
+
+/**
+ * Offer `quantity` of a character's stack to the DM for `askingCp` the lot, refusing (UserError) more than isn't on offer
+ * already. Call inside a transaction.
+ */
+export async function offerForSale(
+  ctx: Ctx,
+  characterId: number,
+  row: { id: number; item_id: number; notes: string; name: string },
+  quantity: number,
+  askingCp: number,
+  playerNote: string,
+): Promise<void> {
+  // Lock the stack first, so two offers sent at once can't both count the same items as free.
+  const held = await ctx.db.val('SELECT quantity FROM inventory WHERE id = ?' + ctx.db.forUpdate, [row.id]);
+  if (held == null) {
+    throw new UserError('That item is no longer in your pack.');
+  }
+  const free = Number(held) - ((await offeredQuantities(ctx, characterId)).get(stackKey(Number(row.item_id), row.notes)) ?? 0);
+  if (free <= 0) {
+    throw new UserError(`All your ${row.name} are already on offer.`);
+  }
+  if (quantity < 1 || quantity > free) {
+    throw new UserError(free === 1 ? `You can offer 1 ${row.name}.` : `You can offer 1 to ${free} × ${row.name}.`);
+  }
+  await ctx.db.run(
+    `INSERT INTO sales (character_id, item_id, notes, quantity, asking_cp, status, player_note, created_at)
+     VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+    [characterId, row.item_id, row.notes, quantity, askingCp, playerNote, now()],
+  );
+}
+
+/** Take back an offer the DM hasn't answered. False when they have. */
+export async function withdrawSale(ctx: Ctx, saleId: number): Promise<boolean> {
+  const { changes } = await ctx.db.run("DELETE FROM sales WHERE id = ? AND status = 'pending'", [saleId]);
+  return changes > 0;
+}
+
+/** Turn down the DM's counter-offer. False when it's withdrawn or settled already. */
+export async function declineCounterOffer(ctx: Ctx, saleId: number): Promise<boolean> {
+  const { changes } = await ctx.db.run("UPDATE sales SET status = 'declined', decided_at = ? WHERE id = ? AND status = 'countered'", [now(), saleId]);
+  return changes > 0;
 }

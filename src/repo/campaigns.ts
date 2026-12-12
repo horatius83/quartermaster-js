@@ -5,9 +5,11 @@
 import { currentUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
 import { DbError } from '../db/index.js';
+import { UserError } from '../lib/errors.js';
 import { now } from '../lib/text.js';
 import { createItem, itemByName, setItemTags, withItemTags } from './items.js';
 import type { Campaign, CampaignSummary, Item } from './types.js';
+import { loginById, logUser } from './users.js';
 
 /** The systems a campaign can play, as stored → shown. A campaign's is chosen when it starts and never changes (but see settleCampaignSystem). */
 export const CAMPAIGN_RULESETS: Readonly<Record<string, string>> = {
@@ -171,4 +173,88 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
   }
   await db.run('UPDATE campaigns SET ruleset = ?, ruleset_open = 0 WHERE id = ?', [ruleset, campaign.id]);
   return copied;
+}
+
+/**
+ * At setup on an upgraded database, which has campaigns with no DM: hand them all to the new DM `ownerUserId`, and name
+ * the first `name`. Returns that first campaign, or null when there were none. Call inside a transaction.
+ */
+export async function adoptOwnerlessCampaigns(ctx: Ctx, ownerUserId: number, name: string): Promise<Campaign | null> {
+  const first = Number(await ctx.db.val('SELECT id FROM campaigns WHERE owner_user_id IS NULL ORDER BY id LIMIT 1'));
+  if (!first) return null;
+  await ctx.db.run('UPDATE campaigns SET owner_user_id = ? WHERE owner_user_id IS NULL', [ownerUserId]);
+  await ctx.db.run('UPDATE campaigns SET name = ? WHERE id = ?', [name, first]);
+  return ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ?', [first]);
+}
+
+export async function renameCampaign(ctx: Ctx, id: number, name: string): Promise<void> {
+  await ctx.db.run('UPDATE campaigns SET name = ? WHERE id = ?', [name, id]);
+}
+
+/** One of `ownerUserId`'s campaigns, locked inside a transaction, or null. */
+export function lockOwnCampaign(ctx: Ctx, id: number, ownerUserId: number): Promise<Campaign | null> {
+  return ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?' + ctx.db.forUpdate, [id, ownerUserId]);
+}
+
+/** Whether a campaign still has characters, stores, a party stash, a loot box or a haul not finished. */
+export async function campaignInUse(ctx: Ctx, id: number): Promise<boolean> {
+  const found = await ctx.db.val(
+    `SELECT 1 FROM characters WHERE campaign_id = ? UNION ALL SELECT 1 FROM stores WHERE campaign_id = ?
+     UNION ALL SELECT 1 FROM party_items WHERE campaign_id = ?
+     UNION ALL SELECT 1 FROM loot_box WHERE campaign_id = ? UNION ALL SELECT 1 FROM loot WHERE campaign_id = ? AND status <> 'done' LIMIT 1`,
+    [id, id, id, id, id],
+  );
+  return Boolean(found);
+}
+
+export async function campaignCount(ctx: Ctx, ownerUserId: number): Promise<number> {
+  return Number(await ctx.db.val('SELECT COUNT(*) FROM campaigns WHERE owner_user_id = ?', [ownerUserId]));
+}
+
+export async function deleteCampaign(ctx: Ctx, id: number): Promise<void> {
+  await ctx.db.run('DELETE FROM campaigns WHERE id = ?', [id]);
+}
+
+export interface CampaignOwnerRow {
+  id: number;
+  name: string;
+  owner_user_id: number | null;
+  character_count: number;
+}
+
+
+/** Every campaign in the install, with its DM and how many characters it has, for handing campaigns between DMs. */
+export function campaignOwners(ctx: Ctx): Promise<CampaignOwnerRow[]> {
+  return ctx.db.all<CampaignOwnerRow>(
+    `SELECT c.id, c.name, c.owner_user_id,
+            (SELECT COUNT(*) FROM characters ch WHERE ch.campaign_id = c.id) AS character_count
+       FROM campaigns c ORDER BY c.name, c.id`,
+  );
+}
+
+/**
+ * Hand a campaign, with its party, stores and history, to the DM `dmId`, logging it. Refuses (UserError) a campaign
+ * gone, a login that's no DM, and the DM who runs it already. Returns their names. Call inside a transaction.
+ */
+export async function handCampaignTo(ctx: Ctx, campaignId: number, dmId: number): Promise<{ campaign: string; dm: string }> {
+  const campaign = await ctx.db.one<{ id: number; name: string; owner_user_id: number | null; old_owner: string | null }>(
+    `SELECT c.id, c.name, c.owner_user_id, u.username AS old_owner
+       FROM campaigns c LEFT JOIN users u ON u.id = c.owner_user_id
+      WHERE c.id = ?` + ctx.db.forUpdate,
+    [campaignId],
+  );
+  if (!campaign) throw new UserError('That campaign is gone.');
+  const dm = await loginById(ctx, dmId, { role: 'dm', lock: true });
+  if (!dm) throw new UserError('Choose a DM to hand the campaign to.');
+  if (Number(campaign.owner_user_id) === Number(dm.id)) {
+    throw new UserError(`${dm.username} already runs ${campaign.name}.`);
+  }
+  await ctx.db.run('UPDATE campaigns SET owner_user_id = ? WHERE id = ?', [dm.id, campaignId]);
+  await logUser(ctx, 'move', Number(dm.id), dm.username, 'dm', `${campaign.name}, from ${campaign.old_owner !== null ? `DM ${campaign.old_owner}` : 'no DM'}`);
+  return { campaign: campaign.name, dm: dm.username };
+}
+
+/** The DM's other campaigns, for copying a store to. */
+export async function otherCampaigns(ctx: Ctx): Promise<{ id: number; name: string; ruleset: string }[]> {
+  return ctx.db.all('SELECT id, name, ruleset FROM campaigns WHERE owner_user_id = ? AND id <> ? ORDER BY name, id', [await ownerId(ctx), await campaignId(ctx)]);
 }

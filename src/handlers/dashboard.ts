@@ -1,5 +1,5 @@
 import type { Ctx } from '../http/context.js';
-import { campaignId, currentCampaign } from '../repo/campaigns.js';
+import { currentCampaign } from '../repo/campaigns.js';
 import { charactersWithLoad } from '../repo/characters.js';
 import { openRequestCount } from '../repo/counts.js';
 import { partyPurse } from '../repo/inventory.js';
@@ -7,23 +7,12 @@ import { sharesPurse } from '../repo/purse.js';
 import { DASHBOARD_REQUESTS_SHOWN, requestList } from '../repo/requests.js';
 import { saleList } from '../repo/sales.js';
 import { storesSummary } from '../repo/stores.js';
-import { dashboardView, type PendingCart } from '../views/dm/dashboard.js';
+import { dashboardView } from '../views/dm/dashboard.js';
+import { pendingCarts } from '../repo/carts.js';
 
 export async function dmDashboard(ctx: Ctx): Promise<void> {
   const characters = await charactersWithLoad(ctx);
-  const pending = await ctx.db.all<PendingCart>(
-    `SELECT c.id, ch.name AS character_name, s.name AS store_name, c.submitted_at,
-            COALESCE(SUM(ci.quantity * ci.unit_price_cp), 0) AS total_cp,
-            COALESCE(SUM(ci.quantity), 0) AS unit_count
-       FROM carts c
-       JOIN characters ch ON ch.id = c.character_id
-       JOIN stores s ON s.id = c.store_id
-       LEFT JOIN cart_items ci ON ci.cart_id = c.id
-      WHERE c.status = 'submitted' AND ch.campaign_id = ?
-      GROUP BY c.id, ch.name, s.name, c.submitted_at
-      ORDER BY c.submitted_at`,
-    [await campaignId(ctx)],
-  );
+  const pending = await pendingCarts(ctx);
   const stores = await storesSummary(ctx);
   const purse = await partyPurse(ctx);
   const partyCoin = purse.coin_cp + characters.reduce((sum, c) => sum + Number(c.coin_cp), 0);

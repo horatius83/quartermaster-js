@@ -2,23 +2,20 @@ import { DbError } from '../db/index.js';
 import { headerJson, type Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { parsePrice } from '../lib/money.js';
-import { charLength, filterTags, likeContains, parseTags } from '../lib/text.js';
+import { charLength, filterTags, parseTags } from '../lib/text.js';
 import { campaignRuleset, currentCampaign, rulesetLabel } from '../repo/campaigns.js';
-import { catalogItem, catalogPage, catalogRows, type CatalogFilters } from '../repo/catalog.js';
+import { catalogItem, catalogPage, catalogRows, deleteItem, saveItem, suggestByCategory, suggestByName, type CatalogFilters } from '../repo/catalog.js';
 import { allTags, categories, categoryById, createItem, itemByName, MAX_TAG_LENGTH, setItemTags } from '../repo/items.js';
 import { SRD_RULESETS, srdStatus } from '../repo/srd.js';
 import { adminExists } from '../repo/users.js';
 import { catalogBody, catalogRow, catalogTagFilter, catalogView } from '../views/dm/catalog.js';
-import { itemDetails, suggestOptions, type SuggestRow } from '../views/partials/items.js';
+import { itemDetails, suggestOptions } from '../views/partials/items.js';
 
 /**
  * Options for the item-name suggestion list on the give and stock forms (views/partials/items.ts). Typing searches the
  * whole catalog by name, a dozen at a time; browse=1 lists one category A–Z, in batches from offset.
  */
 export async function dmCatalogSuggest(ctx: Ctx): Promise<void> {
-  const select = `SELECT i.name, i.weight, i.price_cp, i.category_id, cat.name AS category FROM items i
-                    JOIN categories cat ON cat.id = i.category_id`;
-  const ruleset = await campaignRuleset(ctx);
   if (ctx.getStr('browse', 1) === '1') {
     const category = await categoryById(ctx, ctx.getInt('category_id', 11));
     if (!category) {
@@ -26,19 +23,14 @@ export async function dmCatalogSuggest(ctx: Ctx): Promise<void> {
     }
     const offset = Math.max(0, ctx.getInt('offset', 9));
     const batch = ctx.config.suggestBrowseMax;
-    const found = await ctx.db.all<SuggestRow>(`${select} WHERE i.category_id = ? AND i.ruleset = ? ORDER BY i.name, i.id LIMIT ${batch + 1} OFFSET ${offset}`, [
-      Number(category.id),
-      ruleset,
-    ]);
+    const found = await suggestByCategory(ctx, Number(category.id), offset, batch + 1);
     const rows = found.slice(0, batch);
     const head = offset === 0 ? (rows.length ? `${category.name}, A–Z` : `No ${category.name} items in the catalog yet.`) : undefined;
     const more = found.length > batch ? { offset: offset + batch, category: category.name } : undefined;
     ctx.fragment(suggestOptions(rows, { head, more }));
   }
   const search = ctx.getStr('item', 150);
-  const rows =
-    search === '' ? [] : await ctx.db.all<SuggestRow>(`${select} WHERE i.name LIKE ? ESCAPE '!' AND i.ruleset = ? ORDER BY i.name LIMIT 12`, [likeContains(search), ruleset]);
-  ctx.fragment(suggestOptions(rows));
+  ctx.fragment(suggestOptions(search === '' ? [] : await suggestByName(ctx, search)));
 }
 
 /**
@@ -152,14 +144,7 @@ export async function dmCatalogUpdate(ctx: Ctx, id: number): Promise<void> {
   const tags = ctx.body.tags !== undefined ? postedTags(ctx) : item.tags;
   const tagsChanged = tags.join('\n') !== item.tags.join('\n');
   await ctx.db.transaction(async () => {
-    await ctx.db.run('UPDATE items SET name = ?, category_id = ?, weight = ?, price_cp = ?, description = ? WHERE id = ?', [
-      name,
-      catId,
-      Math.max(0, ctx.postFloat('weight')),
-      price,
-      description === '' ? null : description,
-      id,
-    ]);
+    await saveItem(ctx, id, { name, categoryId: catId, weight: Math.max(0, ctx.postFloat('weight')), priceCp: price, description });
     if (tagsChanged) {
       await setItemTags(ctx, id, tags);
     }
@@ -184,11 +169,7 @@ export async function dmCatalogDelete(ctx: Ctx, id: number): Promise<void> {
     ctx.htmxFail(`${item.name} is in a pack, a party stash, a store, a cart, an open offer to sell, loot still to hand out or the loot box, so it can’t be deleted.`);
   }
   // Settled offers to sell, and loot lines already handed out, go with it; the pack history keeps what was sold or given.
-  await ctx.db.transaction(async () => {
-    await ctx.db.run('DELETE FROM sales WHERE item_id = ?', [id]);
-    await ctx.db.run("DELETE FROM loot_items WHERE item_id = ? AND status <> 'open'", [id]);
-    await ctx.db.run('DELETE FROM items WHERE id = ?', [id]);
-  });
+  await ctx.db.transaction(() => deleteItem(ctx, id));
   if (item.tags.length) {
     refreshTagFilter(ctx);
   }

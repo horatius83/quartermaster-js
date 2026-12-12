@@ -100,6 +100,11 @@ export function lockCampaign(ctx: Ctx, id: number): Promise<Campaign | null> {
   return ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ?' + ctx.db.forUpdate, [id]);
 }
 
+/** Set the coin in a campaign's party purse. */
+export async function setPartyPurse(ctx: Ctx, campaignId: number, cp: number): Promise<void> {
+  await ctx.db.run('UPDATE campaigns SET purse_cp = ? WHERE id = ?', [cp, campaignId]);
+}
+
 /** The purse lockPurse() locked: the character, whether their campaign shares its purse, and the coin that counts. */
 export interface LockedPurse {
   char: Character;
