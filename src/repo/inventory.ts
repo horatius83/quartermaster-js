@@ -259,8 +259,12 @@ export function packToPack(ctx: Ctx, row: PackRow, toId: number, qty: number | n
 
 /**
  * Lock a pack to change its stacks: its campaign, then its character, the order everything that moves items locks them
- * in. Call inside a transaction, before locking a stack. Even a change to one stack needs it: writing the history locks
- * both rows too (its foreign keys), so one that held only the stack could deadlock with a cart approved at that moment.
+ * in. Call inside a transaction, before locking a stack.
+ *
+ * Even a change to one stack needs it. Its history entry's campaign_id and character_id are foreign keys, and MySQL
+ * checks one by taking a shared lock on the row it points to, which waits while another transaction holds that row. A
+ * cart being approved holds both while it fills the pack, so a change that held only the stack, then wrote its entry,
+ * could wait on the approval while the approval waited on the stack: a deadlock, which MySQL ends by failing one.
  */
 async function lockPack(ctx: Ctx, campaign: number, characterId: number): Promise<void> {
   await lockCampaign(ctx, campaign);
@@ -268,29 +272,33 @@ async function lockPack(ctx: Ctx, campaign: number, characterId: number): Promis
 }
 
 /**
- * Take one from a pack stack (from inventoryRow()) or add one, as − and + do, logging it. With `keepOffered`, items on
- * offer to sell can't be taken. Returns how many it holds now; at 0 the stack is gone.
+ * Add `delta` to a pack stack (from inventoryRow()), negative to take some away, as − and + do, logging the change.
+ * Taking more than it holds empties it; with `keepOffered`, as for its player, that's refused, and so is taking what's
+ * on offer to sell. Returns how many it holds now; at 0 the stack is gone.
  */
-export function stepPack(ctx: Ctx, row: PackRow, delta: 1 | -1, keepOffered = false): Promise<number> {
+export function stepPack(ctx: Ctx, row: PackRow, delta: number, keepOffered = false): Promise<number> {
   return ctx.db.transaction(async () => {
     const id = Number(row.id);
     await lockPack(ctx, Number(row.campaign_id), Number(row.character_id));
     const held = await lockedStackQty(ctx, 'inventory', id);
-    if (delta < 0 && keepOffered && (await notOffered(ctx, row)) < 1) {
-      throw new UserError(`All your ${row.name} are on offer to sell.`);
+    if (delta < 0 && keepOffered) {
+      const free = await notOffered(ctx, row);
+      if (-delta > free) {
+        throw new UserError(free > 0 ? `You can use up to ${free} × ${row.name}.` : `All your ${row.name} are on offer to sell.`);
+      }
     }
     const left = await stepStack(ctx, 'inventory', id, delta, held);
-    await logInventory(ctx, Number(row.character_id), 'adjust', { item: row, qty: delta, notes: row.notes });
+    await logInventory(ctx, Number(row.character_id), 'adjust', { item: row, qty: left - held, notes: row.notes });
     return left;
   });
 }
 
 /**
- * Put one of an item back in a pack whose last one its player used with −, as when they pick their arrows up after a
+ * Put `qty` of an item back in a pack whose last one its player used with −, as when they pick their arrows up after a
  * fight. That has to be the latest thing the history says happened to it, and by the signed-in player, so it can't bring
  * back what the DM took away or what was since sold or handed over. If the pack has some again, it's the same as +.
  */
-export function putBackInPack(ctx: Ctx, char: { id: number; campaign_id: number }, itemId: number, notes: string): Promise<void> {
+export function putBackInPack(ctx: Ctx, char: { id: number; campaign_id: number }, itemId: number, notes: string, qty: number): Promise<void> {
   const db = ctx.db;
   const charId = Number(char.id);
   return db.transaction(async () => {
@@ -307,8 +315,8 @@ export function putBackInPack(ctx: Ctx, char: { id: number; campaign_id: number 
     if (!item) {
       throw new UserError('You have none of those to put back.');
     }
-    await addToInventory(ctx, charId, itemId, 1, notes);
-    await logInventory(ctx, charId, 'adjust', { item, qty: 1, notes });
+    await addToInventory(ctx, charId, itemId, qty, notes);
+    await logInventory(ctx, charId, 'adjust', { item, qty, notes });
   });
 }
 

@@ -8,7 +8,7 @@ import { html } from '../lib/html.js';
 import { coins } from '../lib/money.js';
 import { campaignId } from '../repo/campaigns.js';
 import { characterById, partyNames } from '../repo/characters.js';
-import { addToPartyStash, partyPurse, partyStashRow, partyStashRows, stashToPack, stepStack, takeFromStack, type StashRow } from '../repo/inventory.js';
+import { addToPartyStash, lockedStackQty, partyPurse, partyStashRow, partyStashRows, stashToPack, stepStack, takeFromStack, type StashRow } from '../repo/inventory.js';
 import { categories } from '../repo/items.js';
 import { logParty } from '../repo/log.js';
 import { campaignSharesPurse, lockCampaign, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
@@ -76,13 +76,14 @@ async function stashRowOr404(ctx: Ctx, rowId: number): Promise<StashRow> {
 export async function dmStashQty(ctx: Ctx, rowId: number): Promise<void> {
   await requireDm(ctx);
   const row = await stashRowOr404(ctx, rowId);
-  const delta = ctx.postInt('delta') >= 0 ? 1 : -1;
+  const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
   const left = await orFail(ctx, () =>
     ctx.db.transaction(async () => {
-      // Before the stack, as everything that moves items does: writing the history locks the campaign too.
+      // The campaign before the stack, as everything that moves items locks them: see lockPack in repo/inventory.ts.
       await lockCampaign(ctx, Number(row.campaign_id));
-      const n = await stepStack(ctx, 'party_items', rowId, delta);
-      await logParty(ctx, Number(row.campaign_id), 'adjust', { item: row, qty: delta, notes: row.notes });
+      const held = await lockedStackQty(ctx, 'party_items', rowId);
+      const n = await stepStack(ctx, 'party_items', rowId, delta, held);
+      await logParty(ctx, Number(row.campaign_id), 'adjust', { item: row, qty: n - held, notes: row.notes });
       return n;
     }),
   );

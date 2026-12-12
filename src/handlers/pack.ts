@@ -107,12 +107,11 @@ async function packRowFragment(ctx: Ctx, char: Character, row: StackRow): Promis
   ctx.fragment(html`${packRow(ctx, stack!, await sharesPurse(ctx), await otherPlayers(ctx, charId))}${carriedTotal(char, await carriedWeight(ctx, charId))}`);
 }
 
-/** − or + on a stack: use one, or put one back. A stack used up stays on the page at 0, so one can still go back. */
+/** − or + on a stack: use some, or put some back. A stack used up stays on the page at 0, so some can still go back. */
 export async function packQty(ctx: Ctx, rowId: number): Promise<void> {
   const char = await requirePlayer(ctx);
   const row = await ownStack(ctx, char, rowId);
-  const posted = ctx.postInt('delta');
-  const delta = posted === 1 ? 1 : posted === -1 ? -1 : await ctx.abort(400, 'Use one or put one back at a time.');
+  const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
   const left = await orBack(ctx, () => stepPack(ctx, row, delta, true));
   await packRowFragment(ctx, char, { ...row, quantity: left });
 }
@@ -120,9 +119,13 @@ export async function packQty(ctx: Ctx, rowId: number): Promise<void> {
 /** + on a stack that − used up: its row is gone from the pack, so the item and notes say what to put back. */
 export async function packPutBack(ctx: Ctx): Promise<void> {
   const char = await requirePlayer(ctx);
+  const qty = ctx.postDelta() ?? 0;
+  if (qty < 1) {
+    ctx.htmxFail('Put back a whole number of them.');
+  }
   const itemId = ctx.postInt('item_id');
   const notes = ctx.postStr('notes');
-  await orBack(ctx, () => putBackInPack(ctx, char, itemId, notes));
+  await orBack(ctx, () => putBackInPack(ctx, char, itemId, notes, qty));
   const row = (await inventoryRows(ctx, Number(char.id))).find((r) => Number(r.item_id) === itemId && r.notes === notes);
   if (!row) {
     backToPack(ctx, 'That item is no longer in your pack.', 'error');

@@ -154,11 +154,11 @@ export async function dmInventorySheet(ctx: Ctx, characterId: number): Promise<v
 ${carriedTotal(saved, await carriedWeight(ctx, characterId))}`);
 }
 
-/** − or + on a pack's stack. Answers with the row (or nothing, once it's gone) and the new total. */
+/** − or + on a pack's stack, by as many as were tapped. Answers with the row (or nothing, once it's gone) and the new total. */
 export async function dmInvQty(ctx: Ctx, rowId: number): Promise<void> {
   await requireDm(ctx);
   const row = await packRowOr404(ctx, rowId);
-  const delta = ctx.postInt('delta') >= 0 ? 1 : -1;
+  const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
   const newQty = await orFail(ctx, () => stepPack(ctx, row, delta));
   const characterId = Number(row.character_id);
   const now = newQty > 0 ? await inventoryRow(ctx, rowId) : null;

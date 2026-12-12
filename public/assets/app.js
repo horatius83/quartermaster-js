@@ -452,47 +452,65 @@ htmx.onLoad((elt) => {
   }
 });
 
-// − / + on a pack or stash row (qtyCell in src/views/player/pack.ts, inventoryRow in src/views/partials/pack.ts). Each
-// reply replaces the row, buttons and all, and htmx drops what was tapped on the old ones: shooting three arrows with
-// three quick taps would use one. So taps made while a row waits for its reply are held, then made on the row that
-// replaces it, which also takes over the keyboard's focus. A reply with no row (the stack is gone, or an error) ends them.
-const steppedRows = new Map(); // row → the taps held for it, each the button's place in the row
-const stepButtons = (row) => [...row.querySelectorAll('.stepper .round-btn')];
-function steppedRow(elt) {
-  const button = elt?.closest?.('.stepper .round-btn[hx-target="closest tr"]');
-  return button ? button.closest('tr') : null;
+// − / + steppers (stepper in src/views/partials/common.ts). A tap shows its change straight away; the taps are sent as
+// one change once they stop for STEP_WAIT_MS. Each reply redraws the buttons, so this is also what keeps quick taps from
+// being lost, and the history gets one entry for them. Taps made while a change is on its way are kept for the
+// stepper's next drawing, found by its key, and sent after it. A reply that changes nothing (a refusal) puts the count
+// back as it was drawn.
+const STEP_WAIT_MS = 500;
+const steps = new Map(); // key → { pending, timer, sending }
+const stepperFor = (key) => [...document.querySelectorAll('.stepper[data-step-key]')].find((s) => s.dataset.stepKey === key);
+function showStep(key) {
+  const stepper = stepperFor(key);
+  if (!stepper) return;
+  const output = stepper.querySelector('output');
+  const shown = Number(output.dataset.count) + (steps.get(key)?.pending ?? 0);
+  output.textContent = String(shown);
+  const less = stepper.querySelector('[data-step="-1"]');
+  if (shown <= Number(stepper.dataset.stepMin)) less.setAttribute('aria-disabled', 'true');
+  else less.removeAttribute('aria-disabled');
 }
-document.addEventListener('htmx:confirm', (evt) => {
-  const held = steppedRows.get(steppedRow(evt.detail.elt));
-  if (!held) return;
-  evt.preventDefault();
-  held.push(stepButtons(steppedRow(evt.detail.elt)).indexOf(evt.detail.elt));
+function sendStep(key) {
+  const state = steps.get(key);
+  const stepper = stepperFor(key);
+  if (!state || state.sending) return;
+  if (!stepper || state.pending === 0) {
+    steps.delete(key);
+    showStep(key);
+    return;
+  }
+  const values = { ...JSON.parse(stepper.dataset.stepVals || '{}'), delta: state.pending };
+  const focused = [...stepper.querySelectorAll('[data-step]')].indexOf(document.activeElement);
+  state.pending = 0;
+  state.sending = true;
+  htmx
+    .ajax('POST', stepper.dataset.stepUrl, { source: stepper, target: stepper.closest(stepper.dataset.stepTarget), swap: 'outerHTML', values })
+    .finally(() => {
+      state.sending = false;
+      // The buttons were drawn again; give the keyboard's focus back to the one it was on.
+      const now = stepperFor(key);
+      if (now && focused >= 0 && !now.contains(document.activeElement)) now.querySelectorAll('[data-step]')[focused]?.focus({ preventScroll: true });
+      showStep(key);
+      if (state.pending === 0) steps.delete(key);
+      else state.timer = setTimeout(() => sendStep(key), STEP_WAIT_MS);
+    });
+}
+document.addEventListener('click', (evt) => {
+  const button = evt.target.closest?.('.stepper [data-step]');
+  if (!button || button.getAttribute('aria-disabled') === 'true') return;
+  const key = button.closest('.stepper').dataset.stepKey;
+  const state = steps.get(key) ?? { pending: 0, timer: 0, sending: false };
+  steps.set(key, state);
+  state.pending += Number(button.dataset.step);
+  showStep(key);
+  clearTimeout(state.timer);
+  state.timer = setTimeout(() => sendStep(key), STEP_WAIT_MS);
 });
-document.addEventListener('htmx:beforeRequest', (evt) => {
-  const row = steppedRow(evt.detail.elt);
-  if (!row) return;
-  const held = [];
-  const { xhr } = evt.detail;
-  steppedRows.set(row, held);
-  xhr.qmStepped = true;
-  xhr.addEventListener('loadend', () => {
-    steppedRows.delete(row);
-    const now = xhr.qmRow;
-    if (!now) return;
-    if (xhr.qmFocus >= 0 && document.activeElement === document.body) stepButtons(now)[xhr.qmFocus]?.focus({ preventScroll: true });
-    if (!held.length) return;
-    // The new row isn't wired up until the swap settles, so do that now. The first tap sends a request, and the rest are
-    // held again for its reply.
-    htmx.process(now);
-    for (const i of held) stepButtons(now)[i]?.click();
-  });
-});
-document.addEventListener('htmx:beforeSwap', (evt) => {
-  const { xhr, target } = evt.detail;
-  if (xhr.qmStepped) xhr.qmFocus = stepButtons(target).indexOf(document.activeElement);
-});
-document.addEventListener('htmx:afterSwap', (evt) => {
-  if (evt.detail.xhr?.qmStepped && evt.target.matches?.('tr')) evt.detail.xhr.qmRow = evt.target;
+// A stepper drawn while taps wait to go (a reply came back) shows them.
+htmx.onLoad((elt) => {
+  for (const stepper of elt.querySelectorAll?.('.stepper[data-step-key]') ?? []) {
+    if (steps.has(stepper.dataset.stepKey)) showStep(stepper.dataset.stepKey);
+  }
 });
 
 document.addEventListener('reset', (evt) => {

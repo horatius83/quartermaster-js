@@ -3,14 +3,14 @@
 // the whole page, except − / +, which redraw only their row.
 
 import type { Ctx } from '../../http/context.js';
-import { html, join, raw, type Html } from '../../lib/html.js';
+import { html, join, type Html } from '../../lib/html.js';
 import { coinParts, coins, numberFormat } from '../../lib/money.js';
 import { fmtWeight } from '../../lib/text.js';
 import type { CartDetail } from '../../repo/carts.js';
 import { bundleOf, type StackRow } from '../../repo/inventory.js';
 import type { SaleRow } from '../../repo/sales.js';
 import type { Character } from '../../repo/types.js';
-import { categoryTag } from '../partials/common.js';
+import { categoryTag, stepper } from '../partials/common.js';
 import { carriedTotal, type NamedCharacter } from '../partials/pack.js';
 
 /** A stack in the pack, with how many of it aren't on offer to sell. */
@@ -48,9 +48,9 @@ function itemCell(r: StackRow): Html {
 }
 
 /**
- * How many a stack holds, with − and + to use one or put one back. A bundle ("Arrows (20)") has a button to unpack one
- * instead: − on it would use up all 20. Once − has used up the stack, + names the item, as its row is gone. With none to
- * use, − does nothing; it's aria-disabled rather than disabled so it keeps the keyboard's focus.
+ * How many a stack holds, with − and + to use some or put some back, down to what's on offer to sell. A bundle
+ * ("Arrows (20)") has a button to unpack one instead: − on it would use up all 20. Once − has used up the stack, + names
+ * the item, as its row is gone; the stepper's key is the item, so taps carry over to the row that comes back.
  */
 function qtyCell(ctx: Ctx, r: PackStack): Html {
   const id = Number(r.id);
@@ -67,18 +67,15 @@ function qtyCell(ctx: Ctx, r: PackStack): Html {
                     : ''
                 }</div></td>`;
   }
-  const url = ctx.url(`/pack/${id}/qty`);
-  const plusUrl = qty > 0 ? url : ctx.url('/pack/put-back');
-  const plusVals = JSON.stringify(qty > 0 ? { delta: 1 } : { item_id: Number(r.item_id), notes: r.notes });
-  const use = Number(r.sellable) > 0 ? html` hx-post="${url}" hx-vals='{"delta": -1}' hx-target="closest tr" hx-swap="outerHTML"` : raw(' aria-disabled="true"');
-  return html`<td>
-                <div class="stepper">
-                  <button class="round-btn" type="button" aria-label="Use one ${r.name}"${use}>−</button>
-                  <output>${qty}</output>
-                  <button class="round-btn" type="button" aria-label="Put back one ${r.name}"
-                    hx-post="${plusUrl}" hx-vals="${plusVals}" hx-target="closest tr" hx-swap="outerHTML">+</button>
-                </div>
-              </td>`;
+  return html`<td>${stepper({
+    key: `pack-${Number(r.item_id)}-${r.notes}`,
+    url: ctx.url(qty > 0 ? `/pack/${id}/qty` : '/pack/put-back'),
+    vals: qty > 0 ? {} : { item_id: Number(r.item_id), notes: r.notes },
+    target: 'tr',
+    count: qty,
+    min: qty - Number(r.sellable),
+    labels: [`Use one ${r.name}`, `Put back one ${r.name}`],
+  })}</td>`;
 }
 
 /** A stack in the pack. One − has just used up is drawn once more with a quantity of 0, until the page is next loaded. */

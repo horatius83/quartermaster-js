@@ -7,7 +7,7 @@ import { fmtWeight, namedWithNotes } from '../../lib/text.js';
 import type { CartDetail } from '../../repo/carts.js';
 import { SERVICE_SLUG } from '../../repo/items.js';
 import type { Store, Ware } from '../../repo/stores.js';
-import { categoryTag } from '../partials/common.js';
+import { categoryTag, stepper } from '../partials/common.js';
 
 export interface WaresView {
   store: Pick<Store, 'id' | 'name' | 'blurb'>;
@@ -115,13 +115,7 @@ export function shopCart(ctx: Ctx, p: { store: Pick<Store, 'id' | 'name'>; cart:
           ${
             waiting
               ? html`<span class="muted">${qty} ×</span>`
-              : html`<span class="stepper">
-              <button class="round-btn" style="width:32px;height:32px" type="button" aria-label="One fewer ${label}"
-                hx-post="${u}" hx-vals='{"delta": -1}' hx-target="#cart" hx-swap="outerHTML">−</button>
-              <output style="min-width:24px;font-size:18px">${qty}</output>
-              <button class="round-btn" style="width:32px;height:32px" type="button" aria-label="One more ${label}"
-                hx-post="${u}" hx-vals='{"delta": 1}' hx-target="#cart" hx-swap="outerHTML">+</button>
-            </span>`
+              : stepper({ key: `line-${Number(l.id)}`, url: u, target: '#cart', count: qty, labels: [`One fewer ${label}`, `One more ${label}`], small: true })
           }
           <span class="nowrap" style="min-width:64px;text-align:right">${coins(qty * Number(l.unit_price_cp))}</span>
         </li>`;

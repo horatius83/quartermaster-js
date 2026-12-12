@@ -6,7 +6,7 @@ import { coinParts, coins } from '../../lib/money.js';
 import { fmtWeight } from '../../lib/text.js';
 import type { StackRow } from '../../repo/inventory.js';
 import type { Category, Character } from '../../repo/types.js';
-import { categoryTag } from './common.js';
+import { categoryTag, stepper } from './common.js';
 
 export interface NamedCharacter {
   id: number;
@@ -39,15 +39,7 @@ export function inventoryRow(ctx: Ctx, r: StackRow, opts: { characters: NamedCha
     }
   </td>
   <td>${categoryTag(r.category, r.category_slug)}</td>
-  <td>
-    <div class="stepper">
-      <button class="round-btn" type="button" aria-label="Remove one ${r.name}"
-        hx-post="${base}/qty" hx-vals='{"delta": -1}' hx-target="closest tr" hx-swap="outerHTML">−</button>
-      <output>${qty}</output>
-      <button class="round-btn" type="button" aria-label="Add one ${r.name}"
-        hx-post="${base}/qty" hx-vals='{"delta": 1}' hx-target="closest tr" hx-swap="outerHTML">+</button>
-    </div>
-  </td>
+  <td>${stepper({ key: (stash ? 'stash-' : 'inv-') + id, url: base + '/qty', target: 'tr', count: qty, labels: [`Remove one ${r.name}`, `Add one ${r.name}`] })}</td>
   <td class="nowrap">${fmtWeight(Number(r.weight) * qty)}</td>
   <td class="nowrap">${coins(Number(r.price_cp))}</td>
   <td class="right nowrap">

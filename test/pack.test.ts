@@ -143,17 +143,17 @@ describe('using things up', () => {
   const log = () => t.conn.all("SELECT item_name, actor_name, action, quantity FROM inventory_log WHERE action = 'adjust' ORDER BY id");
 
   it('takes one away and puts one back, redrawing the row and the total', async () => {
-    expect((await player.get('/pack')).text).toContain('aria-label="Use one Ruby"');
+    expect((await player.get('/pack')).text).toContain(`data-step-key="pack-${ruby}-cut" data-step-url="/pack/${stack}/qty"`);
     let res = await step(stack, -1);
     expect(res.status).toBe(200);
     expect(res.text).toContain(`<tr id="pack-row-${stack}">`);
-    expect(res.text).toContain('<output>2</output>');
+    expect(res.text).toContain('<output data-count="2">2</output>');
     expect(res.text).toContain('max="2" value="2"');
     expect(res.text).toContain('id="carried" class="muted right" style="margin:0" hx-swap-oob="true"');
     expect(res.text).toContain('<strong style="color:var(--ink)">1 lb</strong>');
     await step(stack, -1);
     res = await step(stack, 1);
-    expect(res.text).toContain('<output>2</output>');
+    expect(res.text).toContain('<output data-count="2">2</output>');
     expect(Number(await t.conn.val('SELECT quantity FROM inventory WHERE id = ?', [stack]))).toBe(2);
     expect(await log()).toEqual([
       { item_name: 'Ruby', actor_name: 'bryn', action: 'adjust', quantity: -2 },
@@ -166,22 +166,27 @@ describe('using things up', () => {
     await t.conn.run('UPDATE inventory SET quantity = 1, notes = ? WHERE id = ?', [notes, stack]);
     let res = await step(stack, -1);
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory'))).toBe(0);
-    expect(res.text).toContain('<output>0</output>');
+    expect(res.text).toContain('<output data-count="0">0</output>');
     expect(res.text).toContain('Used up');
     // − keeps its place for the keyboard, but asks for nothing.
     expect(res.text).toContain('aria-label="Use one Ruby" aria-disabled="true">−</button>');
-    expect(res.text).toContain('hx-post="/pack/put-back"');
-    const vals = /hx-post="\/pack\/put-back" hx-vals="([^"]*)"/.exec(res.text)![1]!;
-    const form = JSON.parse(vals.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#039;', "'").replaceAll('&amp;', '&'));
+    // The key stays the item's, so taps made on the way carry over to the stack + brings back.
+    const unescape = (v: string) => v.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#039;', "'").replaceAll('&amp;', '&');
+    const [, key, url, vals] = /data-step-key="([^"]*)" data-step-url="([^"]*)" data-step-vals="([^"]*)"/.exec(res.text)!;
+    expect([unescape(key!), url]).toEqual([`pack-${ruby}-${notes}`, '/pack/put-back']);
+    const form = JSON.parse(unescape(vals!));
     expect(form).toEqual({ item_id: ruby, notes });
-    res = await hxPost(player, '/pack/put-back', { ...form });
-    expect(res.text).toContain('<output>1</output>');
-    expect(await t.conn.all('SELECT character_id, item_id, quantity, notes FROM inventory')).toEqual([{ character_id: bryn, item_id: ruby, quantity: 1, notes }]);
+    res = await hxPost(player, '/pack/put-back', { ...form, delta: '2' });
+    expect(res.text).toContain('<output data-count="2">2</output>');
+    expect(await t.conn.all('SELECT character_id, item_id, quantity, notes FROM inventory')).toEqual([{ character_id: bryn, item_id: ruby, quantity: 2, notes }]);
+    for (const delta of ['', '-1', '0']) {
+      expect(toastsOf(await hxPost(player, '/pack/put-back', { ...form, delta }))).toEqual([{ message: 'Put back a whole number of them.', kind: 'error' }]);
+    }
   });
 
   it('puts back only what this character used up', async () => {
     const sword = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Vorpal sword', 1, 3, 100)")).insertId;
-    for (const form of [{ item_id: sword, notes: '' }, { item_id: ruby, notes: 'uncut' }, {}]) {
+    for (const form of [{ item_id: sword, notes: '', delta: '1' }, { item_id: ruby, notes: 'uncut', delta: '1' }, { delta: '1' }]) {
       const res = await hxPost(player, '/pack/put-back', form);
       expect(res.headers['hx-redirect']).toBe('/pack');
       expect(toasts((await player.follow(res)).text)).toContain('You have none of those to put back.');
@@ -191,7 +196,7 @@ describe('using things up', () => {
 
   it('doesn’t put back what the DM took away, or what went elsewhere since', async () => {
     const refused = async () => {
-      const res = await hxPost(player, '/pack/put-back', { item_id: ruby, notes: 'cut' });
+      const res = await hxPost(player, '/pack/put-back', { item_id: ruby, notes: 'cut', delta: '1' });
       expect(toasts((await player.follow(res)).text)).toContain('You have none of those to put back.');
     };
     // Bryn uses two and the DM takes the last with their own −.
@@ -210,14 +215,26 @@ describe('using things up', () => {
   });
 
   it('puts one more back when the pack has some again', async () => {
-    const res = await hxPost(player, '/pack/put-back', { item_id: ruby, notes: 'cut' });
+    const res = await hxPost(player, '/pack/put-back', { item_id: ruby, notes: 'cut', delta: '1' });
     expect(res.text).toContain(`<tr id="pack-row-${stack}">`);
-    expect(res.text).toContain('<output>4</output>');
+    expect(res.text).toContain('<output data-count="4">4</output>');
   });
 
-  it('refuses anything but one at a time', async () => {
-    for (const form of [{}, { delta: 'abc' }, { delta: '0' }, { delta: '5' }, { delta: '-2' }]) {
-      expect(toastsOf(await hxPost(player, `/pack/${stack}/qty`, form))).toEqual([{ message: 'Use one or put one back at a time.', kind: 'error' }]);
+  it('takes several taps as one change, and no more than there are', async () => {
+    let res = await step(stack, -2);
+    expect(res.text).toContain('<output data-count="1">1</output>');
+    res = await step(stack, 5);
+    expect(res.text).toContain('<output data-count="6">6</output>');
+    expect(toasts((await player.follow(await step(stack, -7))).text)).toContain('You can use up to 6 × Ruby.');
+    expect(await log()).toEqual([
+      { item_name: 'Ruby', actor_name: 'bryn', action: 'adjust', quantity: -2 },
+      { item_name: 'Ruby', actor_name: 'bryn', action: 'adjust', quantity: 5 },
+    ]);
+  });
+
+  it('refuses a change that isn’t a whole number', async () => {
+    for (const form of [{}, { delta: 'abc' }, { delta: '0' }, { delta: '1.5' }, { delta: '2000' }]) {
+      expect(toastsOf(await hxPost(player, `/pack/${stack}/qty`, form))).toEqual([{ message: 'Change the count by a whole number.', kind: 'error' }]);
     }
     expect(Number(await t.conn.val('SELECT quantity FROM inventory WHERE id = ?', [stack]))).toBe(3);
   });
@@ -225,7 +242,8 @@ describe('using things up', () => {
   it('keeps what is on offer, and leaves other packs alone', async () => {
     await packPost(`/pack/${stack}/sell`, { quantity: '2', price: '60 gp' });
     const used = await step(stack, -1);
-    expect(used.text).toContain('<output>2</output>');
+    expect(used.text).toContain('<output data-count="2">2</output>');
+    expect(used.text).toContain('data-step-min="2"');
     expect(used.text).toContain('aria-label="Use one Ruby" aria-disabled="true">−</button>');
     const refused = await step(stack, -1);
     expect(toasts((await player.follow(refused)).text)).toContain('All your Ruby are on offer to sell.');
@@ -285,7 +303,7 @@ describe('unpacking a bundle', () => {
     // The next bundle goes on the same stack, and one arrow is one arrow.
     await packPost(`/pack/${quiver}/unpack`);
     const loose = Number(await t.conn.val("SELECT inv.id FROM inventory inv JOIN items i ON i.id = inv.item_id WHERE i.name = 'Arrows'"));
-    expect((await hxPost(player, `/pack/${loose}/qty`, { delta: '-1' })).text).toContain('<output>39</output>');
+    expect((await hxPost(player, `/pack/${loose}/qty`, { delta: '-1' })).text).toContain('<output data-count="39">39</output>');
     expect(await pack()).toEqual([{ name: 'Arrows', quantity: 39, notes: 'silvered' }]);
   });
 
