@@ -163,22 +163,22 @@ describe('adjusting a cart before approving it', () => {
     expect(res.text).not.toContain('Rope');
   });
 
-  it('haggles a price for this cart alone, and puts it back at the shelf price', async () => {
+  it('haggles a price for this cart alone, and puts it back at the listed price', async () => {
     let res = await hxPost(dm, `/dm/cart-items/${swordLine}/price`, { price: '12 gp' });
     expect(toastsOf(res)).toEqual([{ message: 'Longsword now costs 12 gp each, in this cart only.', kind: 'ok' }]);
-    expect(res.text).toContain('· shelf price 15 gp');
+    expect(res.text).toContain('· listed at 15 gp');
     expect(await t.conn.one('SELECT unit_price_cp, list_price_cp FROM cart_items WHERE id = ?', [swordLine])).toEqual({ unit_price_cp: 1200, list_price_cp: 1500 });
     expect(Number(await t.conn.val('SELECT price_cp FROM store_stock WHERE item_id = 1'))).toBe(1500);
 
     const approve = await hxPost(dm, `/dm/carts/${cart}/approve`, { seen: await signature() });
     expect(toastsOf(approve)[0]!.message).toBe('Approved. Bryn paid 27 gp.');
-    expect(await t.conn.val("SELECT detail FROM inventory_log WHERE item_name = 'Longsword'")).toBe('Bought at The Rusty Anvil, for 12 gp each (shelf price 15 gp)');
+    expect(await t.conn.val("SELECT detail FROM inventory_log WHERE item_name = 'Longsword'")).toBe('Bought at The Rusty Anvil, for 12 gp each (listed at 15 gp)');
   });
 
-  it('puts a blank price back at the shelf’s', async () => {
+  it('puts a blank price back at the listed one', async () => {
     await hxPost(dm, `/dm/cart-items/${swordLine}/price`, { price: '12 gp' });
     const res = await hxPost(dm, `/dm/cart-items/${swordLine}/price`, { price: '' });
-    expect(toastsOf(res)).toEqual([{ message: 'Longsword is back at its shelf price, 15 gp each.', kind: 'ok' }]);
+    expect(toastsOf(res)).toEqual([{ message: 'Longsword is back at its listed price, 15 gp each.', kind: 'ok' }]);
     expect(await t.conn.one('SELECT unit_price_cp, list_price_cp FROM cart_items WHERE id = ?', [swordLine])).toEqual({ unit_price_cp: 1500, list_price_cp: null });
   });
 

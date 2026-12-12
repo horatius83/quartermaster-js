@@ -28,7 +28,7 @@ function filteredHref(base: string, cat: string, tags: readonly string[]): strin
   return query === '' ? base : `${base}?${query}`;
 }
 
-/** A store's wares, with the category and tag chips that filter them. */
+/** A store's wares, those on sale first, with the category and tag chips that filter them. */
 export function shopWares(ctx: Ctx, p: WaresView): Html {
   const { store, wares, catsHere, cat, tags, tagsHere } = p;
   const base = ctx.url(`/shop/${Number(store.id)}`);
@@ -41,11 +41,11 @@ export function shopWares(ctx: Ctx, p: WaresView): Html {
     const href = filteredHref(base, cat, picked ? tags.filter((t) => t !== tag) : [...tags, tag]);
     return html`<a class="chip chip-sm" href="${href}" hx-get="${href}" hx-target="#wares" hx-swap="outerHTML" hx-push-url="true"${picked ? raw(' aria-current="true"') : ''}>${tag}</a>`;
   });
-  const cards = wares.map((w) => {
+  const card = (w: WaresView['wares'][number]) => {
     const soldOut = w.quantity !== null && Number(w.quantity) <= 0;
     return html`<article class="card ware">
         ${categoryTag(w.category, w.category_slug)}
-        <h2 class="card-title">${w.name}</h2>
+        ${w.on_sale ? html`<h3 class="card-title">${w.name}</h3>` : html`<h2 class="card-title">${w.name}</h2>`}
         ${w.notes !== '' ? html`<p class="muted" style="margin:-4px 0 0">${w.notes}</p>` : ''}
         ${
           (w.description ?? '') !== ''
@@ -61,13 +61,19 @@ export function shopWares(ctx: Ctx, p: WaresView): Html {
           <span>${w.quantity === null ? 'Plenty' : soldOut ? 'Sold out' : `${Number(w.quantity)} left`}</span>
         </div>
         <div class="ware-foot">
-          <span class="price">${coins(Number(w.price_cp))}</span>
+          ${
+            w.was_cp !== null
+              ? html`<span><span class="price">${coins(Number(w.price_cp))}</span> <span class="price-was">was <s>${coins(w.was_cp)}</s></span></span>`
+              : html`<span class="price">${coins(Number(w.price_cp))}</span>`
+          }
           <button class="btn btn-dark" type="button"${attr('disabled', soldOut)}
             hx-post="${ctx.url(`/shop/${Number(store.id)}/add`)}" hx-vals='{"stock_id": ${Number(w.id)}}'
             hx-target="#cart" hx-swap="outerHTML" aria-label="Add ${namedWithNotes(w.name, w.notes)} to cart">Add to cart</button>
         </div>
       </article>`;
-  });
+  };
+  const onSale = wares.filter((w) => w.on_sale);
+  const others = wares.filter((w) => !w.on_sale);
   // Each chip's link is built from what's showing now, so a second click before the page updates is ignored rather
   // than losing the first.
   return html`<div id="wares" class="card-stack" style="gap:16px">
@@ -87,9 +93,23 @@ export function shopWares(ctx: Ctx, p: WaresView): Html {
       : ''
   }
   </div>
-  <div class="grid-cards" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
-    ${join(cards, '\n    ')}
-  </div>
+  ${
+    onSale.length
+      ? html`<section class="on-sale-shelf" aria-labelledby="on-sale-h">
+    <h2 id="on-sale-h">On sale</h2>
+    <div class="grid-cards">
+    ${join(onSale.map(card), '\n    ')}
+    </div>
+  </section>`
+      : ''
+  }
+  ${
+    others.length
+      ? html`<div class="grid-cards" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
+    ${join(others.map(card), '\n    ')}
+  </div>`
+      : ''
+  }
   ${wares.length ? '' : html`<div class="card empty">${tags.length ? 'Nothing here has all of those tags.' : 'The shelves are bare right now.'}</div>`}
 </div>`;
 }
@@ -108,7 +128,7 @@ export function shopCart(ctx: Ctx, p: { store: Pick<Store, 'id' | 'name'>; cart:
           <span class="name">${l.name}${l.notes !== '' ? html`<br><span class="muted small">${l.notes}</span>` : ''}
             ${
               l.list_price_cp !== null
-                ? html`<br><span class="muted small">${coins(Number(l.unit_price_cp))} each · shelf price ${coins(Number(l.list_price_cp))}</span>`
+                ? html`<br><span class="muted small">${coins(Number(l.unit_price_cp))} each · listed at ${coins(Number(l.list_price_cp))}</span>`
                 : ''
             }
           </span>
