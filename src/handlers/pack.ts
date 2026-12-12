@@ -133,12 +133,12 @@ export async function packPutBack(ctx: Ctx): Promise<void> {
   await packRowFragment(ctx, char, row);
 }
 
-/** Open one bundle, such as "Arrows (20)", so its pieces can be used one at a time. */
+/** Open bundles, such as "Arrows (20)", that were put in the pack before bundles went in as their pieces. */
 export async function packUnpack(ctx: Ctx, rowId: number): Promise<void> {
   const char = await requirePlayer(ctx);
   const row = await ownStack(ctx, char, rowId);
-  const { name, size } = await orBack(ctx, () => unpackBundle(ctx, row));
-  backToPack(ctx, `Unpacked ${row.name}: ${size} × ${name} to use one at a time.`);
+  const { name, qty, bundle } = await orBack(ctx, () => unpackBundle(ctx, row));
+  backToPack(ctx, `Unpacked ${bundle}: ${qty} × ${name} to use one at a time.`);
 }
 
 /** Put some of a pack stack in the party stash, for anyone in the party to take. Items on offer to sell stay. */

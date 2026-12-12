@@ -254,7 +254,7 @@ describe('using things up', () => {
   });
 });
 
-describe('unpacking a bundle', () => {
+describe('bundles of ammunition', () => {
   let arrows: number;
   let quiver: number;
 
@@ -285,23 +285,19 @@ describe('unpacking a bundle', () => {
     expect(page).not.toContain('aria-label="Use one Arrows (20)"');
   });
 
-  it('turns one bundle into single items, sharing out its price and weight', async () => {
-    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('Unpacked Arrows (20): 20 × Arrows to use one at a time.');
-    expect(await pack()).toEqual([
-      { name: 'Arrows (20)', quantity: 1, notes: 'silvered' },
-      { name: 'Arrows', quantity: 20, notes: 'silvered' },
-    ]);
+  it('unpacks the bundles a pack held from before, sharing out their price and weight', async () => {
+    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('Unpacked 2 × Arrows (20): 40 × Arrows to use one at a time.');
+    expect(await pack()).toEqual([{ name: 'Arrows', quantity: 40, notes: 'silvered' }]);
     expect(
       await t.conn.one("SELECT i.ruleset, i.weight, i.price_cp, i.description, c.slug, t.tag FROM items i JOIN categories c ON c.id = i.category_id JOIN item_tags t ON t.item_id = i.id WHERE i.name = 'Arrows'"),
     ).toEqual({ ruleset: '5e', weight: 0.05, price_cp: 5, description: 'Pointy.', slug: 'ammunition', tag: 'ranged' });
     expect(await t.conn.all("SELECT item_name, quantity, detail FROM inventory_log WHERE action = 'unpack' ORDER BY id")).toEqual([
-      { item_name: 'Arrows (20)', quantity: -1, detail: 'Into 20 × Arrows' },
-      { item_name: 'Arrows', quantity: 20, detail: 'From Arrows (20)' },
+      { item_name: 'Arrows (20)', quantity: -2, detail: 'Into 40 × Arrows' },
+      { item_name: 'Arrows', quantity: 40, detail: 'From 2 × Arrows (20)' },
     ]);
     expect((await player.get('/history')).text).toContain('Unpacked');
 
-    // The next bundle goes on the same stack, and one arrow is one arrow.
-    await packPost(`/pack/${quiver}/unpack`);
+    // One arrow is one arrow.
     const loose = Number(await t.conn.val("SELECT inv.id FROM inventory inv JOIN items i ON i.id = inv.item_id WHERE i.name = 'Arrows'"));
     expect((await hxPost(player, `/pack/${loose}/qty`, { delta: '-1' })).text).toContain('<output data-count="39">39</output>');
     expect(await pack()).toEqual([{ name: 'Arrows', quantity: 39, notes: 'silvered' }]);
@@ -316,9 +312,10 @@ describe('unpacking a bundle', () => {
   it('uses the single item the catalog already has, unless it’s a service', async () => {
     const own = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'arrows', 3, 0.1, 7)")).insertId;
     await t.conn.run("UPDATE items SET category_id = (SELECT id FROM categories WHERE slug = 'service') WHERE id = ?", [own]);
-    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('arrows is a service in the catalog, so the Arrows (20) can’t be unpacked.');
+    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('Arrows is a service in the catalog, so the Arrows (20) can’t be unpacked.');
+    expect(await pack()).toEqual([{ name: 'Arrows (20)', quantity: 2, notes: 'silvered' }]);
     await t.conn.run('UPDATE items SET category_id = 3 WHERE id = ?', [own]);
-    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('Unpacked Arrows (20): 20 × arrows to use one at a time.');
+    expect(await packPost(`/pack/${quiver}/unpack`)).toContain('Unpacked 2 × Arrows (20): 40 × arrows to use one at a time.');
     expect(await t.conn.one('SELECT weight, price_cp FROM items WHERE id = ?', [own])).toEqual({ weight: 0.1, price_cp: 7 });
   });
 
@@ -329,6 +326,39 @@ describe('unpacking a bundle', () => {
     expect(await packPost(`/pack/${quiver}/unpack`)).toContain('All of those are on offer to sell.');
     expect(await pack()).toEqual([{ name: 'Arrows (20)', quantity: 2, notes: 'silvered' }]);
     expect(await t.conn.val("SELECT 1 FROM items WHERE name = 'Arrows'")).toBeNull();
+  });
+
+  it('go in a pack or the stash as their single pieces, and the history says what they came as', async () => {
+    await t.conn.run('DELETE FROM inventory WHERE id = ?', [quiver]);
+    const log = () => t.conn.all('SELECT action, item_name, quantity, detail FROM inventory_log ORDER BY id');
+
+    // The DM gives some.
+    const given = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Arrows (20)', quantity: '2' }, { 'HX-Target': 'inv-body' });
+    expect(toastsOf(given)[0]!.message).toBe('Gave 40 × Arrows to Bryn.');
+    expect(await pack()).toEqual([{ name: 'Arrows', quantity: 40, notes: '' }]);
+    expect(await log()).toEqual([{ action: 'give', item_name: 'Arrows', quantity: 40, detail: 'As 2 × Arrows (20)' }]);
+
+    // Bryn buys some more, and they join the same stack.
+    const store = (await t.conn.run("INSERT INTO stores (campaign_id, name, kind, is_open, created_at) VALUES (1, 'The Fletcher', 'Bows', 1, '2026-01-01 00:00:00')")).insertId;
+    await t.conn.run("INSERT INTO store_stock (store_id, item_id, notes, price_cp, quantity) VALUES (?, ?, '', 100, NULL)", [store, arrows]);
+    const cart = (
+      await t.conn.run("INSERT INTO carts (character_id, store_id, status, created_at, submitted_at) VALUES (?, ?, 'submitted', '2026-01-01', '2026-01-01')", [bryn, store])
+    ).insertId;
+    await t.conn.run("INSERT INTO cart_items (cart_id, item_id, notes, quantity, unit_price_cp) VALUES (?, ?, '', 1, 80)", [cart, arrows]);
+    await t.conn.run('UPDATE cart_items SET list_price_cp = 100');
+    const seen = JSON.parse(/hx-vals='([^']*)'/.exec((await dm.get('/dm/carts')).text)![1]!.replaceAll('&quot;', '"')).seen;
+    expect(toastsOf(await hxPost(dm, `/dm/carts/${cart}/approve`, { seen }))[0]!.message).toBe('Approved. Bryn paid 8 sp.');
+    expect(await pack()).toEqual([{ name: 'Arrows', quantity: 60, notes: '' }]);
+    expect((await log()).filter((e) => e.action === 'purchase' && e.item_name)).toEqual([
+      { action: 'purchase', item_name: 'Arrows', quantity: 20, detail: 'Bought at The Fletcher, as 1 × Arrows (20), for 8 sp each (shelf price 1 gp)' },
+    ]);
+
+    // The party stash, too.
+    await t.conn.run('UPDATE campaigns SET shared_purse = 1');
+    await dm.get('/dm/party-stash');
+    expect(toastsOf(await hxPost(dm, '/dm/party-stash/give', { item: 'arrows (20)', quantity: '1' }))[0]!.message).toBe('Put 20 × Arrows in the party stash.');
+    expect(await t.conn.all('SELECT i.name, pi.quantity FROM party_items pi JOIN items i ON i.id = pi.item_id')).toEqual([{ name: 'Arrows', quantity: 20 }]);
+    expect(await t.conn.val("SELECT COUNT(*) FROM items WHERE name = 'Arrows'")).toBe(1);
   });
 });
 

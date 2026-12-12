@@ -8,7 +8,7 @@ import { html } from '../lib/html.js';
 import { coins } from '../lib/money.js';
 import { campaignId } from '../repo/campaigns.js';
 import { characterById, partyNames } from '../repo/characters.js';
-import { addToPartyStash, lockedStackQty, partyPurse, partyStashRow, partyStashRows, stashToPack, stepStack, takeFromStack, type StashRow } from '../repo/inventory.js';
+import { addToPartyStash, landedAs, lockedStackQty, partyPurse, partyStashRow, partyStashRows, stashToPack, stepStack, takeFromStack, type StashRow } from '../repo/inventory.js';
 import { categories } from '../repo/items.js';
 import { logParty } from '../repo/log.js';
 import { campaignSharesPurse, lockCampaign, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
@@ -58,12 +58,13 @@ export async function dmPartyStashGive(ctx: Ctx): Promise<void> {
   }
   const [item, qty, notes] = await postedGive(ctx);
   const id = await campaignId(ctx);
-  await ctx.db.transaction(async () => {
+  const landed = await ctx.db.transaction(async () => {
     await lockCampaign(ctx, id);
-    await addToPartyStash(ctx, id, Number(item.id), qty, notes);
-    await logParty(ctx, id, 'give', { item: { item_id: Number(item.id), name: item.name }, qty, notes });
+    const landed = await addToPartyStash(ctx, id, Number(item.id), qty, notes);
+    await logParty(ctx, id, 'give', { item: landed, qty: landed.qty, notes, detail: landedAs(landed) });
+    return landed;
   });
-  ctx.toast(`Put ${qty} × ${item.name} in the party stash.`);
+  ctx.toast(`Put ${landed.qty} × ${landed.name} in the party stash.`);
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#give-form' } }));
   ctx.fragment(inventoryBody(ctx, { rows: await partyStashRows(ctx), others: await partyNames(ctx), stash: true, filtered: false, shared: true }));
 }

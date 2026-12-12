@@ -6,6 +6,7 @@ import { coins, parsePrice } from '../lib/money.js';
 import { characterById, partyNames } from '../repo/characters.js';
 import {
   addToInventory,
+  landedAs,
   carriedWeight,
   inventoryRow,
   inventoryRows,
@@ -116,12 +117,13 @@ export async function dmInventoryGive(ctx: Ctx, characterId: number): Promise<vo
   await requireDm(ctx);
   const char = await characterOr404(ctx, characterId);
   const [item, qty, notes] = await postedGive(ctx);
-  await ctx.db.transaction(async () => {
-    await addToInventory(ctx, characterId, Number(item.id), qty, notes);
-    await logInventory(ctx, characterId, 'give', { item: { item_id: Number(item.id), name: item.name }, qty, notes });
+  const landed = await ctx.db.transaction(async () => {
+    const landed = await addToInventory(ctx, characterId, Number(item.id), qty, notes);
+    await logInventory(ctx, characterId, 'give', { item: landed, qty: landed.qty, notes, detail: landedAs(landed) });
+    return landed;
   });
 
-  ctx.toast(`Gave ${qty} × ${item.name} to ${char.name}.`);
+  ctx.toast(`Gave ${landed.qty} × ${landed.name} to ${char.name}.`);
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#give-form' } }));
   await inventoryFragmentWithTotal(ctx, characterId);
 }

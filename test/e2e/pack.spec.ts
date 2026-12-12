@@ -63,3 +63,23 @@ test('taps still waiting go before a form sent straight after them', async ({ pa
   await expect(toasts(page)).toContainText('Offered 1 × Potion of Healing');
   await expect(count(page, 'Rations (1 day)')).toHaveText('5');
 });
+
+test('arrows bought by the bundle go in the pack as single arrows', async ({ page }) => {
+  await signIn(page, 'bryn');
+  await page.getByRole('link', { name: 'Fletcher’s Rest' }).click();
+  await page.getByRole('button', { name: 'Add Arrows (20) to cart' }).click();
+  await page.locator('#cart').getByRole('button', { name: 'Send to DM for approval' }).click();
+  await expect(page.locator('#cart')).toContainText('Waiting on your DM.');
+
+  await signInAsDm(page);
+  await page.goto('/dm/carts');
+  await page.locator('article', { hasText: 'Bryn Ashvale' }).getByRole('button', { name: 'Approve' }).click();
+  await expect(toasts(page)).toContainText('Bryn Ashvale paid 1 gp');
+
+  await signIn(page, 'bryn');
+  await page.goto('/pack');
+  await expect(count(page, 'Arrows')).toHaveText('20');
+  await expect(page.locator('tbody')).not.toContainText('Arrows (20)');
+  await use(page, 'Arrows').click();
+  await expect(count(page, 'Arrows')).toHaveText('19');
+});

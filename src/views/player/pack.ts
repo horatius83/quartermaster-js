@@ -48,8 +48,9 @@ function itemCell(r: StackRow): Html {
 }
 
 /**
- * How many a stack holds, with − and + to use some or put some back, down to what's on offer to sell. A bundle
- * ("Arrows (20)") has a button to unpack one instead: − on it would use up all 20. Once − has used up the stack, + names
+ * How many a stack holds, with − and + to use some or put some back, down to what's on offer to sell. Bundles of
+ * ammunition ("Arrows (20)") go in a pack as their single pieces, but one put there before that has a button to unpack
+ * them instead: − on it would use up all 20. Once − has used up the stack, + names
  * the item, as its row is gone; the stepper's key is the item, so taps carry over to the row that comes back.
  */
 function qtyCell(ctx: Ctx, r: PackStack): Html {
@@ -62,7 +63,7 @@ function qtyCell(ctx: Ctx, r: PackStack): Html {
                   Number(r.sellable) > 0
                     ? html`<form method="post" action="${ctx.url(`/pack/${id}/unpack`)}">
                   ${ctx.csrfField()}
-                  <button class="link-btn" type="submit" aria-label="Unpack one ${r.name} into ${bundle.size} single ${bundle.single}">Unpack one</button>
+                  <button class="link-btn" type="submit" aria-label="Unpack ${r.name} into single ${bundle.single}">Unpack</button>
                 </form>`
                     : ''
                 }</div></td>`;

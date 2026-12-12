@@ -17,7 +17,7 @@ import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
 import { clip, now } from '../lib/text.js';
 import { campaignId } from './campaigns.js';
-import { addToInventory, type StackRow } from './inventory.js';
+import { addToInventory, asLanded, type StackRow } from './inventory.js';
 import { logInventory, logParty } from './log.js';
 import { campaignSharesPurse, lockCampaign, MAX_PURSE_CP } from './purse.js';
 import type { Campaign } from './types.js';
@@ -416,8 +416,8 @@ async function giveLine(ctx: Ctx, loot: Loot, line: OpenLine, shares: LootShare[
     if (quantity > left) {
       throw new Error(`Giving ${quantity} of ${left} left of loot item ${line.id}`);
     }
-    await addToInventory(ctx, Number(id), Number(line.item_id), quantity, line.notes);
-    await logInventory(ctx, Number(id), 'loot', { item: line, qty: quantity, notes: line.notes, detail: 'From ' + loot.name });
+    const landed = await addToInventory(ctx, Number(id), Number(line.item_id), quantity, line.notes);
+    await logInventory(ctx, Number(id), 'loot', { item: landed, qty: landed.qty, notes: line.notes, detail: asLanded('From ' + loot.name, landed) });
     left -= quantity;
     if (left === 0) {
       await db.run("UPDATE loot_items SET quantity = ?, status = 'given', given_to = ?, given_name = ?, decided_at = ? WHERE id = ?", [quantity, id, name, now(), line.id]);
@@ -727,9 +727,9 @@ export async function lootBoxToPack(ctx: Ctx, rowId: number, characterId: number
       throw new UserError('Pick who should receive it.');
     }
     await ctx.db.run('DELETE FROM loot_box WHERE id = ?', [rowId]);
-    await addToInventory(ctx, Number(char.id), Number(row.item_id), Number(row.quantity), row.notes);
-    await logInventory(ctx, Number(char.id), 'loot', { item: row, qty: Number(row.quantity), notes: row.notes, detail: 'From the loot box' });
-    return [Number(row.quantity), row.name, char.name];
+    const landed = await addToInventory(ctx, Number(char.id), Number(row.item_id), Number(row.quantity), row.notes);
+    await logInventory(ctx, Number(char.id), 'loot', { item: landed, qty: landed.qty, notes: row.notes, detail: asLanded('From the loot box', landed) });
+    return [landed.qty, landed.name, char.name];
   });
 }
 

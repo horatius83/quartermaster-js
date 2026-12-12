@@ -85,35 +85,81 @@ export async function carriedWeight(ctx: Ctx, characterId: number): Promise<numb
   );
 }
 
-/** Add items to a character's pack, stacking onto an existing row with the same item and notes. */
-export async function addToInventory(ctx: Ctx, characterId: number, itemId: number, qty: number, notes = ''): Promise<void> {
-  const existing = await ctx.db.one<{ id: number }>('SELECT id FROM inventory WHERE character_id = ? AND item_id = ? AND notes = ?', [
-    characterId,
-    itemId,
-    notes,
-  ]);
-  if (existing) {
-    await ctx.db.run('UPDATE inventory SET quantity = quantity + ? WHERE id = ?', [qty, existing.id]);
-  } else {
-    await ctx.db.run('INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (?, ?, ?, ?)', [characterId, itemId, qty, notes]);
-  }
+/**
+ * What went in when items were added to a pack or the party stash: a bundle of ammunition goes in as its single pieces
+ * (see landing()). `bundle` says what it came as, such as "2 × Arrows (20)", or is null when it went in as it is.
+ */
+export interface Landed {
+  item_id: number;
+  name: string;
+  qty: number;
+  bundle: string | null;
+}
+
+/** "From the loot box", and what it came as when that was a bundle: "From the loot box, as 1 × Arrows (20)". */
+export function asLanded(detail: string, landed: Landed): string {
+  return landed.bundle ? `${detail}, as ${landed.bundle}` : detail;
+}
+
+/** What it came as, for an entry with nothing else to say: "As 1 × Arrows (20)", or nothing. */
+export function landedAs(landed: Landed): string | undefined {
+  return landed.bundle ? 'As ' + landed.bundle : undefined;
 }
 
 /**
- * Add items to a campaign's party stash, stacking onto a stack with the same item and notes, as addToInventory() does.
- * Call with the campaign locked (lockCampaign), so two at once can't each start a stack of the same thing.
+ * What `qty` × an item are once they're in a pack or the stash. A bundle of ammunition, such as "Arrows (20)", is its
+ * single pieces, so the party holds 20 × "Arrows" to use one at a time, never a bundle to open. Call inside a
+ * transaction: the single item goes in the catalog the first time.
  */
-export async function addToPartyStash(ctx: Ctx, campaign: number, itemId: number, qty: number, notes = ''): Promise<void> {
-  const existing = await ctx.db.one<{ id: number }>('SELECT id FROM party_items WHERE campaign_id = ? AND item_id = ? AND notes = ?', [
-    campaign,
-    itemId,
+async function landing(ctx: Ctx, itemId: number, qty: number): Promise<Landed> {
+  const item = await ctx.db.one<Item & { category_slug: string }>(
+    'SELECT i.*, c.slug AS category_slug FROM items i JOIN categories c ON c.id = i.category_id WHERE i.id = ?',
+    [itemId],
+  );
+  const bundle = item ? bundleOf(item) : null;
+  const single = bundle ? await singleItem(ctx, item!, bundle.single, bundle.size) : null;
+  if (!item || !bundle || !single) {
+    return { item_id: itemId, name: item?.name ?? '', qty, bundle: null };
+  }
+  return { item_id: Number(single.id), name: single.name, qty: qty * bundle.size, bundle: `${qty} × ${item.name}` };
+}
+
+/**
+ * Add items to a character's pack, stacking onto a stack with the same item and notes. A bundle of ammunition goes in
+ * as its single pieces (landing()), so log what this returns. Call inside a transaction.
+ */
+export async function addToInventory(ctx: Ctx, characterId: number, itemId: number, qty: number, notes = ''): Promise<Landed> {
+  const landed = await landing(ctx, itemId, qty);
+  const existing = await ctx.db.one<{ id: number }>('SELECT id FROM inventory WHERE character_id = ? AND item_id = ? AND notes = ?', [
+    characterId,
+    landed.item_id,
     notes,
   ]);
   if (existing) {
-    await ctx.db.run('UPDATE party_items SET quantity = quantity + ? WHERE id = ?', [qty, existing.id]);
+    await ctx.db.run('UPDATE inventory SET quantity = quantity + ? WHERE id = ?', [landed.qty, existing.id]);
   } else {
-    await ctx.db.run('INSERT INTO party_items (campaign_id, item_id, quantity, notes) VALUES (?, ?, ?, ?)', [campaign, itemId, qty, notes]);
+    await ctx.db.run('INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (?, ?, ?, ?)', [characterId, landed.item_id, landed.qty, notes]);
   }
+  return landed;
+}
+
+/**
+ * Add items to a campaign's party stash, as addToInventory() adds them to a pack. Call with the campaign locked
+ * (lockCampaign), so two at once can't each start a stack of the same thing.
+ */
+export async function addToPartyStash(ctx: Ctx, campaign: number, itemId: number, qty: number, notes = ''): Promise<Landed> {
+  const landed = await landing(ctx, itemId, qty);
+  const existing = await ctx.db.one<{ id: number }>('SELECT id FROM party_items WHERE campaign_id = ? AND item_id = ? AND notes = ?', [
+    campaign,
+    landed.item_id,
+    notes,
+  ]);
+  if (existing) {
+    await ctx.db.run('UPDATE party_items SET quantity = quantity + ? WHERE id = ?', [landed.qty, existing.id]);
+  } else {
+    await ctx.db.run('INSERT INTO party_items (campaign_id, item_id, quantity, notes) VALUES (?, ?, ?, ?)', [campaign, landed.item_id, landed.qty, notes]);
+  }
+  return landed;
 }
 
 /** The current campaign's party purse (coin_cp) and how many stacks its stash holds (stacks). */
@@ -200,9 +246,9 @@ export function packToStash(ctx: Ctx, row: PackRow, qty: number | null, keepOffe
     const most = keepOffered ? await notOffered(ctx, row) : null;
     const moved = await takeFromStack(ctx, 'inventory', Number(row.id), qty, most);
     const from = await packOwner(ctx, row);
-    await addToPartyStash(ctx, campaign, Number(row.item_id), moved, row.notes);
+    const landed = await addToPartyStash(ctx, campaign, Number(row.item_id), moved, row.notes);
     await logInventory(ctx, Number(from.id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To the party stash' });
-    await logParty(ctx, campaign, 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From ' + from.name });
+    await logParty(ctx, campaign, 'move_in', { item: landed, qty: landed.qty, notes: row.notes, detail: asLanded('From ' + from.name, landed) });
     return moved;
   });
 }
@@ -250,9 +296,9 @@ export function packToPack(ctx: Ctx, row: PackRow, toId: number, qty: number | n
     const most = keepOffered ? await notOffered(ctx, row) : null;
     const moved = await takeFromStack(ctx, 'inventory', Number(row.id), qty, most);
     const from = await packOwner(ctx, row);
-    await addToInventory(ctx, Number(to.id), Number(row.item_id), moved, row.notes);
+    const landed = await addToInventory(ctx, Number(to.id), Number(row.item_id), moved, row.notes);
     await logInventory(ctx, Number(from.id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To ' + to.name });
-    await logInventory(ctx, Number(to.id), 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From ' + from.name });
+    await logInventory(ctx, Number(to.id), 'move_in', { item: landed, qty: landed.qty, notes: row.notes, detail: asLanded('From ' + from.name, landed) });
     return moved;
   });
 }
@@ -335,57 +381,57 @@ export function bundleOf(item: { name: string; category_slug: string }): { singl
 }
 
 /**
- * The catalog item for one piece of a bundle, added to the bundle's system the first time one is unpacked, with an even
- * share of the bundle's price and weight. They're rounded to what the catalog holds, a whole cp and 0.01 lb, but never
- * to nothing. An item the catalog already has under that name is used as it is. Call inside a transaction.
+ * The catalog item for one piece of a bundle, added to the bundle's system the first time one goes in a pack or the
+ * stash, with an even share of the bundle's price and weight. They're rounded to what the catalog holds, a whole cp and
+ * 0.01 lb, but never to nothing. An item the catalog already has under that name is used as it is, unless it's a
+ * service: then null, and the bundle stays a bundle. Call inside a transaction.
  */
-async function singleItem(ctx: Ctx, bundle: Item, single: string, size: number): Promise<Item> {
+async function singleItem(ctx: Ctx, bundle: Item, single: string, size: number): Promise<Item | null> {
+  const db = ctx.db;
+  const usable = async (item: Item) => ((await categoryById(ctx, Number(item.category_id)))?.slug === SERVICE_SLUG ? null : item);
   const known = await itemByName(ctx, single, bundle.ruleset);
   if (known) {
-    if ((await categoryById(ctx, Number(known.category_id)))?.slug === SERVICE_SLUG) {
-      throw new UserError(`${known.name} is a service in the catalog, so the ${bundle.name} can’t be unpacked.`);
-    }
-    return known;
+    return usable(known);
   }
   const share = (whole: number) => (whole > 0 ? Math.max(1, Math.round(whole / size)) : 0);
   const weight = share(Number(bundle.weight) * 100) / 100;
-  const item = await createItem(ctx, bundle.ruleset, single, Number(bundle.category_id), weight, share(Number(bundle.price_cp)), bundle.description ?? '');
+  let item: Item;
+  try {
+    item = await createItem(ctx, bundle.ruleset, single, Number(bundle.category_id), weight, share(Number(bundle.price_cp)), bundle.description ?? '');
+  } catch (e) {
+    if (!(e instanceof DbError && e.isDuplicate)) throw e;
+    // Another campaign in the system added it just now. A locking read sees it, where MySQL's snapshot wouldn't.
+    const added = await db.one<Item>('SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND ruleset = ?' + db.forUpdate, [single, bundle.ruleset]);
+    if (!added) throw e;
+    return usable(added);
+  }
   const [tagged] = await withItemTags(ctx, [bundle]);
   await setItemTags(ctx, Number(item.id), tagged!.tags);
   return item;
 }
 
 /**
- * Open one bundle of a pack stack (from inventoryRow()): it becomes that many single items in the same pack, with the
- * same notes, which can then be used, given or sold one at a time. Bundles on offer to sell stay shut. Returns what
+ * Open the bundles in a pack stack (from inventoryRow()) that came before bundles went in as their single pieces: they
+ * become that many single items in the same pack, with the same notes. Bundles on offer to sell stay shut. Returns what
  * came out.
  */
-export async function unpackBundle(ctx: Ctx, row: PackRow): Promise<{ name: string; size: number }> {
-  const db = ctx.db;
-  const bundle = bundleOf(row);
-  if (!bundle) {
+export function unpackBundle(ctx: Ctx, row: PackRow): Promise<Landed> {
+  if (!bundleOf(row)) {
     throw new UserError(`${row.name} doesn’t come in a bundle.`);
   }
-  const { single, size } = bundle;
   const charId = Number(row.character_id);
-  const unpack = () =>
-    db.transaction(async () => {
-      // Only locking reads until notOffered() has run (see there).
-      await lockPack(ctx, Number(row.campaign_id), charId);
-      await takeFromStack(ctx, 'inventory', Number(row.id), 1, await notOffered(ctx, row));
-      const item = await singleItem(ctx, (await db.one<Item>('SELECT * FROM items WHERE id = ?', [row.item_id]))!, single, size);
-      await addToInventory(ctx, charId, Number(item.id), size, row.notes);
-      await logInventory(ctx, charId, 'unpack', { item: row, qty: -1, notes: row.notes, detail: `Into ${size} × ${item.name}` });
-      await logInventory(ctx, charId, 'unpack', { item: { item_id: Number(item.id), name: item.name }, qty: size, notes: row.notes, detail: 'From ' + row.name });
-      return { name: item.name, size };
-    });
-  try {
-    return await unpack();
-  } catch (e) {
-    if (!(e instanceof DbError && e.isDuplicate)) throw e;
-    // Someone in another campaign unpacked the first of these just now. Start over, to see the item they added.
-    return unpack();
-  }
+  return ctx.db.transaction(async () => {
+    // Only locking reads until notOffered() has run (see there).
+    await lockPack(ctx, Number(row.campaign_id), charId);
+    const bundles = await takeFromStack(ctx, 'inventory', Number(row.id), null, await notOffered(ctx, row));
+    const landed = await addToInventory(ctx, charId, Number(row.item_id), bundles, row.notes);
+    if (!landed.bundle) {
+      throw new UserError(`${bundleOf(row)!.single} is a service in the catalog, so the ${row.name} can’t be unpacked.`);
+    }
+    await logInventory(ctx, charId, 'unpack', { item: row, qty: -bundles, notes: row.notes, detail: `Into ${landed.qty} × ${landed.name}` });
+    await logInventory(ctx, charId, 'unpack', { item: landed, qty: landed.qty, notes: row.notes, detail: 'From ' + landed.bundle });
+    return landed;
+  });
 }
 
 /** The current campaign's party stash, with the columns inventoryRows() gives a pack. */
@@ -423,9 +469,9 @@ export function stashToPack(ctx: Ctx, row: StashRow, char: { id: number; name: s
     await lockCampaign(ctx, Number(row.campaign_id));
     await db.val('SELECT id FROM characters WHERE id = ?' + db.forUpdate, [char.id]);
     const moved = await takeFromStack(ctx, 'party_items', Number(row.id), qty);
-    await addToInventory(ctx, Number(char.id), Number(row.item_id), moved, row.notes);
+    const landed = await addToInventory(ctx, Number(char.id), Number(row.item_id), moved, row.notes);
     await logParty(ctx, Number(row.campaign_id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To ' + char.name });
-    await logInventory(ctx, Number(char.id), 'move_in', { item: row, qty: moved, notes: row.notes, detail: 'From the party stash' });
+    await logInventory(ctx, Number(char.id), 'move_in', { item: landed, qty: landed.qty, notes: row.notes, detail: asLanded('From the party stash', landed) });
     return moved;
   });
 }

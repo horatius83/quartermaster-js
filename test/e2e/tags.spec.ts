@@ -147,7 +147,7 @@ test.describe('DM', () => {
     await page.goBack();
     await expect(page.locator('#catalog-body tr')).toHaveCount(3);
     await page.goBack();
-    await expect(page.locator('#catalog-body tr')).toHaveCount(28);
+    await expect(page.locator('#catalog-body tr')).toHaveCount(30);
     await expect(ticked('ranged')).not.toBeChecked();
 
     await page.goForward();
