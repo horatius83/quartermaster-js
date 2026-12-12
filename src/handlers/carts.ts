@@ -7,7 +7,7 @@ import { namedWithNotes, now } from '../lib/text.js';
 import { campaignId } from '../repo/campaigns.js';
 import { cartDetail, cartSignature, cartsWhere, type CartDetail } from '../repo/carts.js';
 import { pendingCartCount } from '../repo/counts.js';
-import { addToInventory } from '../repo/inventory.js';
+import { addToInventory, asLanded } from '../repo/inventory.js';
 import { SERVICE_SLUG } from '../repo/items.js';
 import { logInventory } from '../repo/log.js';
 import { changePurse, lockPurse, MAX_SALE_CP } from '../repo/purse.js';
@@ -105,16 +105,17 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
         const haggled =
           l.list_price_cp !== null ? `, for ${coins(Number(l.unit_price_cp))} each (shelf price ${coins(Number(l.list_price_cp))})` : '';
         // A service is paid for and remembered in the history, but there's nothing to put in the pack.
-        const service = l.category_slug === SERVICE_SLUG;
-        if (!service) {
-          await addToInventory(ctx, Number(char.id), Number(l.item_id), Number(l.quantity), l.notes);
+        if (l.category_slug === SERVICE_SLUG) {
+          await logInventory(ctx, Number(char.id), 'service', { item: l, qty: Number(l.quantity), notes: l.notes, detail: 'Hired at ' + storeName + haggled });
+        } else {
+          const landed = await addToInventory(ctx, Number(char.id), Number(l.item_id), Number(l.quantity), l.notes);
+          await logInventory(ctx, Number(char.id), 'purchase', {
+            item: landed,
+            qty: landed.qty,
+            notes: l.notes,
+            detail: asLanded('Bought at ' + storeName, landed) + haggled,
+          });
         }
-        await logInventory(ctx, Number(char.id), service ? 'service' : 'purchase', {
-          item: l,
-          qty: Number(l.quantity),
-          notes: l.notes,
-          detail: (service ? 'Hired at ' : 'Bought at ') + storeName + haggled,
-        });
       }
       await changePurse(ctx, purse, -total, 'purchase', 'Paid at ' + storeName, `Paid at ${storeName}, for ${char.name}`);
       await db.run("UPDATE carts SET status = 'approved', decided_at = ? WHERE id = ?", [now(), cartId]);

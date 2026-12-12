@@ -16,7 +16,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a short catalog has no pager', async ({ page }) => {
-  await expect(rows(page)).toHaveCount(28);
+  // The demo's items, and the single Arrows and Crossbow bolts its packs' bundles went in as.
+  await expect(rows(page)).toHaveCount(30);
   await expect(pager(page)).toHaveCount(0);
 });
 

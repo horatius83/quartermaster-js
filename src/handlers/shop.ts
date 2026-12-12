@@ -137,7 +137,7 @@ export async function shopLineQty(ctx: Ctx, lineId: number): Promise<void> {
   if (line.status !== 'open') {
     ctx.htmxFail('Your cart is with the DM. Withdraw it to make changes.');
   }
-  const newQty = Number(line.quantity) + (ctx.postInt('delta') >= 0 ? 1 : -1);
+  const newQty = Number(line.quantity) + (ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.'));
   if (newQty <= 0) {
     await ctx.db.run('DELETE FROM cart_items WHERE id = ?', [lineId]);
   } else {

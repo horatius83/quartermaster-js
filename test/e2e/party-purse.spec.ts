@@ -98,7 +98,7 @@ test('players put items in the party stash and anyone can take them', async ({ p
   await potions.getByRole('button', { name: 'Put in the party stash' }).click();
   await expect(toasts(page)).toContainText('Put 2 × Potion of Healing in the party stash.');
   await expect(stashRow(page, 'Potion of Healing').locator('td').nth(2)).toHaveText('2');
-  await expect(page.locator('tbody tr', { hasText: 'Potion of Healing' }).first().locator('td').nth(2)).toHaveText('1');
+  await expect(page.locator('tbody tr', { hasText: 'Potion of Healing' }).first().locator('output')).toHaveText('1');
 
   await signIn(page, 'wren');
   await page.goto('/pack');

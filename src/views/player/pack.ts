@@ -1,16 +1,16 @@
-// The player's own pack: their stacks (to offer for sale, hand to another player, or put in the party stash), the
-// party stash, their offers to sell and their orders. Its forms are plain (boosted) forms, so each action redraws the
-// whole page.
+// The player's own pack: their stacks (to use up, offer for sale, hand to another player, or put in the party stash),
+// the party stash, their offers to sell and their orders. Its forms are plain (boosted) forms, so each action redraws
+// the whole page, except − / +, which redraw only their row.
 
 import type { Ctx } from '../../http/context.js';
 import { html, join, type Html } from '../../lib/html.js';
 import { coinParts, coins, numberFormat } from '../../lib/money.js';
 import { fmtWeight } from '../../lib/text.js';
 import type { CartDetail } from '../../repo/carts.js';
-import type { StackRow } from '../../repo/inventory.js';
+import { bundleOf, type StackRow } from '../../repo/inventory.js';
 import type { SaleRow } from '../../repo/sales.js';
 import type { Character } from '../../repo/types.js';
-import { categoryTag } from '../partials/common.js';
+import { categoryTag, stepper } from '../partials/common.js';
 import { carriedTotal, type NamedCharacter } from '../partials/pack.js';
 
 /** A stack in the pack, with how many of it aren't on offer to sell. */
@@ -47,14 +47,48 @@ function itemCell(r: StackRow): Html {
               </td>`;
 }
 
-function packRow(ctx: Ctx, r: PackStack, shared: boolean, others: NamedCharacter[]): Html {
+/**
+ * How many a stack holds, with − and + to use some or put some back, down to what's on offer to sell. Bundles of
+ * ammunition ("Arrows (20)") go in a pack as their single pieces, but one put there before that has a button to unpack
+ * them instead: − on it would use up all 20. Once − has used up the stack, + names
+ * the item, as its row is gone; the stepper's key is the item, so taps carry over to the row that comes back.
+ */
+function qtyCell(ctx: Ctx, r: PackStack): Html {
+  const id = Number(r.id);
+  const qty = Number(r.quantity);
+  const bundle = bundleOf(r);
+  if (bundle) {
+    return html`<td><div class="stepper"><output>${qty}</output>
+                ${
+                  Number(r.sellable) > 0
+                    ? html`<form method="post" action="${ctx.url(`/pack/${id}/unpack`)}">
+                  ${ctx.csrfField()}
+                  <button class="link-btn" type="submit" aria-label="Unpack ${r.name} into single ${bundle.single}">Unpack</button>
+                </form>`
+                    : ''
+                }</div></td>`;
+  }
+  return html`<td>${stepper({
+    key: `pack-${Number(r.item_id)}-${r.notes}`,
+    url: ctx.url(qty > 0 ? `/pack/${id}/qty` : '/pack/put-back'),
+    vals: qty > 0 ? {} : { item_id: Number(r.item_id), notes: r.notes },
+    target: 'tr',
+    count: qty,
+    min: qty - Number(r.sellable),
+    labels: [`Use one ${r.name}`, `Put back one ${r.name}`],
+  })}</td>`;
+}
+
+/** A stack in the pack. One − has just used up is drawn once more with a quantity of 0, until the page is next loaded. */
+export function packRow(ctx: Ctx, r: PackStack, shared: boolean, others: NamedCharacter[]): Html {
   const id = Number(r.id);
   const sid = `sell-${id}`;
   const sellable = Number(r.sellable);
-  return html`<tr>
+  // The id lets assets/app.js keep the description open when − / + draw the row again.
+  return html`<tr id="pack-row-${id}">
               ${itemCell(r)}
               <td>${categoryTag(r.category, r.category_slug)}</td>
-              <td>${Number(r.quantity)}</td>
+              ${qtyCell(ctx, r)}
               <td class="nowrap">${fmtWeight(Number(r.weight) * Number(r.quantity))}</td>
               <td class="right">
                 ${
@@ -114,7 +148,7 @@ function packRow(ctx: Ctx, r: PackStack, shared: boolean, others: NamedCharacter
                     </details>`
                       : ''
                   }`
-                    : html`<span class="muted small">On offer</span>`
+                    : html`<span class="muted small">${Number(r.quantity) > 0 ? 'On offer' : 'Used up'}</span>`
                 }
               </td>
             </tr>`;

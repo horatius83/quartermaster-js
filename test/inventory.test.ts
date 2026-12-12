@@ -8,7 +8,7 @@ let sela: number;
 
 /** The pack's rows as "qty × name (notes)". */
 function stacks(page: string): string[] {
-  return [...page.matchAll(/<div class="item-name">([^<]+)<\/div>\s*(?:<div class="muted small">([^<]*)<\/div>)?[\s\S]*?<output>(\d+)<\/output>/g)].map(
+  return [...page.matchAll(/<div class="item-name">([^<]+)<\/div>\s*(?:<div class="muted small">([^<]*)<\/div>)?[\s\S]*?<output[^>]*>(\d+)<\/output>/g)].map(
     (m) => `${m[3]} × ${m[1]}${m[2] ? ` (${m[2]})` : ''}`,
   );
 }
@@ -172,20 +172,28 @@ describe('a pack’s rows', () => {
   it('steps a stack up and down, folding the clicks into one log entry, and drops it at zero', async () => {
     let res = await hxPost(dm, `/dm/inv/${rope}/qty`, { delta: '1' });
     expect(res.text).toMatch(new RegExp(`^<tr id="inv-row-${rope}">`));
-    expect(res.text).toContain('<output>3</output>');
+    expect(res.text).toContain('<output data-count="3">3</output>');
     expect(res.text).toContain('of 20 lb');
     await hxPost(dm, `/dm/inv/${rope}/qty`, { delta: '1' });
     expect(await t.conn.all("SELECT quantity FROM inventory_log WHERE action = 'adjust'")).toEqual([{ quantity: 2 }]);
 
-    for (let i = 0; i < 3; i++) res = await hxPost(dm, `/dm/inv/${rope}/qty`, { delta: '-1' });
-    expect(res.text).toContain('<output>1</output>');
-    res = await hxPost(dm, `/dm/inv/${rope}/qty`, { delta: '-1' });
+    res = await hxPost(dm, `/dm/inv/${rope}/qty`, { delta: '-3' });
+    expect(res.text).toContain('<output data-count="1">1</output>');
+    // More than there are empties the stack, and the history says how many went.
+    res = await hxPost(dm, `/dm/inv/${rope}/qty`, { delta: '-9' });
     expect(res.text).toMatch(/^<p id="carried"/);
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory'))).toBe(0);
     expect(await t.conn.all("SELECT quantity FROM inventory_log WHERE action = 'adjust' ORDER BY id")).toEqual([{ quantity: 2 }, { quantity: -4 }]);
 
     res = await hxPost(dm, `/dm/inv/${rope}/qty`, { delta: '1' });
     expect(toastsOf(res)).toEqual([{ message: 'That item is no longer in the pack.', kind: 'error' }]);
+  });
+
+  it('refuses a change that isn’t a whole number', async () => {
+    for (const delta of ['', '0', '1.5', 'x', '1001', '-1001']) {
+      expect(toastsOf(await hxPost(dm, `/dm/inv/${rope}/qty`, { delta }))).toEqual([{ message: 'Change the count by a whole number.', kind: 'error' }]);
+    }
+    expect(Number(await t.conn.val('SELECT quantity FROM inventory WHERE id = ?', [rope]))).toBe(2);
   });
 
   it('removes a whole stack', async () => {
