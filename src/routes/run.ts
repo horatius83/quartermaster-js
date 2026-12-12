@@ -1,4 +1,5 @@
 import express, { type IRoute, type NextFunction, type Request, type Response, type Router } from 'express';
+import type { Guard } from '../auth/guards.js';
 import { Halt, type Ctx } from '../http/context.js';
 
 export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
@@ -10,19 +11,20 @@ export function ctxOf(res: Response): Ctx {
 
 /**
  * Express middleware that runs `handler` with the request's Ctx and its :id as a number. A POST's CSRF token is
- * checked first. Ctx's redirect(), page(), abort() and the like send the response and throw Halt, which ends the
- * request here; any other error goes on to the app's error handler.
+ * checked first, then the route's `guard` (see auth/guards.ts). Ctx's redirect(), page(), abort() and the like send the
+ * response and throw Halt, which ends the request here; any other error goes on to the app's error handler.
  *
  * The request's database connection is handed back here, when the handler has finished with it, and not when the response
  * ends: a visitor who hangs up ends the response while the handler is still partway through, perhaps in a transaction.
  */
-export function run(handler: Handler, { csrf = true } = {}) {
+export function run(handler: Handler, { csrf = true, guard }: { csrf?: boolean; guard?: Guard } = {}) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const ctx = ctxOf(res);
     try {
       if (csrf && req.method === 'POST') {
         await ctx.verifyCsrf();
       }
+      await guard?.(ctx);
       await handler(ctx, ...Object.values(req.params).map(Number));
     } catch (e) {
       if (!(e instanceof Halt)) next(e);
@@ -35,10 +37,10 @@ export function run(handler: Handler, { csrf = true } = {}) {
 /** A path the router has, asked for under a method it doesn't answer, such as a GET of a form's POST address. */
 const notAllowed = run(async (ctx) => ctx.abort(405, 'That action is not allowed here.'), { csrf: false });
 
-/** The routes of one feature area, declared in the order they're matched. */
+/** The routes of one feature area, declared in the order they're matched, each with the guard saying who may use it. */
 export interface Routes {
-  get(path: string, handler: Handler): void;
-  post(path: string, handler: Handler): void;
+  get(path: string, guard: Guard, handler: Handler): void;
+  post(path: string, guard: Guard, handler: Handler): void;
 }
 
 /**
@@ -65,8 +67,8 @@ export function featureRouter(define: (routes: Routes) => void): Router {
     return r;
   };
   define({
-    get: (path, handler) => void route(path).get(run(handler)),
-    post: (path, handler) => void route(path).post(run(handler)),
+    get: (path, guard, handler) => void route(path).get(run(handler, { guard })),
+    post: (path, guard, handler) => void route(path).post(run(handler, { guard })),
   });
   for (const r of routes.values()) r.all(notAllowed);
 

@@ -9,7 +9,7 @@ import { html, type Html } from '../lib/html.js';
 import { isNumeric } from '../lib/money.js';
 import { clip } from '../lib/text.js';
 import { formList } from './form.js';
-import type { Campaign, User } from '../repo/types.js';
+import type { Campaign, Character, User } from '../repo/types.js';
 
 /**
  * Thrown to stop a handler once its response is on its way, by redirect(), abort() and friends.
@@ -52,6 +52,8 @@ export class Ctx {
   /** Anything else a repo function wants to remember for the rest of the request. */
   readonly memo = new Map<string, unknown>();
   private toasts: Flash[] = [];
+  private guardedUser: User | null = null;
+  private guardedCharacter: Character | null = null;
 
   constructor(
     readonly req: Request,
@@ -63,6 +65,28 @@ export class Ctx {
 
   get session() {
     return this.req.session;
+  }
+
+  // ---- Who's asking (set by the route's guard, see auth/guards.ts) -------------------------------------------------
+
+  /** The signed-in login the route's guard let through. A route open to anyone has none, so asking is a mistake. */
+  get user(): User {
+    if (!this.guardedUser) throw new Error(`${this.req.method} ${this.path}: no guard on this route signs the visitor in.`);
+    return this.guardedUser;
+  }
+
+  set user(user: User) {
+    this.guardedUser = user;
+  }
+
+  /** The player's character, on a route guarded by playerOnly. */
+  get character(): Character {
+    if (!this.guardedCharacter) throw new Error(`${this.req.method} ${this.path}: only a playerOnly route has a character.`);
+    return this.guardedCharacter;
+  }
+
+  set character(character: Character) {
+    this.guardedCharacter = character;
   }
 
   // ---- URLs -------------------------------------------------------------------------------------------------------

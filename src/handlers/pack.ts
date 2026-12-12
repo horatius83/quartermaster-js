@@ -1,7 +1,6 @@
 // The player's own pack: offering stacks for sale and answering the DM's counter-offers, handing things to others in
 // the party, and the party stash.
 
-import { requirePlayer } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { coins, parsePrice } from '../lib/money.js';
@@ -26,7 +25,7 @@ import type { Character } from '../repo/types.js';
 import { packView } from '../views/player/pack.js';
 
 export async function playerPack(ctx: Ctx): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const charId = Number(char.id);
   const orderIds = await ctx.db.all<{ id: number }>(
     `SELECT c.id FROM carts c WHERE c.character_id = ? AND c.status IN ('submitted','approved','declined')
@@ -89,7 +88,7 @@ async function ownStack(ctx: Ctx, char: Character, rowId: number) {
 
 /** Put some of a pack stack in the party stash, for anyone in the party to take. Items on offer to sell stay. */
 export async function packToParty(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   if (!(await sharesPurse(ctx))) {
     backToPack(ctx, 'Your party doesn’t share a stash.', 'error');
   }
@@ -100,7 +99,7 @@ export async function packToParty(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Hand some of a pack stack to another player in the party. Items on offer to sell stay. */
 export async function packGive(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
   const to = await characterById(ctx, ctx.postInt('to'));
   if (!to || to.user_id == null) {
@@ -115,7 +114,7 @@ export async function packGive(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Take some of a party stash stack into the pack. */
 export async function packTakeFromParty(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   if (!(await sharesPurse(ctx))) {
     backToPack(ctx, 'Your party doesn’t share a stash.', 'error');
   }
@@ -135,7 +134,7 @@ async function playerSale(ctx: Ctx, char: Character, saleId: number): Promise<Sa
 
 /** Offer some of a stack in the pack to the DM, at a price for the lot. */
 export async function packSell(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
   const qty = ctx.postInt('quantity', 1);
   const price = parsePrice(ctx.postStr('price', 40));
@@ -169,7 +168,7 @@ export async function packSell(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Take back an offer the DM hasn't answered yet. */
 export async function packSaleWithdraw(ctx: Ctx, saleId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
   const { changes } = await ctx.db.run("DELETE FROM sales WHERE id = ? AND status = 'pending'", [saleId]);
   if (!changes) {
@@ -180,7 +179,7 @@ export async function packSaleWithdraw(ctx: Ctx, saleId: number): Promise<void> 
 
 /** Take the DM's counter-offer: the sale goes through at their price. */
 export async function packSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
   await orBack(
     ctx,
@@ -192,7 +191,7 @@ export async function packSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
 
 /** Turn down the DM's counter-offer; the items stay in the pack. */
 export async function packSaleDecline(ctx: Ctx, saleId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
   const { changes } = await ctx.db.run("UPDATE sales SET status = 'declined', decided_at = ? WHERE id = ? AND status = 'countered'", [now(), saleId]);
   if (!changes) {

@@ -1,4 +1,3 @@
-import { requireDm } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { campaignId, currentCampaign } from '../repo/campaigns.js';
 import { charactersWithLoad } from '../repo/characters.js';
@@ -11,7 +10,6 @@ import { storesSummary } from '../repo/stores.js';
 import { dashboardView, type PendingCart } from '../views/dm/dashboard.js';
 
 export async function dmDashboard(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const characters = await charactersWithLoad(ctx);
   const pending = await ctx.db.all<PendingCart>(
     `SELECT c.id, ch.name AS character_name, s.name AS store_name, c.submitted_at,

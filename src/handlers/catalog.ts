@@ -1,4 +1,3 @@
-import { requireDm } from '../auth/guards.js';
 import { DbError } from '../db/index.js';
 import { headerJson, type Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
@@ -17,7 +16,6 @@ import { itemDetails, suggestOptions, type SuggestRow } from '../views/partials/
  * whole catalog by name, a dozen at a time; browse=1 lists one category A–Z, in batches from offset.
  */
 export async function dmCatalogSuggest(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const select = `SELECT i.name, i.weight, i.price_cp, i.category_id, cat.name AS category FROM items i
                     JOIN categories cat ON cat.id = i.category_id`;
   const ruleset = await campaignRuleset(ctx);
@@ -48,7 +46,6 @@ export async function dmCatalogSuggest(ctx: Ctx): Promise<void> {
  * price, weight and category, which assets/app.js copies into the form's fields.
  */
 export async function dmCatalogDetails(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const name = ctx.getStr('item', 150);
   // The id prefix of the form's item field, so the description box keeps its ids (and its label) when redrawn.
   const id = ctx.getStr('for', 40).replace(/[^a-z0-9-]/g, '') || 'item';
@@ -82,7 +79,6 @@ async function catalogRedraw(ctx: Ctx): Promise<never> {
 }
 
 export async function dmCatalog(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const filters: CatalogFilters = { search: ctx.getStr('q'), cat: ctx.getStr('cat', 30), tags: filterTags(ctx.query) };
   if (ctx.htmxTarget === 'tag-filter') {
     ctx.fragment(catalogTagFilter(ctx, await allTags(ctx), filters.tags));
@@ -110,7 +106,6 @@ export async function dmCatalog(ctx: Ctx): Promise<void> {
 }
 
 export async function dmCatalogCreate(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const name = ctx.postStr('name', 150);
   if (name === '') {
     ctx.htmxFail('Give the item a name.');
@@ -144,7 +139,6 @@ export async function dmCatalogCreate(ctx: Ctx): Promise<void> {
 }
 
 export async function dmCatalogUpdate(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const item = (await catalogItem(ctx, id)) ?? (await ctx.abort(404, 'No such item.'));
   const name = ctx.postStr('name', 150) || item.name;
   const clash = await itemByName(ctx, name, item.ruleset);
@@ -185,7 +179,6 @@ export async function dmCatalogUpdate(ctx: Ctx, id: number): Promise<void> {
 }
 
 export async function dmCatalogDelete(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const item = (await catalogItem(ctx, id)) ?? (await ctx.abort(404, 'No such item.'));
   if (Number(item.uses) > 0) {
     ctx.htmxFail(`${item.name} is in a pack, a party stash, a store, a cart, an open offer to sell, loot still to hand out or the loot box, so it can’t be deleted.`);

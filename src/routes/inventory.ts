@@ -1,16 +1,17 @@
 import type { Router } from 'express';
+import { dmOnly } from '../auth/guards.js';
 import * as inventory from '../handlers/inventory.js';
 import { featureRouter } from './run.js';
 
 /** DM: each character's inventory. */
 export function inventoryRouter(): Router {
   return featureRouter((r) => {
-    r.get('/dm/inventory', inventory.dmInventoryIndex);
-    r.get('/dm/inventory/:id', inventory.dmInventory);
-    r.post('/dm/inventory/:id/give', inventory.dmInventoryGive);
-    r.post('/dm/inventory/:id/sheet', inventory.dmInventorySheet);
-    r.post('/dm/inv/:id/qty', inventory.dmInvQty);
-    r.post('/dm/inv/:id/move', inventory.dmInvMove);
-    r.post('/dm/inv/:id/delete', inventory.dmInvDelete);
+    r.get('/dm/inventory', dmOnly, inventory.dmInventoryIndex);
+    r.get('/dm/inventory/:id', dmOnly, inventory.dmInventory);
+    r.post('/dm/inventory/:id/give', dmOnly, inventory.dmInventoryGive);
+    r.post('/dm/inventory/:id/sheet', dmOnly, inventory.dmInventorySheet);
+    r.post('/dm/inv/:id/qty', dmOnly, inventory.dmInvQty);
+    r.post('/dm/inv/:id/move', dmOnly, inventory.dmInvMove);
+    r.post('/dm/inv/:id/delete', dmOnly, inventory.dmInvDelete);
   });
 }

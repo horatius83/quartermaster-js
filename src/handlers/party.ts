@@ -1,4 +1,3 @@
-import { requireDm } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { DbError } from '../db/index.js';
 import { html } from '../lib/html.js';
@@ -18,13 +17,11 @@ async function campaignName(ctx: Ctx): Promise<string> {
 }
 
 export async function dmParty(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const view = partyView(ctx, { characters: await charactersWithLoad(ctx), shared: await sharesPurse(ctx), old: ctx.takeOldInput() });
   await ctx.page(view, 'Party & logins', 'party');
 }
 
 export async function dmPartyCreate(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const name = ctx.postStr('name', 100);
   const classLabel = ctx.postStr('class_label', 100);
   const username = ctx.postStr('username', 50);
@@ -81,7 +78,6 @@ class AlreadyLinked extends Error {}
 
 /** Reset a player's password, or give a character with no login one. Answers with the character's row. */
 export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<void> {
-  await requireDm(ctx);
   const char = (await characterById(ctx, characterId)) ?? (await ctx.abort(404, 'No such character.'));
   const username = ctx.postStr('username', 50);
   const password = ctx.postedString('password');
@@ -134,7 +130,6 @@ export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<vo
 
 /** Remove a character, their pack going with them. Their login goes too; the account log keeps a note. */
 export async function dmPartyDelete(ctx: Ctx, characterId: number): Promise<void> {
-  await requireDm(ctx);
   const char = (await characterById(ctx, characterId)) ?? (await ctx.abort(404, 'No such character.'));
   const campaign = await campaignName(ctx);
   await ctx.db.transaction(async () => {

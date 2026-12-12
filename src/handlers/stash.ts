@@ -1,7 +1,6 @@
 // The party purse and stash of a campaign that shares one (see setSharedPurse). The DM edits the purse and hands out,
 // adds or takes away stash items here, as on a pack. Once sharing stops, the page stays until the stash is empty.
 
-import { requireDm } from '../auth/guards.js';
 import { headerJson, type Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
@@ -18,7 +17,6 @@ import { orFail, postedGive } from './inventory.js';
 
 /** The party stash page, while the campaign shares a purse or its stash still holds something. */
 export async function dmPartyStash(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const purse = await partyPurse(ctx);
   const shared = await sharesPurse(ctx);
   if (!shared && !purse.stacks) {
@@ -31,7 +29,6 @@ export async function dmPartyStash(ctx: Ctx): Promise<void> {
 
 /** Save the party purse, applying the change from what the form showed, as a character's sheet does. */
 export async function dmPartyStashPurse(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const delta = postedCoinDelta(ctx);
   const id = await campaignId(ctx);
   const coin = await orFail(ctx, () =>
@@ -52,7 +49,6 @@ export async function dmPartyStashPurse(ctx: Ctx): Promise<void> {
 }
 
 export async function dmPartyStashGive(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   if (!(await sharesPurse(ctx))) {
     ctx.htmxFail('This campaign doesn’t share a party purse.');
   }
@@ -74,7 +70,6 @@ async function stashRowOr404(ctx: Ctx, rowId: number): Promise<StashRow> {
 }
 
 export async function dmStashQty(ctx: Ctx, rowId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await stashRowOr404(ctx, rowId);
   const delta = ctx.postInt('delta') >= 0 ? 1 : -1;
   const left = await orFail(ctx, () =>
@@ -89,7 +84,6 @@ export async function dmStashQty(ctx: Ctx, rowId: number): Promise<void> {
 }
 
 export async function dmStashDelete(ctx: Ctx, rowId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await stashRowOr404(ctx, rowId);
   await orFail(ctx, () =>
     ctx.db.transaction(async () => {
@@ -103,7 +97,6 @@ export async function dmStashDelete(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Hand a whole stash stack to a character. */
 export async function dmStashMove(ctx: Ctx, rowId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await stashRowOr404(ctx, rowId);
   const to = (await characterById(ctx, ctx.postInt('to'))) ?? ctx.htmxFail('Pick who should receive it.');
   const qty = await orFail(ctx, () => stashToPack(ctx, row, to, null));

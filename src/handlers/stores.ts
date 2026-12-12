@@ -1,4 +1,3 @@
-import { requireDm } from '../auth/guards.js';
 import { DbError } from '../db/index.js';
 import { headerJson, type Ctx } from '../http/context.js';
 import { formList, type FormValue } from '../http/form.js';
@@ -56,7 +55,6 @@ function postedQuantity(ctx: Ctx): number | null {
 
 /** The first store, A–Z, or a page saying there are none. */
 export async function dmStoresIndex(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const first = await ctx.db.val('SELECT id FROM stores WHERE campaign_id = ? ORDER BY name LIMIT 1', [await campaignId(ctx)]);
   if (first != null) {
     ctx.redirect(`/dm/stores/${Number(first)}`);
@@ -77,7 +75,6 @@ export async function dmStoresIndex(ctx: Ctx): Promise<void> {
 }
 
 export async function dmStoreCreate(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const name = ctx.postStr('name', 100);
   if (name === '') {
     // Back to the store page the form was on, not wherever /dm/stores would bounce to.
@@ -96,7 +93,6 @@ export async function dmStoreCreate(ctx: Ctx): Promise<void> {
 }
 
 export async function dmStore(ctx: Ctx, storeId: number): Promise<void> {
-  await requireDm(ctx);
   const store = await storeOr404(ctx, storeId);
   const view = storesView(ctx, {
     stores: await storesSummary(ctx),
@@ -166,7 +162,6 @@ export function postedPartyChoice(body: Record<string, unknown>, allIds: number[
 }
 
 export async function dmStoreUpdate(ctx: Ctx, storeId: number): Promise<void> {
-  await requireDm(ctx);
   const store = await storeOr404(ctx, storeId);
   const name = ctx.postStr('name', 100) || store.name;
   const allIds = (await partyNames(ctx)).map((c) => Number(c.id));
@@ -214,7 +209,6 @@ export async function dmStoreUpdate(ctx: Ctx, storeId: number): Promise<void> {
 }
 
 export async function dmStoreToggle(ctx: Ctx, storeId: number): Promise<void> {
-  await requireDm(ctx);
   const store = await storeOr404(ctx, storeId);
   const open = Number(store.is_open) === 1 ? 0 : 1;
   await ctx.db.run('UPDATE stores SET is_open = ? WHERE id = ?', [open, storeId]);
@@ -223,7 +217,6 @@ export async function dmStoreToggle(ctx: Ctx, storeId: number): Promise<void> {
 }
 
 export async function dmStoreDelete(ctx: Ctx, storeId: number): Promise<void> {
-  await requireDm(ctx);
   const store = await storeOr404(ctx, storeId);
   await ctx.db.run('DELETE FROM stores WHERE id = ?', [storeId]);
   ctx.flash(`${store.name} has closed its doors for good.`);
@@ -239,7 +232,6 @@ export async function dmStoreDelete(ctx: Ctx, storeId: number): Promise<void> {
  * everyone.
  */
 export async function dmStoreCopy(ctx: Ctx, storeId: number): Promise<void> {
-  await requireDm(ctx);
   const store = await storeOr404(ctx, storeId);
   const fromId = await campaignId(ctx);
   const picked = await campaignById(ctx, ctx.postInt('campaign_id'));
@@ -303,7 +295,6 @@ export async function dmStoreCopy(ctx: Ctx, storeId: number): Promise<void> {
 }
 
 export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
-  await requireDm(ctx);
   await storeOr404(ctx, storeId);
   const name = ctx.postStr('item', 150);
   if (name === '') {
@@ -335,7 +326,6 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
 
 /** Spells for the stock form's Notes, when the item being stocked is a spell scroll: those a scroll of its level can hold. */
 export async function dmStockSpells(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const level = scrollLevel(ctx.getStr('item', 150));
   if (level === null) {
     ctx.fragment(html``);
@@ -353,7 +343,6 @@ export async function dmStockSpells(ctx: Ctx): Promise<void> {
 
 /** Inline edit of notes / price / quantity on one shelf row. */
 export async function dmStockUpdate(ctx: Ctx, stockId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await stockRowOr404(ctx, stockId);
   const price = parsePrice(ctx.postStr('price', 40)) ?? ctx.htmxFail(PRICE_FORMAT);
   const qty = postedQuantity(ctx);
@@ -404,7 +393,6 @@ export async function dmStockUpdate(ctx: Ctx, stockId: number): Promise<void> {
  * Characters who no longer see it lose it from their open carts, as when it's pulled from the shelf.
  */
 export async function dmStockViewers(ctx: Ctx, stockId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await stockRowOr404(ctx, stockId);
   const party = await partyNames(ctx);
   const allIds = party.map((c) => Number(c.id));
@@ -430,7 +418,6 @@ export async function dmStockViewers(ctx: Ctx, stockId: number): Promise<void> {
 }
 
 export async function dmStockDelete(ctx: Ctx, stockId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await stockRowOr404(ctx, stockId);
   await ctx.db.run('DELETE FROM store_stock WHERE id = ?', [stockId]);
   // Drop it from any open carts too, so players can't buy it.

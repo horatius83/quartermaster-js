@@ -1,4 +1,3 @@
-import { requireDm } from '../auth/guards.js';
 import { headerJson, type Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
@@ -59,7 +58,6 @@ async function carriedOob(ctx: Ctx, characterId: number) {
 
 /** Player inventories: the first character's pack. */
 export async function dmInventoryIndex(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const first = (await partyNames(ctx))[0];
   if (!first) {
     ctx.flash('Add a character to the party first.');
@@ -69,7 +67,6 @@ export async function dmInventoryIndex(ctx: Ctx): Promise<void> {
 }
 
 export async function dmInventory(ctx: Ctx, characterId: number): Promise<void> {
-  await requireDm(ctx);
   const char = await characterOr404(ctx, characterId);
   const cat = ctx.getStr('cat', 30);
   const cats = await categories(ctx);
@@ -113,7 +110,6 @@ export async function postedGive(ctx: Ctx): Promise<[Item, number, string]> {
 }
 
 export async function dmInventoryGive(ctx: Ctx, characterId: number): Promise<void> {
-  await requireDm(ctx);
   const char = await characterOr404(ctx, characterId);
   const [item, qty, notes] = await postedGive(ctx);
   await ctx.db.transaction(async () => {
@@ -128,7 +124,6 @@ export async function dmInventoryGive(ctx: Ctx, characterId: number): Promise<vo
 
 /** Save coin, class and carrying capacity. */
 export async function dmInventorySheet(ctx: Ctx, characterId: number): Promise<void> {
-  await requireDm(ctx);
   const char = await characterOr404(ctx, characterId);
   // A sheet drawn while the party shared a purse has no coin fields, so its delta is null and the coin stays as it is.
   const delta = postedCoinDelta(ctx);
@@ -156,7 +151,6 @@ ${carriedTotal(saved, await carriedWeight(ctx, characterId))}`);
 
 /** − or + on a pack's stack. Answers with the row (or nothing, once it's gone) and the new total. */
 export async function dmInvQty(ctx: Ctx, rowId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await packRowOr404(ctx, rowId);
   const delta = ctx.postInt('delta') >= 0 ? 1 : -1;
   const newQty = await orFail(ctx, () =>
@@ -174,7 +168,6 @@ export async function dmInvQty(ctx: Ctx, rowId: number): Promise<void> {
 }
 
 export async function dmInvDelete(ctx: Ctx, rowId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await packRowOr404(ctx, rowId);
   await orFail(ctx, () =>
     ctx.db.transaction(async () => {
@@ -188,7 +181,6 @@ export async function dmInvDelete(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Move a stack to another character, or to the party stash: all of it but what's on offer to sell, which stays. */
 export async function dmInvMove(ctx: Ctx, rowId: number): Promise<void> {
-  await requireDm(ctx);
   const row = await packRowOr404(ctx, rowId);
   if (ctx.postStr('to', 10) === 'party') {
     if (!(await sharesPurse(ctx))) {
