@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { anyone, staffOnly } from '../auth/guards.js';
 import * as auth from '../handlers/auth.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** Signing in and out, first-run setup and changing your own password. */
 export function authRouter(): Router {

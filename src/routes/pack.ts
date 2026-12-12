@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { playerOnly } from '../auth/guards.js';
 import * as pack from '../handlers/pack.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** Player: the pack, and what's in the party stash. */
 export function packRouter(): Router {

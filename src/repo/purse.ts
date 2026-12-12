@@ -29,13 +29,9 @@ export function campaignSharesPurse(campaign: Pick<Campaign, 'shared_purse'>): b
  * request, since a player's page and its layout both show it; requests that move coin redirect before showing it.
  */
 export async function spendableCp(ctx: Ctx, char: Pick<Character, 'id'>): Promise<number> {
-  const key = 'spendable:' + char.id;
-  if (ctx.memo.has(key)) return ctx.memo.get(key) as number;
-  const cp = Number(
-    await ctx.db.val(`SELECT ${PURSE_SQL} FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.id = ?`, [char.id]),
+  return ctx.remember('spendable:' + char.id, async () =>
+    Number(await ctx.db.val(`SELECT ${PURSE_SQL} FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.id = ?`, [char.id])),
   );
-  ctx.memo.set(key, cp);
-  return cp;
 }
 
 /**

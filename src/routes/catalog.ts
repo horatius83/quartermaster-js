@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { dmOnly } from '../auth/guards.js';
 import * as catalog from '../handlers/catalog.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** DM: the catalog. */
 export function catalogRouter(): Router {

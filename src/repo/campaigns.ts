@@ -71,19 +71,22 @@ export function postedCampaignRuleset(ctx: Ctx): string {
 
 /** The campaign being viewed: the one the DM last picked (or the first), or the player's character's. */
 export async function currentCampaign(ctx: Ctx): Promise<Campaign | null> {
-  if (ctx.campaignCache !== undefined) return ctx.campaignCache;
+  if (ctx.memo.has('campaign')) return ctx.memo.get('campaign') as Campaign | null;
   const user = await currentUser(ctx);
   if (!user) {
     return null; // not cached: login may happen later in this request
   }
   if (user.role === 'player') {
-    return (ctx.campaignCache = await ctx.db.one<Campaign>(
+    const own = await ctx.db.one<Campaign>(
       'SELECT cp.* FROM campaigns cp JOIN characters ch ON ch.campaign_id = cp.id WHERE ch.user_id = ?',
       [user.id],
-    ));
+    );
+    ctx.memo.set('campaign', own);
+    return own;
   }
   if (user.role !== 'dm') {
-    return (ctx.campaignCache = null); // the admin runs no campaigns
+    ctx.memo.set('campaign', null); // the admin runs no campaigns
+    return null;
   }
   const campaign =
     (await campaignById(ctx, Number(ctx.session.campaign_id ?? 0))) ??
@@ -94,7 +97,8 @@ export async function currentCampaign(ctx: Ctx): Promise<Campaign | null> {
     return null;
   }
   ctx.session.campaign_id = Number(campaign.id);
-  return (ctx.campaignCache = campaign);
+  ctx.memo.set('campaign', campaign);
+  return campaign;
 }
 
 export async function campaignId(ctx: Ctx): Promise<number> {
@@ -109,7 +113,7 @@ export async function campaignRuleset(ctx: Ctx): Promise<string> {
 /** The DM picks which campaign the other DM screens show. */
 export function switchCampaign(ctx: Ctx, id: number): void {
   ctx.session.campaign_id = id;
-  ctx.campaignCache = undefined;
+  ctx.memo.delete('campaign');
 }
 
 /**

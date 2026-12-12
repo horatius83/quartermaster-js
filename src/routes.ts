@@ -11,7 +11,7 @@ import { lootRouter } from './routes/loot.js';
 import { packRouter } from './routes/pack.js';
 import { partyRouter } from './routes/party.js';
 import { requestsRouter } from './routes/requests.js';
-import { run } from './routes/run.js';
+import { run } from './http/router.js';
 import { salesRouter } from './routes/sales.js';
 import { shopRouter } from './routes/shop.js';
 import { stashRouter } from './routes/stash.js';

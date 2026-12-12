@@ -28,7 +28,7 @@ export async function openAppDb(file: string, env: Record<string, string> = {}):
   const db = await openDatabase(config);
   const conn = db.connect();
   const ctx = new Ctx({} as Request, { setHeader() {} } as unknown as Response, conn, config, async () => html``);
-  ctx.userCache = null;
+  ctx.memo.set('user', null); // signed out
   return {
     db,
     conn,

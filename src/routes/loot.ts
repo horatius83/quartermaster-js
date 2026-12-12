@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { dmOnly, playerOnly } from '../auth/guards.js';
 import * as loot from '../handlers/loot.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** Loot: the DM's hauls and the loot box, and a player's claims. */
 export function lootRouter(): Router {

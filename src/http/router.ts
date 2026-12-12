@@ -1,8 +1,9 @@
 import express, { type IRoute, type NextFunction, type Request, type Response, type Router } from 'express';
 import type { Guard } from '../auth/guards.js';
-import { Halt, type Ctx } from '../http/context.js';
+import { Halt, type Ctx } from './context.js';
 
-export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
+/** A route's handler: the request's Ctx, and its :id as a number (NaN on a path without one). */
+export type Handler = (ctx: Ctx, id: number) => Promise<void>;
 
 /** The request's Ctx, made by app.ts before the router runs. */
 export function ctxOf(res: Response): Ctx {
@@ -25,7 +26,7 @@ export function run(handler: Handler, { csrf = true, guard }: { csrf?: boolean; 
         await ctx.verifyCsrf();
       }
       await guard?.(ctx);
-      await handler(ctx, ...Object.values(req.params).map(Number));
+      await handler(ctx, Number(req.params.id));
     } catch (e) {
       if (!(e instanceof Halt)) next(e);
     } finally {
