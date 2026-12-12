@@ -14,6 +14,7 @@ const LABELS: Readonly<Record<string, string>> = {
   move_in: 'Received',
   purchase: 'Bought',
   service: 'Paid for a service',
+  chip_in: 'Chipped in',
   sell: 'Sold',
   coin: 'Purse changed',
   loot: 'Loot',

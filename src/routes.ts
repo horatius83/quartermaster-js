@@ -4,6 +4,7 @@ import { authRouter } from './routes/auth.js';
 import { campaignsRouter } from './routes/campaigns.js';
 import { cartsRouter } from './routes/carts.js';
 import { catalogRouter } from './routes/catalog.js';
+import { chipInRouter } from './routes/chip-in.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { historyRouter } from './routes/history.js';
 import { inventoryRouter } from './routes/inventory.js';
@@ -42,6 +43,7 @@ export function appRouter(): Router {
     requestsRouter(),
     shopRouter(),
     packRouter(),
+    chipInRouter(),
   );
   router.use(run(async (ctx) => ctx.abort(404, 'There is nothing on this shelf.'), { csrf: false }));
 

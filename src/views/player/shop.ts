@@ -8,6 +8,7 @@ import type { CartDetail } from '../../repo/carts.js';
 import { SERVICE_SLUG } from '../../repo/items.js';
 import type { Store, Ware } from '../../repo/stores.js';
 import { categoryTag } from '../partials/common.js';
+import { pledgeList } from '../partials/pledges.js';
 
 export interface WaresView {
   store: Pick<Store, 'id' | 'name' | 'blurb'>;
@@ -94,12 +95,31 @@ export function shopWares(ctx: Ctx, p: WaresView): Html {
 </div>`;
 }
 
-/** The player's cart for a store: open to change, or waiting on the DM. coin is what the purse that pays holds. */
-export function shopCart(ctx: Ctx, p: { store: Pick<Store, 'id' | 'name'>; cart: CartDetail | null; coin: number; shared: boolean }): Html {
+/** Asking the party to chip in on a cart, who has, and stopping. */
+function poolSection(cart: CartDetail, base: string): Html {
+  if (!cart.pooled) {
+    return html`<div>
+    <button class="btn btn-ghost" type="button" style="width:100%" hx-post="${base}/pool" hx-vals='{"on": 1}' hx-target="#cart" hx-swap="outerHTML">Ask the party to chip in</button>
+    <p class="muted small" style="margin:4px 0 0;text-align:center">They’ll see what’s in this cart, and can promise coin toward it.</p>
+  </div>`;
+  }
+  const confirm = cart.pledges.length ? html` hx-confirm="Stop asking? You’ll lose what your party promised."` : '';
+  return html`<div class="card-stack">
+    ${cart.pledges.length ? pledgeList(cart, 'Left for you') : html`<p class="muted small" style="margin:0">You’ve asked your party to chip in. Nobody has yet.</p>`}
+    <button class="link-btn" type="button" style="align-self:flex-start" hx-post="${base}/pool" hx-vals='{"on": 0}' hx-target="#cart" hx-swap="outerHTML"${confirm}>Stop asking the party</button>
+  </div>`;
+}
+
+/**
+ * The player's cart for a store: open to change, or waiting on the DM. coin is what the purse that pays holds, and
+ * canPool whether there's anyone to ask to chip in.
+ */
+export function shopCart(ctx: Ctx, p: { store: Pick<Store, 'id' | 'name'>; cart: CartDetail | null; coin: number; shared: boolean; canPool: boolean }): Html {
   const { store, cart, coin, shared } = p;
   const waiting = cart?.status === 'submitted';
   const lines = cart?.lines ?? [];
   const total = cart?.total_cp ?? 0;
+  const owed = cart?.owed_cp ?? 0;
   const items = lines.map((l) => {
     const u = ctx.url(`/shop/line/${Number(l.id)}`);
     const label = namedWithNotes(l.name, l.notes);
@@ -146,13 +166,15 @@ export function shopCart(ctx: Ctx, p: { store: Pick<Store, 'id' | 'name'>; cart:
     <span class="price price-lg">${coins(total)}</span>
   </div>
 
+  ${cart && (cart.pooled || (p.canPool && lines.length)) ? poolSection(cart, base) : ''}
+
   ${
     lines.length
-      ? html`<p class="notice ${total > coin ? 'notice-err' : 'notice-ok'}" style="margin:0">
+      ? html`<p class="notice ${owed > coin ? 'notice-err' : 'notice-ok'}" style="margin:0">
       ${
-        total > coin
-          ? `That’s ${coins(total - coin)}${shared ? ' more than the party purse holds.' : ' more than your purse holds.'}`
-          : `${shared ? 'The party purse will have ' : 'You’ll have '}${coins(coin - total)} left.`
+        owed > coin
+          ? `${cart?.pledges.length ? 'Your part is ' : 'That’s '}${coins(owed - coin)}${shared ? ' more than the party purse holds.' : ' more than your purse holds.'}`
+          : `${shared ? 'The party purse will have ' : 'You’ll have '}${coins(coin - owed)} left.`
       }
     </p>`
       : ''
@@ -177,7 +199,7 @@ export function shopCart(ctx: Ctx, p: { store: Pick<Store, 'id' | 'name'>; cart:
 
 export function shopView(
   ctx: Ctx,
-  p: WaresView & { stores: Pick<Store, 'id' | 'name'>[]; store: Pick<Store, 'id' | 'name' | 'blurb'>; cart: CartDetail | null; coin: number; shared: boolean },
+  p: WaresView & { stores: Pick<Store, 'id' | 'name'>[]; store: Pick<Store, 'id' | 'name' | 'blurb'>; cart: CartDetail | null; coin: number; shared: boolean; canPool: boolean },
 ): Html {
   return html`<div class="player-main">
   <main class="main" style="flex:999 1 560px" hx-history="false">

@@ -5,8 +5,9 @@ import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { mergeTags, filterTags, namedWithNotes, now } from '../lib/text.js';
 import { activeCart, cartDetail } from '../repo/carts.js';
-import { characterById } from '../repo/characters.js';
+import { characterById, playerNames } from '../repo/characters.js';
 import { havingTags, withItemTags } from '../repo/items.js';
+import { setPool } from '../repo/pools.js';
 import { sharesPurse, spendableCp } from '../repo/purse.js';
 import { pricePct, removeUnsoldFromCart, repriceOpenCart, STOCK_SEEN_SQL, stockRowFor, storesForCharacter, storeWares, type Store } from '../repo/stores.js';
 import type { Character } from '../repo/types.js';
@@ -16,6 +17,11 @@ import { orFail } from './inventory.js';
 /** The store, if this character may shop in it right now. */
 async function playerStore(ctx: Ctx, char: Character, storeId: number): Promise<Store> {
   return (await storesForCharacter(ctx, Number(char.id))).find((s) => Number(s.id) === storeId) ?? (await ctx.abort(404, 'That shop is closed to you.'));
+}
+
+/** Whether there's anyone to ask to chip in: another player in the party, each with a purse of their own. */
+async function canPool(ctx: Ctx, char: Character): Promise<boolean> {
+  return !(await sharesPurse(ctx)) && (await playerNames(ctx)).some((c) => Number(c.id) !== Number(char.id));
 }
 
 /** Answer with the character's cart for the store. */
@@ -28,6 +34,7 @@ async function cartPanel(ctx: Ctx, char: Character, store: Store): Promise<never
       cart: cart ? await cartDetail(ctx, Number(cart.id)) : null,
       coin: await spendableCp(ctx, fresh),
       shared: await sharesPurse(ctx),
+      canPool: await canPool(ctx, char),
     }),
   );
 }
@@ -73,6 +80,7 @@ export async function shop(ctx: Ctx, storeId: number): Promise<void> {
     cart: cart ? await cartDetail(ctx, Number(cart.id)) : null,
     coin: await spendableCp(ctx, char),
     shared: await sharesPurse(ctx),
+    canPool: await canPool(ctx, char),
   });
   await ctx.page(view, store.name, 'shop');
 }
@@ -176,6 +184,16 @@ export async function shopSubmit(ctx: Ctx, storeId: number): Promise<void> {
     [ctx.postStr('player_note', 500), now(), storeId, char.id, cart.id],
   );
   ctx.toast('Sent to your DM. Coin is only spent once they approve.');
+  await cartPanel(ctx, char, store);
+}
+
+/** Ask the party to chip in on the cart (on=1), or stop asking. Either works while it's with the DM too. */
+export async function shopPool(ctx: Ctx, storeId: number): Promise<void> {
+  const char = await requirePlayer(ctx);
+  const store = await playerStore(ctx, char, storeId);
+  const on = ctx.postInt('on') === 1;
+  await orFail(ctx, () => setPool(ctx, Number(char.id), storeId, on));
+  ctx.toast(on ? 'Your party can see this cart now, and chip in.' : 'Your party can’t see this cart any more. You’ll pay for it all yourself.');
   await cartPanel(ctx, char, store);
 }
 

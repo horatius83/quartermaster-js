@@ -166,7 +166,8 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.05; m
 }
 .topbar .brand { padding: 0; font-size: 30px; }
 .topbar-left, .topbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
-.topnav { display: flex; gap: 4px; }
+.topnav { display: flex; flex-wrap: wrap; gap: 4px; }
+.topnav .nav-link { white-space: nowrap; }
 .link-light { background: none; border: 0; font: inherit; color: var(--bark-soft); cursor: pointer; min-height: 44px; text-decoration: underline; }
 .purse-pill { display: inline-flex; gap: 10px; padding: 4px 14px; border: 1.5px solid var(--ochre); border-radius: 999px; }
 .purse-pill .gp { color: var(--ochre); }

@@ -43,6 +43,7 @@ New in this app, with no PHP counterpart:
 | --- | --- |
 | DM → Loot: fill a haul with coin and items, then give it all to one character, or split its coin evenly and let the party claim its items. Give each item to who should have it, writing how many of a stack each character gets, roll between rival claims, or put it in the loot box. Sell from the loot box, the proceeds split evenly, to one character, or in shares the DM writes (into the party purse while it's shared) | new |
 | Player → Loot: claim an item (as many of a stack as they like) or send it to the loot box, change their mind until the DM hands it out, see rival claims and the loot box | new |
+| Player → Chip in: ask the party to help pay for a cart, or promise coin toward someone else's, even at a shop or for an item they can't see themselves. Nothing leaves a purse until the DM approves the cart; then each share goes to the buyer, who pays at their own price. If the cart ends up costing less than was promised, everyone pays proportionally less. Not needed, so hidden, while the party shares a purse | new |
 
 ## Stack
 
@@ -71,7 +72,7 @@ Open http://localhost:3000. A new database starts at `/setup`, which makes the f
 npm test
 ```
 
-[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, every Loot and loot box action on both sides with the coin and history they move, the player's shop, cart and My pack, both sides of requests, loading the SRD items (each status the dashboard shows, skipping a DM's own item, tidying and moving old rows, the refusals) and the catalog's notice, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, both test suites included. The *Tests* workflow (`.github/workflows/tests.yml`) runs all of this on every pull request and on `main` after each merge, with a build, the end-to-end tests and the MySQL and MariaDB tests below.
+[Vitest](https://vitest.dev) runs unit tests for the money, text, HTML and database helpers, and integration tests that drive the whole app over HTTP with [supertest](https://github.com/ladjs/supertest), each on its own in-memory SQLite database (`test/helpers.ts` builds it and signs in a DM). They cover setup, signing in, the wrong-password limits and their account-log entries, CSRF, htmx error toasts, changing a password signing out other sessions, every Campaigns action and the party purse's pooling and splitting, every Party & logins action, the admin's logins, hand-overs and paged account log, the DM dashboard, every Player inventories and party stash action with its history entries, the catalog suggestions, the DM's and players' history pages, every Stores, shelf and Item catalog action, every Cart review and Sale offers action with the coin, stock, pack and history they change, every Loot and loot box action on both sides with the coin and history they move, chipping in on a cart from asking to settling, the player's shop, cart and My pack, both sides of requests, loading the SRD items (each status the dashboard shows, skipping a DM's own item, tidying and moving old rows, the refusals) and the catalog's notice, the spell suggestions and the PHP-style form parser. `test/db.test.ts` also upgrades a database from before campaigns, using the PHP repository's fixture. `npm run typecheck` checks the types, both test suites included. The *Tests* workflow (`.github/workflows/tests.yml`) runs all of this on every pull request and on `main` after each merge, with a build, the end-to-end tests and the MySQL and MariaDB tests below.
 
 ### MySQL and MariaDB
 
@@ -79,7 +80,7 @@ npm test
 
 `test/mysql/` adds what only those servers can show: upgrading the PHP app's first version of the database to exactly the structure a new one gets, with its data kept, including after being cut short at each statement of each upgrade and with several copies of the app starting at once; the upgrades that are safe to import again by hand; and the collations and column sizes that tags, names, notes, requests and prices rely on.
 
-Connecting with and without TLS, and MariaDB 10.11, were only checked by hand.
+Connecting with and without TLS, and MariaDB 10.11, were only checked by hand. So was chipping in with promises, approvals and switches to a shared purse all arriving at once, on MySQL 8.4 and MariaDB 11.4.
 
 ### End-to-end tests
 
@@ -166,6 +167,7 @@ If `DB_HOST` is this machine but a forwarder here (`socat`, HAProxy) passes the 
 
 - **Upgrades run when the app starts**, not on each request (a deploy restarts a Node app). An empty MySQL database also gets the schema, which the PHP app left to phpMyAdmin.
 - **Loot is this app's own** (upgrades 014 and 015): its tables (`loot`, `loot_items`, `loot_claims`, `loot_box`) are new, and the PHP app, which stops at upgrade 013, ignores them. A database both apps share keeps working in both, but loot only shows here.
+- **Chipping in is this app's own** too (upgrade 017): the PHP app ignores its tables (`cart_pools`, `cart_pledges`), so a cart approved there is paid for by its buyer alone.
 - **Sessions are stored in the database**, in a `qm_sessions` table the app creates. It isn't part of the PHP schema and the PHP app ignores it, so both can share a database, though a session signed in on one isn't signed in on the other.
 - **The proxy is configured with `TRUST_PROXY`** as well as `CLIENT_IP_HEADER` (the PHP app's `client_ip_header`), since a Node app on Hostinger sits behind a proxy where the PHP app didn't.
 - **Config is environment variables** instead of `app/config.php`.
@@ -189,7 +191,7 @@ src/handlers/      one file per area of pages
 src/views/         typed views; layout.ts is the page shell
 src/lib/           html templates, money, text helpers
 data/              the SRD spell lists and items, as JSON
-sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-001 to 013, unchanged from the PHP app; upgrade-014 and 015 (loot) are this app's own
+sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-001 to 013, unchanged from the PHP app; upgrade-014 and 015 (loot) and 017 (chipping in) are this app's own
 public/assets/     CSS, app.js (an ES module), htmx, fonts and the SRD notices
 test/              Vitest tests, and fixtures/
 test/mysql/        tests for MySQL and MariaDB alone, and what runs the suite on them (npm run test:mysql)

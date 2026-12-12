@@ -10,6 +10,7 @@ export function shopRouter(): Router {
     r.post('/shop/:id/add', shop.shopAdd);
     r.post('/shop/:id/submit', shop.shopSubmit);
     r.post('/shop/:id/withdraw', shop.shopWithdraw);
+    r.post('/shop/:id/pool', shop.shopPool);
     r.post('/shop/line/:id', shop.shopLineQty);
   });
 }
