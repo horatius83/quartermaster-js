@@ -48,7 +48,7 @@ New in this app, with no PHP counterpart:
 
 - **Express 5** on Node, written in **TypeScript** (compiled to `dist/` with `tsc`).
 - **htmx 2** and the original CSS and fonts, served from `public/assets`, with `app.js` (the few helpers alongside htmx) as an ES module.
-- **Express's own Router** (`src/routes.ts`): `router.get('/dm/stores/:id', …)` and the like, with a small adapter that hands each handler the request's `Ctx`.
+- **Express's own Router**, one per feature area (`src/routes/`): `r.get('/dm/stores/:id', stores.dmStore)` and the like, with a small adapter that hands each handler the request's `Ctx`.
 - **Views are typed functions**: each returns an `html` tagged template (`src/lib/html.ts`) that escapes every value it interpolates, as the PHP views' `e()` did. Markup from another template passes through untouched; `raw()` is for the few strings built by hand.
 - **MySQL/MariaDB** in production through `mysql2`, **SQLite** locally and in the tests through `better-sqlite3` (a dev dependency).
 - **bcryptjs** for passwords. New hashes are written with PHP's `$2y$` prefix, so PHP's `password_verify()` accepts them and existing PHP hashes keep working here.
@@ -178,7 +178,8 @@ If `DB_HOST` is this machine but a forwarder here (`socat`, HAProxy) passes the 
 ```
 src/server.ts      starts the app: loads .env, opens the database, listens on PORT
 src/app.ts         the Express app: security headers, assets, sessions, each request's Ctx, then the router
-src/routes.ts      every route, on an Express Router
+src/routes.ts      mounts the feature routers, then the 404
+src/routes/        one Express Router per area, alongside src/handlers/; run.ts is the adapter they share
 src/config.ts      reads the environment
 src/db/            MySQL and SQLite connections (one per request, like PHP's PDO), schema and upgrades
 src/http/          the per-request context (redirects, pages, fragments, toasts, CSRF, input) and the session store
@@ -197,7 +198,7 @@ test/e2e/          Playwright tests and their harness; playwright.config.ts sits
 
 ### How a request runs
 
-`app.ts` gives each request a `Ctx` (`src/http/context.ts`, kept in `res.locals.ctx`) holding the request, the response, a database connection of its own and the config. `src/routes.ts` registers each route on an Express `Router`; its `run()` adapter checks a POST's CSRF token, then calls the handler, an `async (ctx, ...ids) => void` given the route's `:id` as a number (`router.param('id')` lets only whole numbers through). `ctx.redirect()`, `ctx.page()`, `ctx.fragment()`, `ctx.htmxFail()` and `ctx.abort()` send the response and throw `Halt`, which `run()` catches, so code after them never runs. A path the router has under another method answers 405, anything else 404. A refusal meant for the person is a `UserError`, shown as a toast or flash; database errors are `DbError`.
+`app.ts` gives each request a `Ctx` (`src/http/context.ts`, kept in `res.locals.ctx`) holding the request, the response, a database connection of its own and the config. Each feature area has its own Express `Router` in `src/routes/`, which `src/routes.ts` mounts; the shared `run()` adapter (`src/routes/run.ts`) checks a POST's CSRF token, then calls the handler, an `async (ctx, ...ids) => void` given the route's `:id` as a number (`router.param('id')` lets only whole numbers through). `ctx.redirect()`, `ctx.page()`, `ctx.fragment()`, `ctx.htmxFail()` and `ctx.abort()` send the response and throw `Halt`, which `run()` catches, so code after them never runs. A path a feature router has under another method answers 405, anything else 404. A refusal meant for the person is a `UserError`, shown as a toast or flash; database errors are `DbError`.
 
 On MySQL, a request's connection is taken from the pool on its first query and handed back when its handler is done, so a transaction or `GET_LOCK()` covers everything the request does in between. The session store has a small pool of its own, since it needs a connection while a request still holds one: 14 connections at most, 10 for requests and 4 for sessions. A query that can't get a connection within 10 seconds fails, and the visitor gets an error page. SQLite shares one handle, and a mutex keeps one request's transaction from interleaving with another's statements.
 
