@@ -103,7 +103,7 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
           await db.run('UPDATE store_stock SET quantity = quantity - ? WHERE id = ?', [l.quantity, stock.id]);
         }
         const haggled =
-          l.list_price_cp !== null ? `, for ${coins(Number(l.unit_price_cp))} each (shelf price ${coins(Number(l.list_price_cp))})` : '';
+          l.list_price_cp !== null ? `, for ${coins(Number(l.unit_price_cp))} each (listed at ${coins(Number(l.list_price_cp))})` : '';
         // A service is paid for and remembered in the history, but there's nothing to put in the pack.
         const service = l.category_slug === SERVICE_SLUG;
         if (!service) {
@@ -205,7 +205,7 @@ export async function dmCartItemQty(ctx: Ctx, lineId: number): Promise<void> {
 
 /**
  * DM sets what one of a line costs in this cart alone, after haggling: the shelf keeps its price. list_price_cp keeps
- * the shelf price the line was added at, and a blank price (or that price typed) puts the line back at it.
+ * the price the shop listed for the player when they sent it (on sale or not, at their share of it), and a blank price (or that price typed) puts the line back at it.
  */
 export async function dmCartItemPrice(ctx: Ctx, lineId: number): Promise<void> {
   await requireDm(ctx);
@@ -226,7 +226,7 @@ export async function dmCartItemPrice(ctx: Ctx, lineId: number): Promise<void> {
     await ctx.db.run('UPDATE cart_items SET unit_price_cp = ?, list_price_cp = ? WHERE id = ?', [set, set === listed ? null : listed, line.id]);
     if (set !== Number(line.unit_price_cp)) {
       const label = namedWithNotes(line.name, line.notes);
-      ctx.toast(set === listed ? `${label} is back at its shelf price, ${coins(set)} each.` : `${label} now costs ${coins(set)} each, in this cart only.`);
+      ctx.toast(set === listed ? `${label} is back at its listed price, ${coins(set)} each.` : `${label} now costs ${coins(set)} each, in this cart only.`);
     }
   });
 }

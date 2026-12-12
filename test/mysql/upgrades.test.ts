@@ -129,7 +129,7 @@ describe('upgrading the first version of the database', () => {
 
 describe('importing an upgrade by hand', () => {
   // The ones whose comments say it's safe to repeat.
-  it.each(['001-inventory-log', '005-item-tags', '008-sales', '010-requests', '014-loot'])('%s can be repeated, keeping what’s there', async (name) => {
+  it.each(['001-inventory-log', '005-item-tags', '008-sales', '010-requests', '014-loot', '016-on-sale'])('%s can be repeated, keeping what’s there', async (name) => {
     const env = await freshDatabase();
     const { conn } = await start(env);
     await conn.run("INSERT INTO items (name, category_id) VALUES ('Rope', 1)");

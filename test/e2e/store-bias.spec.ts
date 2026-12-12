@@ -147,7 +147,7 @@ test('a price the DM haggled stays when the player’s share changes', async ({ 
   await expect(page.getByText('Store details saved.')).toBeVisible();
   await signIn(page, 'bryn');
   await page.getByRole('link', { name: 'The Rusty Anvil' }).click();
-  await expect(cart.locator('.cart-line', { hasText: 'Longsword' })).toContainText('12 gp each · shelf price 15 gp');
+  await expect(cart.locator('.cart-line', { hasText: 'Longsword' })).toContainText('12 gp each · listed at 22 gp 5 sp');
   await page.getByRole('button', { name: 'Add Shield to cart' }).click();
   await expect(cart.locator('.price-lg')).toHaveText('27 gp');
 });

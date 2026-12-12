@@ -12,6 +12,7 @@ export interface CartLine {
   notes: string;
   quantity: number;
   unit_price_cp: number;
+  /** The price the shop listed for the player, once the DM has haggled unit_price_cp; null while it costs that. */
   list_price_cp: number | null;
   name: string;
   weight: number;
