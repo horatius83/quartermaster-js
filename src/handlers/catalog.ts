@@ -12,9 +12,6 @@ import { adminExists } from '../repo/users.js';
 import { catalogBody, catalogRow, catalogTagFilter, catalogView } from '../views/dm/catalog.js';
 import { itemDetails, suggestOptions, type SuggestRow } from '../views/partials/items.js';
 
-/** How many items browsing a category lists at a time, before "Show more…". */
-export const SUGGEST_BROWSE_MAX = 300;
-
 /**
  * Options for the item-name suggestion list on the give and stock forms (views/partials/items.ts). Typing searches the
  * whole catalog by name, a dozen at a time; browse=1 lists one category A–Z, in batches from offset.
@@ -30,7 +27,7 @@ export async function dmCatalogSuggest(ctx: Ctx): Promise<void> {
       ctx.fragment(html``);
     }
     const offset = Math.max(0, ctx.getInt('offset', 9));
-    const batch = SUGGEST_BROWSE_MAX;
+    const batch = ctx.config.suggestBrowseMax;
     const found = await ctx.db.all<SuggestRow>(`${select} WHERE i.category_id = ? AND i.ruleset = ? ORDER BY i.name, i.id LIMIT ${batch + 1} OFFSET ${offset}`, [
       Number(category.id),
       ruleset,
