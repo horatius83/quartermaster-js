@@ -70,6 +70,44 @@ document.addEventListener('htmx:confirm', (evt) => {
   }
 });
 
+// A store's shelf row saves one change at a time (stockRowView in src/views/dm/stores.ts). Each save redraws the row, so
+// with two at once the first reply would replace the row the second was to update, and the DM wouldn't see that change.
+// One click can make two: typing a price and clicking "On sale" saves both. The later ones wait here, by row, and are
+// made again on the redrawn row.
+const shelfSaves = new Map();
+document.addEventListener('htmx:confirm', (evt) => {
+  const { elt, triggeringEvent } = evt.detail;
+  const waiting = shelfSaves.get(elt.closest('#stock-body tr'));
+  if (!waiting) return;
+  evt.preventDefault();
+  // Once per control: what it holds when its turn comes is what gets saved.
+  if (!waiting.some((w) => w.elt === elt)) waiting.push({ elt, type: triggeringEvent.type });
+});
+document.addEventListener('htmx:beforeRequest', (evt) => {
+  const row = evt.detail.elt.closest('#stock-body tr');
+  if (!row) return;
+  const waiting = [];
+  shelfSaves.set(row, waiting);
+  evt.detail.xhr.addEventListener('loadend', () => {
+    shelfSaves.delete(row);
+    const again = [];
+    for (const { elt, type } of waiting) {
+      // A save that was refused leaves the row as it is. Otherwise the control has a replacement, unless the save took
+      // it away, which isn't wired up until the swap settles (as above).
+      const now = document.body.contains(elt) ? elt : document.getElementById(elt.id);
+      if (!now) continue;
+      if (now !== elt) {
+        if (elt.type === 'checkbox') now.checked = elt.checked;
+        else if (elt.matches('input')) now.value = elt.value;
+        htmx.process(now);
+      }
+      again.push([now, type]);
+    }
+    // The first of these saves now, and the rest wait for it in turn.
+    for (const [elt, type] of again) htmx.trigger(elt, type);
+  });
+});
+
 // Item-name suggestions (itemSuggest in src/views/partials/items.ts). Typing searches the catalog through htmx; the
 // ▾ button lists the category chosen in the form's Category field. This opens, closes and picks. The stock form's
 // Notes field (src/views/dm/stores.ts) suggests spells the same way, with no ▾ button.
@@ -430,9 +468,9 @@ document.addEventListener('htmx:afterSwap', (evt) => {
   });
 });
 
-// An item's description in a DM's pack or stash row (inventoryRow in src/views/partials/pack.ts) stays open when htmx
-// draws the row again, as − / + do, so reading it while changing the count doesn't fold it away. Kept by the row's
-// id.
+// An item's description in a pack or stash row (inventoryRow in src/views/partials/pack.ts, packRow in
+// src/views/player/pack.ts) stays open when htmx draws the row again, as − / + do, so reading it while changing the
+// count doesn't fold it away. Kept by the row's id.
 const openDescriptions = new Set();
 document.addEventListener(
   'toggle',
@@ -449,6 +487,104 @@ htmx.onLoad((elt) => {
   for (const desc of elt.querySelectorAll('details.item-desc')) {
     const row = desc.closest('tr[id]');
     if (row && openDescriptions.has(row.id)) desc.open = true;
+  }
+});
+
+// − / + steppers (stepper in src/views/partials/common.ts). A tap shows its change straight away; the taps are sent as
+// one change once they stop for STEP_WAIT_MS. Each reply redraws the buttons, so this is also what keeps quick taps from
+// being lost, and the history gets one entry for them. Taps made while a change is on its way are kept for the
+// stepper's next drawing, found by its key, and sent after it. A reply that changes nothing (a refusal) puts the count
+// back as it was drawn.
+// Taps still waiting go before anything else the page asks for (sending the cart straight after +, or a link to another
+// page), without a redraw, which could take away what that request comes from.
+const STEP_WAIT_MS = 500;
+const steps = new Map(); // key → { pending, timer, sending: the request on its way, or null }
+const stepperFor = (key) => [...document.querySelectorAll('.stepper[data-step-key]')].find((s) => s.dataset.stepKey === key);
+function showStep(key) {
+  const stepper = stepperFor(key);
+  if (!stepper) return;
+  const output = stepper.querySelector('output');
+  const shown = Number(output.dataset.count) + (steps.get(key)?.pending ?? 0);
+  output.textContent = String(shown);
+  const less = stepper.querySelector('[data-step="-1"]');
+  if (shown <= Number(stepper.dataset.stepMin)) less.setAttribute('aria-disabled', 'true');
+  else less.removeAttribute('aria-disabled');
+}
+function stepValues(stepper, delta) {
+  return { ...JSON.parse(stepper.dataset.stepVals || '{}'), delta };
+}
+// Send a stepper's waiting taps. Quietly, the reply isn't drawn: the count it was drawn with takes the change instead.
+function sendStep(key, quietly = false) {
+  const state = steps.get(key);
+  const stepper = stepperFor(key);
+  if (!state || state.sending) return state?.sending;
+  clearTimeout(state.timer);
+  if (!stepper || state.pending === 0) {
+    steps.delete(key);
+    showStep(key);
+    return null;
+  }
+  const values = stepValues(stepper, state.pending);
+  const focused = [...stepper.querySelectorAll('[data-step]')].indexOf(document.activeElement);
+  if (quietly) stepper.qmQuietDelta = state.pending;
+  state.pending = 0;
+  state.sending = htmx
+    .ajax('POST', stepper.dataset.stepUrl, {
+      source: stepper,
+      target: stepper.closest(stepper.dataset.stepTarget),
+      swap: quietly ? 'none' : 'outerHTML',
+      values,
+    })
+    .finally(() => {
+      state.sending = null;
+      // The buttons were drawn again; give the keyboard's focus back to the one it was on.
+      const now = stepperFor(key);
+      if (now && focused >= 0 && !now.contains(document.activeElement)) now.querySelectorAll('[data-step]')[focused]?.focus({ preventScroll: true });
+      showStep(key);
+      if (state.pending === 0) steps.delete(key);
+      else state.timer = setTimeout(() => sendStep(key), STEP_WAIT_MS);
+    });
+  return state.sending;
+}
+document.addEventListener('htmx:beforeSwap', (evt) => {
+  const stepper = evt.detail.requestConfig?.elt;
+  if (stepper?.qmQuietDelta == null) return;
+  // A refusal comes back with HX-Reswap: none, and shows its own toast.
+  if (!evt.detail.isError && evt.detail.xhr.getResponseHeader('HX-Reswap') !== 'none') {
+    const output = stepper.querySelector('output');
+    output.dataset.count = String(Number(output.dataset.count) + stepper.qmQuietDelta);
+  }
+  stepper.qmQuietDelta = null;
+});
+const stepsWaiting = () => [...steps.values()].some((s) => s.pending !== 0 || s.sending);
+async function sendAllSteps() {
+  while (stepsWaiting()) {
+    await Promise.all([...steps.keys()].map((key) => sendStep(key, true)));
+  }
+}
+document.addEventListener('click', (evt) => {
+  const button = evt.target.closest?.('.stepper [data-step]');
+  if (!button || button.getAttribute('aria-disabled') === 'true') return;
+  const key = button.closest('.stepper').dataset.stepKey;
+  const state = steps.get(key) ?? { pending: 0, timer: 0, sending: null };
+  steps.set(key, state);
+  state.pending += Number(button.dataset.step);
+  showStep(key);
+  clearTimeout(state.timer);
+  state.timer = setTimeout(() => sendStep(key), STEP_WAIT_MS);
+});
+document.addEventListener('htmx:confirm', (evt) => {
+  const { elt } = evt.detail;
+  if (elt.closest?.('.stepper[data-step-key]') || !stepsWaiting()) return;
+  evt.preventDefault();
+  sendAllSteps().then(() => {
+    if (document.body.contains(elt)) evt.detail.issueRequest(true);
+  });
+});
+// A stepper drawn while taps wait to go (a reply came back) shows them.
+htmx.onLoad((elt) => {
+  for (const stepper of elt.querySelectorAll?.('.stepper[data-step-key]') ?? []) {
+    if (steps.has(stepper.dataset.stepKey)) showStep(stepper.dataset.stepKey);
   }
 });
 

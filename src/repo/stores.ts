@@ -49,20 +49,30 @@ export interface StockRow {
   description?: string | null;
   category: string;
   category_slug: string;
+  /** Whether it's on sale, and for how much: null is the shelf price, as for a line that isn't. */
+  on_sale: boolean;
+  sale_price_cp: number | null;
   viewers: number[] | null;
 }
+
+/** A shelf line as queried, before its sale and viewers are worked out. */
+type StockRecord = Omit<StockRow, 'viewers' | 'on_sale'> & { sale_id: number | null };
+
+/** The sale a shelf line st is on, if any. */
+const SALE_JOIN = 'LEFT JOIN stock_on_sale os ON os.stock_id = st.id';
 
 /** Whether the character (the one placeholder) sees the shelf line st: every line that isn't restricted, else only its viewers. */
 export const STOCK_SEEN_SQL = '(st.restricted = 0 OR EXISTS (SELECT 1 FROM stock_viewers v WHERE v.stock_id = st.id AND v.character_id = ?))';
 
 /** A store's shelf lines as the DM sees them, each with who sees it (viewers). */
 export async function storeStockRows(ctx: Ctx, storeId: number): Promise<StockRow[]> {
-  const rows = await ctx.db.all<Omit<StockRow, 'viewers'>>(
+  const rows = await ctx.db.all<StockRecord>(
     `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, i.weight, i.description,
-            cat.name AS category, cat.slug AS category_slug
+            cat.name AS category, cat.slug AS category_slug, os.stock_id AS sale_id, os.sale_price_cp
        FROM store_stock st
        JOIN items i ON i.id = st.item_id
        JOIN categories cat ON cat.id = i.category_id
+       ${SALE_JOIN}
       WHERE st.store_id = ?
       ORDER BY cat.sort_order, i.name, st.notes`,
     [storeId],
@@ -76,26 +86,28 @@ export async function storeStockRows(ctx: Ctx, storeId: number): Promise<StockRo
     list.push(Number(v.character_id));
     viewers.set(Number(v.stock_id), list);
   }
-  return rows.map((r) => ({ ...r, viewers: Number(r.restricted) ? (viewers.get(Number(r.id)) ?? []) : null }));
+  return rows.map(({ sale_id, ...r }) => ({ ...r, on_sale: sale_id !== null, viewers: Number(r.restricted) ? (viewers.get(Number(r.id)) ?? []) : null }));
 }
 
 /** One shelf line in the current campaign, with viewers as storeStockRows() gives them. */
 export async function stockRow(ctx: Ctx, id: number): Promise<StockRow | null> {
-  const row = await ctx.db.one<Omit<StockRow, 'viewers'>>(
+  const record = await ctx.db.one<StockRecord>(
     `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, i.weight,
-            cat.name AS category, cat.slug AS category_slug
+            cat.name AS category, cat.slug AS category_slug, os.stock_id AS sale_id, os.sale_price_cp
        FROM store_stock st
        JOIN items i ON i.id = st.item_id
        JOIN categories cat ON cat.id = i.category_id
        JOIN stores s ON s.id = st.store_id
+       ${SALE_JOIN}
       WHERE st.id = ? AND s.campaign_id = ?`,
     [id, await campaignId(ctx)],
   );
-  if (!row) return null;
+  if (!record) return null;
+  const { sale_id, ...row } = record;
   const viewers = Number(row.restricted)
     ? (await ctx.db.all<{ character_id: number }>('SELECT character_id FROM stock_viewers WHERE stock_id = ?', [id])).map((v) => Number(v.character_id))
     : null;
-  return { ...row, viewers };
+  return { ...row, on_sale: sale_id !== null, viewers };
 }
 
 /** Character ids allowed in a store, or null for everyone (characters who join later too). An empty list is nobody. */
@@ -129,22 +141,75 @@ export function biasedPrice(cp: number, pct: number): number {
 }
 
 /**
+ * What a shelf line costs before anyone's share: its sale price if it has one, else its shelf price. A sale price is
+ * kept below the shelf price here, but the PHP app can lower the shelf price without knowing of the sale.
+ */
+export function shelfPrice(line: { price_cp: number; sale_price_cp: number | null }): number {
+  const price = Number(line.price_cp);
+  return line.sale_price_cp === null ? price : Math.min(price, Number(line.sale_price_cp));
+}
+
+/**
+ * Bring the prices of some open cart lines up to date, as `where` picks them. A line the DM haggled keeps its price, but
+ * the price it goes back to once the player changes it (list_price_cp) is brought up to date. Returns how many lines now
+ * cost something else.
+ */
+async function repriceOpenLines(ctx: Ctx, where: string, params: number[]): Promise<number> {
+  const lines = await ctx.db.all<{ id: number; unit_price_cp: number; list_price_cp: number | null; price_cp: number; sale_price_cp: number | null; price_pct: number }>(
+    `SELECT ci.id, ci.unit_price_cp, ci.list_price_cp, st.price_cp, os.sale_price_cp, COALESCE(p.price_pct, 100) AS price_pct
+       FROM cart_items ci
+       JOIN carts c ON c.id = ci.cart_id
+       JOIN store_stock st ON st.store_id = c.store_id AND st.item_id = ci.item_id AND st.notes = ci.notes
+       ${SALE_JOIN}
+       LEFT JOIN store_prices p ON p.store_id = c.store_id AND p.character_id = c.character_id
+      WHERE ${where} AND c.status = 'open'`,
+    params,
+  );
+  let changed = 0;
+  for (const l of lines) {
+    const price = biasedPrice(shelfPrice(l), Number(l.price_pct));
+    if (l.list_price_cp !== null) {
+      // Haggled to what it costs now anyway: there's no deal left to keep.
+      await ctx.db.run('UPDATE cart_items SET list_price_cp = ? WHERE id = ?', [price === Number(l.unit_price_cp) ? null : price, l.id]);
+    } else if (price !== Number(l.unit_price_cp)) {
+      await ctx.db.run('UPDATE cart_items SET unit_price_cp = ? WHERE id = ?', [price, l.id]);
+      changed++;
+    }
+  }
+  return changed;
+}
+
+/**
  * Bring the prices in a character's open cart at a store up to date with the shelf and what they pay there, so a
  * change to their share of the prices shows straight away. Carts sent to the DM keep the prices they were sent at, and
  * a line whose price the DM haggled (back in an open cart after a withdraw) keeps that deal until the player changes it.
+ * Returns how many lines changed price.
  */
-export async function repriceOpenCart(ctx: Ctx, storeId: number, characterId: number): Promise<void> {
-  const pct = await pricePct(ctx, storeId, characterId);
-  const lines = await ctx.db.all<{ id: number; price_cp: number }>(
-    `SELECT ci.id, st.price_cp FROM cart_items ci
-       JOIN carts c ON c.id = ci.cart_id
-       JOIN store_stock st ON st.store_id = c.store_id AND st.item_id = ci.item_id AND st.notes = ci.notes
-      WHERE c.store_id = ? AND c.character_id = ? AND c.status = 'open' AND ci.list_price_cp IS NULL`,
-    [storeId, characterId],
-  );
-  for (const l of lines) {
-    await ctx.db.run('UPDATE cart_items SET unit_price_cp = ? WHERE id = ?', [biasedPrice(Number(l.price_cp), pct), l.id]);
+export function repriceOpenCart(ctx: Ctx, storeId: number, characterId: number): Promise<number> {
+  return repriceOpenLines(ctx, 'c.store_id = ? AND c.character_id = ?', [storeId, characterId]);
+}
+
+/**
+ * Put a shelf line on sale, for salePrice or (null) at its shelf price, or take it off. Open carts holding it follow, as
+ * in repriceOpenCart(). Call inside a transaction, with the line locked.
+ */
+export async function setStockSale(ctx: Ctx, stockId: number, onSale: boolean, salePrice: number | null): Promise<void> {
+  await ctx.db.run('DELETE FROM stock_on_sale WHERE stock_id = ?', [stockId]);
+  if (onSale) {
+    await ctx.db.run('INSERT INTO stock_on_sale (stock_id, sale_price_cp) VALUES (?, ?)', [stockId, salePrice]);
   }
+  await repriceOpenLines(ctx, 'st.id = ?', [stockId]);
+}
+
+/**
+ * Follow up a shelf line's new price: open carts holding it take it on, as in repriceOpenCart(), and a sale price that's
+ * no longer below it goes, leaving the line on sale at its shelf price. Returns whether a sale price went. Call inside
+ * the transaction that changed the price.
+ */
+export async function stockPriceChanged(ctx: Ctx, stockId: number, price: number): Promise<boolean> {
+  const { changes } = await ctx.db.run('UPDATE stock_on_sale SET sale_price_cp = NULL WHERE stock_id = ? AND sale_price_cp >= ?', [stockId, price]);
+  await repriceOpenLines(ctx, 'st.id = ?', [stockId]);
+  return changes > 0;
 }
 
 /**
@@ -201,22 +266,30 @@ export interface Ware {
   description: string | null;
   category: string;
   category_slug: string;
+  on_sale: boolean;
+  /** What they'd pay if it weren't on sale, when that's more than price_cp; else null. */
+  was_cp: number | null;
 }
 
 /** The shelf lines of a store a character sees, at the prices they pay there. */
 export async function storeWares(ctx: Ctx, storeId: number, characterId: number): Promise<Ware[]> {
   const pct = await pricePct(ctx, storeId, characterId);
-  const rows = await ctx.db.all<Ware>(
+  const rows = await ctx.db.all<Omit<Ware, 'on_sale' | 'was_cp'> & { sale_id: number | null; sale_price_cp: number | null }>(
     `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, i.weight, i.description,
-            cat.name AS category, cat.slug AS category_slug
+            cat.name AS category, cat.slug AS category_slug, os.stock_id AS sale_id, os.sale_price_cp
        FROM store_stock st
        JOIN items i ON i.id = st.item_id
        JOIN categories cat ON cat.id = i.category_id
+       ${SALE_JOIN}
       WHERE st.store_id = ? AND ${STOCK_SEEN_SQL}
       ORDER BY cat.sort_order, i.name, st.notes`,
     [storeId, characterId],
   );
-  return rows.map((r) => ({ ...r, price_cp: biasedPrice(Number(r.price_cp), pct) }));
+  return rows.map(({ sale_id, sale_price_cp, ...r }) => {
+    const price = biasedPrice(shelfPrice({ price_cp: r.price_cp, sale_price_cp }), pct);
+    const full = biasedPrice(Number(r.price_cp), pct);
+    return { ...r, price_cp: price, on_sale: sale_id !== null, was_cp: price < full ? full : null };
+  });
 }
 
 /** A shelf line as stockRowFor() gives it. */
@@ -235,16 +308,16 @@ export interface StockFor {
  * (inside a transaction), the line stays as read until the transaction ends, so the DM can't hide it meanwhile.
  */
 export async function stockRowFor(ctx: Ctx, stockId: number, characterId: number, lock = false): Promise<StockFor | null> {
-  const row = await ctx.db.one<StockFor>(
-    `SELECT st.id, st.store_id, st.item_id, st.notes, st.price_cp, st.quantity, i.name
-       FROM store_stock st JOIN items i ON i.id = st.item_id
+  const found = await ctx.db.one<StockFor & { sale_price_cp: number | null }>(
+    `SELECT st.id, st.store_id, st.item_id, st.notes, st.price_cp, st.quantity, i.name, os.sale_price_cp
+       FROM store_stock st JOIN items i ON i.id = st.item_id ${SALE_JOIN}
       WHERE st.id = ? AND ${STOCK_SEEN_SQL}${lock ? ctx.db.forUpdate : ''}`,
     [stockId, characterId],
   );
-  if (row) {
-    row.price_cp = biasedPrice(Number(row.price_cp), await pricePct(ctx, Number(row.store_id), characterId));
-  }
-  return row;
+  if (!found) return null;
+  const { sale_price_cp, ...row } = found;
+  const price = shelfPrice({ price_cp: row.price_cp, sale_price_cp });
+  return { ...row, price_cp: biasedPrice(price, await pricePct(ctx, Number(row.store_id), characterId)) };
 }
 
 /**

@@ -6,7 +6,7 @@ import { namedWithNotes, now } from '../lib/text.js';
 import { campaignId } from '../repo/campaigns.js';
 import { cartDetail, cartSignature, cartsWhere, type CartDetail } from '../repo/carts.js';
 import { pendingCartCount } from '../repo/counts.js';
-import { addToInventory } from '../repo/inventory.js';
+import { addToInventory, asLanded } from '../repo/inventory.js';
 import { SERVICE_SLUG } from '../repo/items.js';
 import { logInventory } from '../repo/log.js';
 import { changePurse, lockPurse, MAX_SALE_CP } from '../repo/purse.js';
@@ -100,18 +100,19 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
           await db.run('UPDATE store_stock SET quantity = quantity - ? WHERE id = ?', [l.quantity, stock.id]);
         }
         const haggled =
-          l.list_price_cp !== null ? `, for ${coins(Number(l.unit_price_cp))} each (shelf price ${coins(Number(l.list_price_cp))})` : '';
+          l.list_price_cp !== null ? `, for ${coins(Number(l.unit_price_cp))} each (listed at ${coins(Number(l.list_price_cp))})` : '';
         // A service is paid for and remembered in the history, but there's nothing to put in the pack.
-        const service = l.category_slug === SERVICE_SLUG;
-        if (!service) {
-          await addToInventory(ctx, Number(char.id), Number(l.item_id), Number(l.quantity), l.notes);
+        if (l.category_slug === SERVICE_SLUG) {
+          await logInventory(ctx, Number(char.id), 'service', { item: l, qty: Number(l.quantity), notes: l.notes, detail: 'Hired at ' + storeName + haggled });
+        } else {
+          const landed = await addToInventory(ctx, Number(char.id), Number(l.item_id), Number(l.quantity), l.notes);
+          await logInventory(ctx, Number(char.id), 'purchase', {
+            item: landed,
+            qty: landed.qty,
+            notes: l.notes,
+            detail: asLanded('Bought at ' + storeName, landed) + haggled,
+          });
         }
-        await logInventory(ctx, Number(char.id), service ? 'service' : 'purchase', {
-          item: l,
-          qty: Number(l.quantity),
-          notes: l.notes,
-          detail: (service ? 'Hired at ' : 'Bought at ') + storeName + haggled,
-        });
       }
       await changePurse(ctx, purse, -total, 'purchase', 'Paid at ' + storeName, `Paid at ${storeName}, for ${char.name}`);
       await db.run("UPDATE carts SET status = 'approved', decided_at = ? WHERE id = ?", [now(), cartId]);
@@ -200,7 +201,7 @@ export async function dmCartItemQty(ctx: Ctx, lineId: number): Promise<void> {
 
 /**
  * DM sets what one of a line costs in this cart alone, after haggling: the shelf keeps its price. list_price_cp keeps
- * the shelf price the line was added at, and a blank price (or that price typed) puts the line back at it.
+ * the price the shop listed for the player when they sent it (on sale or not, at their share of it), and a blank price (or that price typed) puts the line back at it.
  */
 export async function dmCartItemPrice(ctx: Ctx, lineId: number): Promise<void> {
   const typed = ctx.postStr('price', 40);
@@ -220,7 +221,7 @@ export async function dmCartItemPrice(ctx: Ctx, lineId: number): Promise<void> {
     await ctx.db.run('UPDATE cart_items SET unit_price_cp = ?, list_price_cp = ? WHERE id = ?', [set, set === listed ? null : listed, line.id]);
     if (set !== Number(line.unit_price_cp)) {
       const label = namedWithNotes(line.name, line.notes);
-      ctx.toast(set === listed ? `${label} is back at its shelf price, ${coins(set)} each.` : `${label} now costs ${coins(set)} each, in this cart only.`);
+      ctx.toast(set === listed ? `${label} is back at its listed price, ${coins(set)} each.` : `${label} now costs ${coins(set)} each, in this cart only.`);
     }
   });
 }

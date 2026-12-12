@@ -17,6 +17,7 @@ export function storesRouter(): Router {
     r.get('/dm/stock/spells', dmOnly, stores.dmStockSpells);
     r.post('/dm/stock/:id', dmOnly, stores.dmStockUpdate);
     r.post('/dm/stock/:id/viewers', dmOnly, stores.dmStockViewers);
+    r.post('/dm/stock/:id/sale', dmOnly, stores.dmStockSale);
     r.post('/dm/stock/:id/delete', dmOnly, stores.dmStockDelete);
   });
 }

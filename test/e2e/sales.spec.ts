@@ -25,7 +25,7 @@ test('the DM accepts an offer at the asking price', async ({ page }) => {
   await offer(page, 'Potion of Healing', 2, '60 gp', 'Found a cleric who needs them');
   await expect(page.locator('#sales .status')).toHaveText('Waiting on DM');
   // Nothing leaves the pack until it's sold.
-  await expect(potionRow(page).locator('td').nth(2)).toHaveText('3');
+  await expect(potionRow(page).locator('output')).toHaveText('3');
 
   await signInAsDm(page);
   await expect(page.locator('#sale-badge')).toHaveText('1');
@@ -43,7 +43,7 @@ test('the DM accepts an offer at the asking price', async ({ page }) => {
   await signIn(page, 'bryn');
   await page.goto('/pack');
   await expect(page.locator('#purse')).toHaveAttribute('aria-label', 'Purse: 472 gp');
-  await expect(potionRow(page).locator('td').nth(2)).toHaveText('1');
+  await expect(potionRow(page).locator('output')).toHaveText('1');
   await expect(page.locator('#sales .status')).toHaveText('Sold');
 });
 

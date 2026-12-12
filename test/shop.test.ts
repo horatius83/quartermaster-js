@@ -86,6 +86,30 @@ describe('the shops', () => {
     expect((await player.get(`/shop/${store}?tag[]=none`, hx)).text).toContain('Nothing here has all of those tags.');
   });
 
+  it('shows what’s on sale first, at its sale price beside the usual one', async () => {
+    await t.conn.run('INSERT INTO store_prices (store_id, character_id, price_pct) VALUES (?, ?, 120)', [store, bryn]);
+    expect((await player.get(`/shop/${store}`)).text).not.toContain('On sale');
+    await t.conn.run('INSERT INTO stock_on_sale (stock_id, sale_price_cp) VALUES (?, 50)', [rope]);
+    let page = (await player.get(`/shop/${store}`)).text;
+    expect(page).toContain('<h2 id="on-sale-h">On sale</h2>');
+    // Rope is usually listed after the sword, and only once.
+    expect(page.indexOf('<h3 class="card-title">Rope</h3>')).toBeGreaterThan(page.indexOf('id="on-sale-h"'));
+    expect(page.indexOf('<h3 class="card-title">Rope</h3>')).toBeLessThan(page.indexOf('<h2 class="card-title">Longsword</h2>'));
+    expect(page).not.toContain('<h2 class="card-title">Rope</h2>');
+    expect(page).toContain('<span class="price">6 sp</span> <span class="price-was">was <s>1 gp 2 sp</s></span>');
+
+    // Featured at its usual price, there's no other to show.
+    await t.conn.run('UPDATE stock_on_sale SET sale_price_cp = NULL');
+    page = (await player.get(`/shop/${store}`)).text;
+    expect(page).toContain('<h3 class="card-title">Rope</h3>');
+    expect(page).not.toContain('price-was');
+
+    // The filters cover the sale too, and what's hidden from the player stays hidden.
+    expect((await player.get(`/shop/${store}?cat=weapon`)).text).not.toContain('id="on-sale-h"');
+    await t.conn.run('UPDATE store_stock SET restricted = 1 WHERE id = ?', [rope]);
+    expect((await player.get(`/shop/${store}`)).text).not.toContain('id="on-sale-h"');
+  });
+
   it('is only for players', async () => {
     expect((await dm.get(`/shop/${store}`)).headers.location).toBe('/');
   });
@@ -108,6 +132,39 @@ describe('the cart', () => {
     expect(await t.conn.all('SELECT quantity, unit_price_cp FROM cart_items')).toEqual([{ quantity: 2, unit_price_cp: 750 }]);
   });
 
+  it('adds wares on sale at the sale price', async () => {
+    await t.conn.run('INSERT INTO store_prices (store_id, character_id, price_pct) VALUES (?, ?, 50)', [store, bryn]);
+    await t.conn.run('INSERT INTO stock_on_sale (stock_id, sale_price_cp) VALUES (?, 1000)', [sword]);
+    await hxPost(player, `/shop/${store}/add`, { stock_id: String(sword) });
+    expect(await t.conn.all('SELECT unit_price_cp FROM cart_items')).toEqual([{ unit_price_cp: 500 }]);
+  });
+
+  it('keeps the sale price in a cart sent during the sale, but not once it’s taken back', async () => {
+    await t.conn.run('INSERT INTO stock_on_sale (stock_id, sale_price_cp) VALUES (?, 1000)', [sword]);
+    await hxPost(player, `/shop/${store}/add`, { stock_id: String(sword) });
+    await hxPost(player, `/shop/${store}/submit`);
+    await hxPost(dm, `/dm/stock/${sword}/sale`);
+    expect(await t.conn.val('SELECT unit_price_cp FROM cart_items')).toBe(1000);
+    expect(toastsOf(await hxPost(player, `/shop/${store}/withdraw`))[0]!.message).toBe(
+      'Cart withdrawn. You can change it now. Its prices have changed since you sent it.',
+    );
+    expect(await t.conn.val('SELECT unit_price_cp FROM cart_items')).toBe(1500);
+  });
+
+  it('puts a line haggled during a sale back at today’s price once the sale is over and the player changes it', async () => {
+    await t.conn.run('INSERT INTO stock_on_sale (stock_id, sale_price_cp) VALUES (?, 1000)', [sword]);
+    await hxPost(player, `/shop/${store}/add`, { stock_id: String(sword) });
+    await hxPost(player, `/shop/${store}/submit`);
+    const line = Number(await t.conn.val('SELECT id FROM cart_items'));
+    await hxPost(dm, `/dm/cart-items/${line}/price`, { price: '8 gp' });
+    await hxPost(dm, `/dm/stock/${sword}/sale`);
+    // The deal stands when the cart comes back, so nothing in it costs more yet.
+    expect(toastsOf(await hxPost(player, `/shop/${store}/withdraw`))[0]!.message).toBe('Cart withdrawn. You can change it now.');
+    expect(await t.conn.one('SELECT unit_price_cp, list_price_cp FROM cart_items')).toEqual({ unit_price_cp: 800, list_price_cp: 1500 });
+    await hxPost(player, `/shop/line/${line}`, { delta: '1' });
+    expect(await t.conn.one('SELECT quantity, unit_price_cp, list_price_cp FROM cart_items')).toEqual({ quantity: 2, unit_price_cp: 1500, list_price_cp: null });
+  });
+
   it('refuses wares gone, hidden or sold elsewhere', async () => {
     await t.conn.run('UPDATE store_stock SET restricted = 1 WHERE id = ?', [rope]);
     expect(toastsOf(await hxPost(player, `/shop/${store}/add`, { stock_id: String(rope) }))[0]!.message).toBe('That item is no longer for sale.');
@@ -119,9 +176,12 @@ describe('the cart', () => {
     await hxPost(player, `/shop/${store}/add`, { stock_id: String(rope) });
     const line = Number(await t.conn.val('SELECT id FROM cart_items'));
     let res = await hxPost(player, `/shop/line/${line}`, { delta: '1' });
-    expect(res.text).toContain('<output style="min-width:24px;font-size:18px">2</output>');
-    await hxPost(player, `/shop/line/${line}`, { delta: '-1' });
-    res = await hxPost(player, `/shop/line/${line}`, { delta: '-1' });
+    expect(res.text).toContain('<output data-count="2" style="min-width:24px;font-size:18px">2</output>');
+    expect(res.text).toContain(`data-step-key="line-${line}" data-step-url="/shop/line/${line}"`);
+    res = await hxPost(player, `/shop/line/${line}`, { delta: '3' });
+    expect(res.text).toContain('<output data-count="5" style="min-width:24px;font-size:18px">5</output>');
+    expect(toastsOf(await hxPost(player, `/shop/line/${line}`, { delta: '0' }))[0]!.message).toBe('Change the count by a whole number.');
+    res = await hxPost(player, `/shop/line/${line}`, { delta: '-5' });
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM cart_items'))).toBe(0);
     expect(res.text).toContain('Nothing here yet.');
   });
@@ -131,6 +191,9 @@ describe('the cart', () => {
     await hxPost(player, `/shop/${store}/add`, { stock_id: String(sword) });
     const line = Number(await t.conn.val('SELECT id FROM cart_items'));
     expect(toastsOf(await hxPost(player, `/shop/line/${line}`, { delta: '1' }))[0]!.message).toBe('Only 2 in stock.');
+    await hxPost(player, `/shop/line/${line}`, { delta: '-1' });
+    expect(toastsOf(await hxPost(player, `/shop/line/${line}`, { delta: '2' }))[0]!.message).toBe('Only 2 in stock.');
+    await hxPost(player, `/shop/line/${line}`, { delta: '1' });
     await t.conn.run('DELETE FROM store_stock WHERE id = ?', [sword]);
     expect(toastsOf(await hxPost(player, `/shop/line/${line}`, { delta: '1' }))[0]!.message).toBe('That item is no longer for sale.');
     await hxPost(player, `/shop/line/${line}`, { delta: '-1' });

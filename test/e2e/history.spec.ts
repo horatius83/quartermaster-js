@@ -21,18 +21,24 @@ test('giving an item shows up first in the history', async ({ page }) => {
   await expect(first).toContainText('dm');
 });
 
-test('repeated + clicks fold into one entry, and a − starts a new one', async ({ page }) => {
+test('quick + clicks go as one entry, and a − after they’re saved starts a new one', async ({ page }) => {
   await signInAsDm(page);
   await page.goto(`/dm/inventory/${BRYN}`);
   const row = page.locator('#inv-body tr', { hasText: 'Rations (1 day)' });
   const count = row.locator('output');
+  const saved = (delta: string) => page.waitForResponse((r) => r.url().endsWith('/qty') && new URLSearchParams(r.request().postData() ?? '').get('delta') === delta);
   await expect(count).toHaveText('6');
+  // Each click shows straight away; the three go to the server as one change once the clicks stop.
+  let reply = saved('3');
   for (const n of ['7', '8', '9']) {
     await row.getByRole('button', { name: 'Add one Rations (1 day)' }).click();
     await expect(count).toHaveText(n);
   }
+  await reply;
+  reply = saved('-1');
   await row.getByRole('button', { name: 'Remove one Rations (1 day)' }).click();
   await expect(count).toHaveText('8');
+  await reply;
 
   await page.goto(`/dm/history/${BRYN}`);
   await expect(entries(page).nth(0)).toContainText('−1');
