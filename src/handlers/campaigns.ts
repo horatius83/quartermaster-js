@@ -18,19 +18,6 @@ import { setSharedPurse } from '../repo/purse.js';
 import type { Campaign } from '../repo/types.js';
 import { campaignsView } from '../views/dm/campaigns.js';
 
-/** Run `fn`, turning a UserError into an error flash and a trip back to Campaigns. */
-async function orBack<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof UserError) {
-      ctx.flash(e.message, 'error');
-      ctx.redirect('/dm/campaigns');
-    }
-    throw e;
-  }
-}
-
 export async function dmCampaigns(ctx: Ctx): Promise<void> {
   const view = campaignsView(ctx, { campaigns: await campaigns(ctx), current: await currentCampaign(ctx) });
   await ctx.page(view, 'Campaigns', 'campaigns');
@@ -67,7 +54,7 @@ export async function dmCampaignSetRuleset(ctx: Ctx, id: number): Promise<void> 
     ctx.redirect('/dm/campaigns');
   }
   const owner = await ownerId(ctx);
-  const [campaign, copied] = await orBack(ctx, () =>
+  const [campaign, copied] = await ctx.orBack('/dm/campaigns', () =>
     ctx.db.transaction(async () => {
       const campaign = await ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?' + ctx.db.forUpdate, [id, owner]);
       if (!campaign) {
@@ -91,7 +78,7 @@ export async function dmCampaignSetRuleset(ctx: Ctx, id: number): Promise<void> 
 /** Start sharing a party purse (pooling everyone's coin) or stop (splitting it evenly between them). */
 export async function dmCampaignPurse(ctx: Ctx, id: number): Promise<void> {
   const on = ctx.postStr('shared', 1) === '1';
-  const [campaign, moved] = await orBack(ctx, () => setSharedPurse(ctx, id, on));
+  const [campaign, moved] = await ctx.orBack('/dm/campaigns', () => setSharedPurse(ctx, id, on));
   ctx.flash(
     on
       ? `${campaign.name}’s party now shares one purse, holding ${coins(moved)}. Players can put items in the party stash from their packs.`
@@ -115,7 +102,7 @@ export async function dmCampaignSwitch(ctx: Ctx): Promise<void> {
 export async function dmCampaignDelete(ctx: Ctx, id: number): Promise<void> {
   const owner = await ownerId(ctx);
   const db = ctx.db;
-  const campaign = await orBack(ctx, () =>
+  const campaign = await ctx.orBack('/dm/campaigns', () =>
     db.transaction(async () => {
       const campaign = await db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?' + db.forUpdate, [id, owner]);
       if (!campaign) {

@@ -37,19 +37,6 @@ import {
 
 export const ADMIN_LOG_PAGE_SIZE = 50;
 
-/** Run `fn`, turning a UserError into an error flash and a trip to `back`. */
-async function orBack<T>(ctx: Ctx, back: string, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof UserError) {
-      ctx.flash(e.message, 'error');
-      ctx.redirect(back);
-    }
-    throw e;
-  }
-}
-
 /** The admin's home: what's in the install at a glance, and loading each system's SRD items into its catalog. */
 export async function adminDashboard(ctx: Ctx): Promise<void> {
   const srd: SrdSystem[] = [];
@@ -163,7 +150,7 @@ export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
   const db = ctx.db;
   // Two admins deleting each other at once would each see the other's row still there; the lock makes the second wait,
   // and then see it's the last admin.
-  const user = await orBack(ctx, '/admin/users', () =>
+  const user = await ctx.orBack('/admin/users', () =>
     db.withLock('admins', () =>
       db.transaction(async () => {
         const user = await db.one<User>('SELECT id, username, role FROM users WHERE id = ?' + db.forUpdate, [id]);
@@ -232,7 +219,7 @@ export async function adminUserPassword(ctx: Ctx, id: number): Promise<void> {
 export async function adminCampaignOwner(ctx: Ctx, campaignId: number): Promise<void> {
   const ownerId = ctx.postInt('owner_user_id');
   const db = ctx.db;
-  const moved = await orBack(ctx, '/admin/users', () =>
+  const moved = await ctx.orBack('/admin/users', () =>
     db.transaction(async () => {
       const campaign = await db.one<{ id: number; name: string; owner_user_id: number | null; old_owner: string | null }>(
         `SELECT c.id, c.name, c.owner_user_id, u.username AS old_owner
@@ -297,7 +284,7 @@ export async function adminAccountSubmit(ctx: Ctx): Promise<void> {
   const db = ctx.db;
   try {
     // The lock makes a second submit wait for the first, and then find the admin it made.
-    await orBack(ctx, '/dm', () =>
+    await ctx.orBack('/dm', () =>
       db.withLock('admins', () =>
         db.transaction(async () => {
           if (await db.val("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1")) {

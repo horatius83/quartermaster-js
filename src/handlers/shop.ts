@@ -10,7 +10,6 @@ import { sharesPurse, spendableCp } from '../repo/purse.js';
 import { removeUnsoldFromCart, repriceOpenCart, STOCK_SEEN_SQL, stockRowFor, storesForCharacter, storeWares, type Store } from '../repo/stores.js';
 import type { Character } from '../repo/types.js';
 import { noShopsView, shopCart, shopView, shopWares } from '../views/player/shop.js';
-import { orFail } from './inventory.js';
 
 /** The store, if this character may shop in it right now. */
 async function playerStore(ctx: Ctx, char: Character, storeId: number): Promise<Store> {
@@ -81,44 +80,42 @@ export async function shopAdd(ctx: Ctx, storeId: number): Promise<void> {
   const store = await playerStore(ctx, char, storeId);
   const db = ctx.db;
   // With the shelf line locked from the check to the add, so the DM can't hide it from this character between them.
-  const label = await orFail(ctx, () =>
-    db.transaction(async () => {
-      // At the price this character pays here; a line hidden from them is as good as gone.
-      const stock = await stockRowFor(ctx, ctx.postInt('stock_id'), Number(char.id), true);
-      if (!stock) {
-        throw new UserError('That item is no longer for sale.');
-      }
-      if (Number(stock.store_id) !== storeId) {
-        throw new UserError('That item is not sold here.');
-      }
-      const cart = (await activeCart(ctx, Number(char.id), storeId, true))!;
-      if (cart.status === 'submitted') {
-        throw new UserError('Your cart is with the DM. Withdraw it to make changes.');
-      }
-      const named = namedWithNotes(stock.name, stock.notes);
-      const line = await db.one<{ id: number; quantity: number }>('SELECT * FROM cart_items WHERE cart_id = ? AND item_id = ? AND notes = ?', [
+  const label = await db.transaction(async () => {
+    // At the price this character pays here; a line hidden from them is as good as gone.
+    const stock = await stockRowFor(ctx, ctx.postInt('stock_id'), Number(char.id), true);
+    if (!stock) {
+      throw new UserError('That item is no longer for sale.');
+    }
+    if (Number(stock.store_id) !== storeId) {
+      throw new UserError('That item is not sold here.');
+    }
+    const cart = (await activeCart(ctx, Number(char.id), storeId, true))!;
+    if (cart.status === 'submitted') {
+      throw new UserError('Your cart is with the DM. Withdraw it to make changes.');
+    }
+    const named = namedWithNotes(stock.name, stock.notes);
+    const line = await db.one<{ id: number; quantity: number }>('SELECT * FROM cart_items WHERE cart_id = ? AND item_id = ? AND notes = ?', [
+      cart.id,
+      stock.item_id,
+      stock.notes,
+    ]);
+    const newQty = (line ? Number(line.quantity) : 0) + 1;
+    if (stock.quantity !== null && newQty > Number(stock.quantity)) {
+      throw new UserError(`Only ${Number(stock.quantity)} × ${named} in stock.`);
+    }
+    if (line) {
+      // At today's price, which also ends any price the DM haggled for the lot they saw.
+      await db.run('UPDATE cart_items SET quantity = ?, unit_price_cp = ?, list_price_cp = NULL WHERE id = ?', [newQty, stock.price_cp, line.id]);
+    } else {
+      await db.run('INSERT INTO cart_items (cart_id, item_id, notes, quantity, unit_price_cp) VALUES (?, ?, ?, 1, ?)', [
         cart.id,
         stock.item_id,
         stock.notes,
+        stock.price_cp,
       ]);
-      const newQty = (line ? Number(line.quantity) : 0) + 1;
-      if (stock.quantity !== null && newQty > Number(stock.quantity)) {
-        throw new UserError(`Only ${Number(stock.quantity)} × ${named} in stock.`);
-      }
-      if (line) {
-        // At today's price, which also ends any price the DM haggled for the lot they saw.
-        await db.run('UPDATE cart_items SET quantity = ?, unit_price_cp = ?, list_price_cp = NULL WHERE id = ?', [newQty, stock.price_cp, line.id]);
-      } else {
-        await db.run('INSERT INTO cart_items (cart_id, item_id, notes, quantity, unit_price_cp) VALUES (?, ?, ?, 1, ?)', [
-          cart.id,
-          stock.item_id,
-          stock.notes,
-          stock.price_cp,
-        ]);
-      }
-      return named;
-    }),
-  );
+    }
+    return named;
+  });
   ctx.toast(`Added ${label} to your cart.`);
   await cartPanel(ctx, char, store);
 }

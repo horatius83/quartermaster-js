@@ -13,7 +13,7 @@ import { logParty } from '../repo/log.js';
 import { campaignSharesPurse, lockCampaign, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
 import { partyPurseForm, partyStashView } from '../views/dm/party-stash.js';
 import { inventoryBody, inventoryRow } from '../views/partials/pack.js';
-import { orFail, postedGive } from './inventory.js';
+import { postedGive } from './give-form.js';
 
 /** The party stash page, while the campaign shares a purse or its stash still holds something. */
 export async function dmPartyStash(ctx: Ctx): Promise<void> {
@@ -31,19 +31,17 @@ export async function dmPartyStash(ctx: Ctx): Promise<void> {
 export async function dmPartyStashPurse(ctx: Ctx): Promise<void> {
   const delta = postedCoinDelta(ctx);
   const id = await campaignId(ctx);
-  const coin = await orFail(ctx, () =>
-    ctx.db.transaction(async () => {
-      const campaign = await lockCampaign(ctx, id);
-      if (!campaign || !campaignSharesPurse(campaign)) {
-        throw new UserError('This campaign no longer shares a party purse.');
-      }
-      const current = Number(campaign.purse_cp);
-      const after = purseAfter(current, delta);
-      await ctx.db.run('UPDATE campaigns SET purse_cp = ? WHERE id = ?', [after, campaign.id]);
-      await logParty(ctx, Number(campaign.id), 'coin', { coinCp: after - current });
-      return after;
-    }),
-  );
+  const coin = await ctx.db.transaction(async () => {
+    const campaign = await lockCampaign(ctx, id);
+    if (!campaign || !campaignSharesPurse(campaign)) {
+      throw new UserError('This campaign no longer shares a party purse.');
+    }
+    const current = Number(campaign.purse_cp);
+    const after = purseAfter(current, delta);
+    await ctx.db.run('UPDATE campaigns SET purse_cp = ? WHERE id = ?', [after, campaign.id]);
+    await logParty(ctx, Number(campaign.id), 'coin', { coinCp: after - current });
+    return after;
+  });
   ctx.toast(`Saved the party purse: ${coins(coin)}.`);
   ctx.fragment(partyPurseForm(ctx, coin));
 }
@@ -73,28 +71,24 @@ async function stashRowOr404(ctx: Ctx, rowId: number): Promise<StashRow> {
 export async function dmStashQty(ctx: Ctx, rowId: number): Promise<void> {
   const row = await stashRowOr404(ctx, rowId);
   const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
-  const left = await orFail(ctx, () =>
-    ctx.db.transaction(async () => {
-      // The campaign before the stack, as everything that moves items locks them: see lockPack in repo/inventory.ts.
-      await lockCampaign(ctx, Number(row.campaign_id));
-      const held = await lockedStackQty(ctx, 'party_items', rowId);
-      const n = await stepStack(ctx, 'party_items', rowId, delta, held);
-      await logParty(ctx, Number(row.campaign_id), 'adjust', { item: row, qty: n - held, notes: row.notes });
-      return n;
-    }),
-  );
+  const left = await ctx.db.transaction(async () => {
+    // The campaign before the stack, as everything that moves items locks them: see lockPack in repo/inventory.ts.
+    await lockCampaign(ctx, Number(row.campaign_id));
+    const held = await lockedStackQty(ctx, 'party_items', rowId);
+    const n = await stepStack(ctx, 'party_items', rowId, delta, held);
+    await logParty(ctx, Number(row.campaign_id), 'adjust', { item: row, qty: n - held, notes: row.notes });
+    return n;
+  });
   const now = left > 0 ? await partyStashRow(ctx, rowId) : null;
   ctx.fragment(now ? inventoryRow(ctx, now, { characters: await partyNames(ctx), stash: true, shared: await sharesPurse(ctx) }) : html``);
 }
 
 export async function dmStashDelete(ctx: Ctx, rowId: number): Promise<void> {
   const row = await stashRowOr404(ctx, rowId);
-  await orFail(ctx, () =>
-    ctx.db.transaction(async () => {
-      const qty = await takeFromStack(ctx, 'party_items', Number(row.id), null);
-      await logParty(ctx, Number(row.campaign_id), 'remove', { item: row, qty: -qty, notes: row.notes });
-    }),
-  );
+  await ctx.db.transaction(async () => {
+    const qty = await takeFromStack(ctx, 'party_items', Number(row.id), null);
+    await logParty(ctx, Number(row.campaign_id), 'remove', { item: row, qty: -qty, notes: row.notes });
+  });
   ctx.toast(`Removed ${row.name} from the party stash.`);
   ctx.fragment(html``);
 }
@@ -103,7 +97,7 @@ export async function dmStashDelete(ctx: Ctx, rowId: number): Promise<void> {
 export async function dmStashMove(ctx: Ctx, rowId: number): Promise<void> {
   const row = await stashRowOr404(ctx, rowId);
   const to = (await characterById(ctx, ctx.postInt('to'))) ?? ctx.htmxFail('Pick who should receive it.');
-  const qty = await orFail(ctx, () => stashToPack(ctx, row, to, null));
+  const qty = await stashToPack(ctx, row, to, null);
   ctx.toast(`Gave ${qty} × ${row.name} to ${to.name}.`);
   ctx.fragment(html``);
 }

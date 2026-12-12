@@ -30,7 +30,6 @@ import {
 } from '../repo/stores.js';
 import type { Campaign } from '../repo/types.js';
 import { stockBody, stockRowView, storesView, storeSwitch } from '../views/dm/stores.js';
-import { orFail } from './inventory.js';
 
 const PRICE_FORMAT = 'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.';
 
@@ -453,20 +452,18 @@ export async function dmStockSale(ctx: Ctx, stockId: number): Promise<void> {
     ctx.htmxFail(PRICE_FORMAT);
   }
   const db = ctx.db;
-  await orFail(ctx, () =>
-    db.transaction(async () => {
-      // The shelf line stays as read until this is done, so its price can't drop below the sale price meanwhile, and a
-      // player adding it to their cart gets the price before or after.
-      const live = await db.one<{ price_cp: number }>('SELECT price_cp FROM store_stock WHERE id = ?' + db.forUpdate, [stockId]);
-      if (!live) {
-        throw new UserError('That item is no longer stocked.');
-      }
-      if (salePrice !== null && salePrice >= Number(live.price_cp)) {
-        throw new UserError(`A sale price has to be lower than the shelf price, ${coins(Number(live.price_cp))}.`);
-      }
-      await setStockSale(ctx, stockId, onSale, salePrice);
-    }),
-  );
+  await db.transaction(async () => {
+    // The shelf line stays as read until this is done, so its price can't drop below the sale price meanwhile, and a
+    // player adding it to their cart gets the price before or after.
+    const live = await db.one<{ price_cp: number }>('SELECT price_cp FROM store_stock WHERE id = ?' + db.forUpdate, [stockId]);
+    if (!live) {
+      throw new UserError('That item is no longer stocked.');
+    }
+    if (salePrice !== null && salePrice >= Number(live.price_cp)) {
+      throw new UserError(`A sale price has to be lower than the shelf price, ${coins(Number(live.price_cp))}.`);
+    }
+    await setStockSale(ctx, stockId, onSale, salePrice);
+  });
   const label = namedWithNotes(row.name, row.notes);
   ctx.toast(!onSale ? `${label} is no longer on sale.` : salePrice === null ? `${label} is on sale, at its shelf price.` : `${label} is on sale for ${coins(salePrice)}.`);
   ctx.fragment(stockRowView(ctx, await stockRowOr404(ctx, stockId), await partyNames(ctx)));

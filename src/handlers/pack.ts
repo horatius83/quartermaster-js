@@ -78,18 +78,6 @@ function backToPack(ctx: Ctx, message: string, kind: 'ok' | 'error' = 'ok'): nev
   ctx.redirect('/pack');
 }
 
-/** Run fn, sending a refusal (UserError) back to the pack as an error. */
-async function orBack<T>(ctx: Ctx, fn: () => Promise<T>, message?: (e: UserError) => string): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof UserError) {
-      backToPack(ctx, message ? message(e) : e.message, 'error');
-    }
-    throw e;
-  }
-}
-
 /** A stack in this player's own pack, or back to the pack. */
 async function ownStack(ctx: Ctx, char: Character, rowId: number) {
   const row = await inventoryRow(ctx, rowId);
@@ -111,7 +99,7 @@ export async function packQty(ctx: Ctx, rowId: number): Promise<void> {
   const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
   const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
-  const left = await orBack(ctx, () => stepPack(ctx, row, delta, true));
+  const left = await ctx.orBack('/pack', () => stepPack(ctx, row, delta, true));
   await packRowFragment(ctx, char, { ...row, quantity: left });
 }
 
@@ -124,7 +112,7 @@ export async function packPutBack(ctx: Ctx): Promise<void> {
   }
   const itemId = ctx.postInt('item_id');
   const notes = ctx.postStr('notes');
-  await orBack(ctx, () => putBackInPack(ctx, char, itemId, notes, qty));
+  await ctx.orBack('/pack', () => putBackInPack(ctx, char, itemId, notes, qty));
   const row = (await inventoryRows(ctx, Number(char.id))).find((r) => Number(r.item_id) === itemId && r.notes === notes);
   if (!row) {
     backToPack(ctx, 'That item is no longer in your pack.', 'error');
@@ -136,7 +124,7 @@ export async function packPutBack(ctx: Ctx): Promise<void> {
 export async function packUnpack(ctx: Ctx, rowId: number): Promise<void> {
   const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
-  const { name, qty, bundle } = await orBack(ctx, () => unpackBundle(ctx, row));
+  const { name, qty, bundle } = await ctx.orBack('/pack', () => unpackBundle(ctx, row));
   backToPack(ctx, `Unpacked ${bundle}: ${qty} × ${name} to use one at a time.`);
 }
 
@@ -147,7 +135,7 @@ export async function packToParty(ctx: Ctx, rowId: number): Promise<void> {
     backToPack(ctx, 'Your party doesn’t share a stash.', 'error');
   }
   const row = await ownStack(ctx, char, rowId);
-  const qty = await orBack(ctx, () => packToStash(ctx, row, ctx.postInt('quantity', 1), true));
+  const qty = await ctx.orBack('/pack', () => packToStash(ctx, row, ctx.postInt('quantity', 1), true));
   backToPack(ctx, `Put ${qty} × ${row.name} in the party stash.`);
 }
 
@@ -162,7 +150,7 @@ export async function packGive(ctx: Ctx, rowId: number): Promise<void> {
   if (Number(to.id) === Number(char.id)) {
     backToPack(ctx, 'That’s already in your pack.', 'error');
   }
-  const qty = await orBack(ctx, () => packToPack(ctx, row, Number(to.id), ctx.postInt('quantity', 1), true));
+  const qty = await ctx.orBack('/pack', () => packToPack(ctx, row, Number(to.id), ctx.postInt('quantity', 1), true));
   backToPack(ctx, `Gave ${qty} × ${row.name} to ${to.name}.`);
 }
 
@@ -173,7 +161,7 @@ export async function packTakeFromParty(ctx: Ctx, rowId: number): Promise<void> 
     backToPack(ctx, 'Your party doesn’t share a stash.', 'error');
   }
   const row = (await partyStashRow(ctx, rowId)) ?? backToPack(ctx, 'Someone has already taken that from the party stash.', 'error');
-  const qty = await orBack(ctx, () => stashToPack(ctx, row, char, ctx.postInt('quantity', 1)));
+  const qty = await ctx.orBack('/pack', () => stashToPack(ctx, row, char, ctx.postInt('quantity', 1)));
   backToPack(ctx, `Took ${qty} × ${row.name} from the party stash.`);
 }
 
@@ -196,7 +184,7 @@ export async function packSell(ctx: Ctx, rowId: number): Promise<void> {
     backToPack(ctx, 'Name your price, like “8 gp” or “1 gp 5 sp”.', 'error');
   }
   const db = ctx.db;
-  await orBack(ctx, () =>
+  await ctx.orBack('/pack', () =>
     db.transaction(async () => {
       // Lock the stack first, so two offers sent at once can't both count the same items as free.
       const held = await db.val('SELECT quantity FROM inventory WHERE id = ?' + db.forUpdate, [rowId]);
@@ -235,11 +223,13 @@ export async function packSaleWithdraw(ctx: Ctx, saleId: number): Promise<void> 
 export async function packSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
   const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
-  await orBack(
-    ctx,
-    () => settleSale(ctx, saleId, true, ctx.postInt('offer_cp', -1)),
-    (e) => (sale.status === 'countered' ? e.message : 'That counter-offer has been withdrawn or already settled.'),
-  );
+  try {
+    await settleSale(ctx, saleId, true, ctx.postInt('offer_cp', -1));
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    // An offer that wasn't countered when the page loaded can only be refused because the counter-offer went.
+    backToPack(ctx, sale.status === 'countered' ? e.message : 'That counter-offer has been withdrawn or already settled.', 'error');
+  }
   backToPack(ctx, `Sold ${Number(sale.quantity)} × ${sale.name} for ${coins(ctx.postInt('offer_cp'))}.`);
 }
 

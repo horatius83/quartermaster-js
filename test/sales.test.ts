@@ -53,6 +53,10 @@ describe('offers to sell', () => {
       { action: 'sell', item_name: '', notes: '', quantity: 0, coin_cp: 9000, detail: 'For 2 × Ruby' },
     ]);
     expect(toastsOf(await hxPost(dm, `/dm/sales/${sale}/accept`))[0]!.message).toBe('That offer has already been settled.');
+    // Without htmx (scripts off), the refusal is an error page with its message.
+    const plain = await dm.post(`/dm/sales/${sale}/accept`);
+    expect(plain.status).toBe(400);
+    expect(plain.text).toContain('That offer has already been settled.');
   });
 
   it('pays into the party purse while the campaign shares one', async () => {

@@ -11,7 +11,6 @@ import { MAX_SALE_CP } from '../repo/purse.js';
 import { saleDetail, saleList, settleSale, type SaleRow } from '../repo/sales.js';
 import { badge } from '../views/partials/common.js';
 import { saleCard, salesView } from '../views/dm/sales.js';
-import { orFail } from './inventory.js';
 
 export async function dmSales(ctx: Ctx): Promise<void> {
   const view = salesView(ctx, {
@@ -37,7 +36,7 @@ ${badge({ id: 'sale-badge', count: await pendingSaleCount(ctx) })}`);
 /** Pay the player's asking price, even after countering it. */
 export async function dmSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
   const sale = await dmSale(ctx, saleId);
-  await orFail(ctx, () => settleSale(ctx, saleId, false));
+  await settleSale(ctx, saleId, false);
   await saleCardResponse(ctx, saleId, `Bought ${Number(sale.quantity)} × ${sale.name} from ${sale.character_name} for ${coins(Number(sale.asking_cp))}.`);
 }
 

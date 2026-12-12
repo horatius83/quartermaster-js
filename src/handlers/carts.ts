@@ -12,7 +12,6 @@ import { logInventory } from '../repo/log.js';
 import { changePurse, lockPurse, MAX_SALE_CP } from '../repo/purse.js';
 import { cartCard, cartsView } from '../views/dm/carts.js';
 import { badge } from '../views/partials/common.js';
-import { orFail } from './inventory.js';
 
 export async function dmCarts(ctx: Ctx): Promise<void> {
   const view = cartsView(ctx, {
@@ -172,16 +171,14 @@ async function changeSubmittedLine(ctx: Ctx, lineId: number, change: (line: Lock
     )) ?? (await ctx.abort(404, 'That line is gone.'));
   await submittedCartOrFail(ctx, Number(line.cart_id));
   const db = ctx.db;
-  await orFail(ctx, () =>
-    db.transaction(async () => {
-      const status = await db.val('SELECT status FROM carts WHERE id = ?' + db.forUpdate, [line.cart_id]);
-      const locked = await db.one<LockedLine>('SELECT * FROM cart_items WHERE id = ?' + db.forUpdate, [line.id]);
-      if (status !== 'submitted' || !locked) {
-        throw new UserError('That cart has already been handled.');
-      }
-      await change({ ...locked, name: line.name });
-    }),
-  );
+  await db.transaction(async () => {
+    const status = await db.val('SELECT status FROM carts WHERE id = ?' + db.forUpdate, [line.cart_id]);
+    const locked = await db.one<LockedLine>('SELECT * FROM cart_items WHERE id = ?' + db.forUpdate, [line.id]);
+    if (status !== 'submitted' || !locked) {
+      throw new UserError('That cart has already been handled.');
+    }
+    await change({ ...locked, name: line.name });
+  });
   ctx.fragment(cartCard(ctx, (await cartDetail(ctx, Number(line.cart_id)))!));
 }
 
