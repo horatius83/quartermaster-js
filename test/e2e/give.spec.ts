@@ -5,7 +5,8 @@ import type { Locator, Page } from '@playwright/test';
 // Wren has no potions. Sela is in the other campaign.
 
 const packRow = (page: Page, item: string) => page.locator('tbody tr', { hasText: item }).first();
-const qtyCell = (row: Locator) => row.locator('td').nth(2);
+// The count in a pack row's Qty column, between its − and + buttons.
+const qtyCell = (row: Locator) => row.locator('td').nth(2).locator('output');
 
 /** Open a pack row's Give… form, and give $qty of it to $to. */
 async function give(row: Locator, qty: string, to: string): Promise<void> {

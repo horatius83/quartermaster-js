@@ -10,6 +10,7 @@ const LABELS: Readonly<Record<string, string>> = {
   give: 'Given by the DM',
   adjust: 'Count changed',
   remove: 'Removed',
+  unpack: 'Unpacked',
   move_out: 'Handed over',
   move_in: 'Received',
   purchase: 'Bought',

@@ -6,6 +6,9 @@ import { featureRouter } from './run.js';
 export function packRouter(): Router {
   return featureRouter((r) => {
     r.get('/pack', pack.playerPack);
+    r.post('/pack/put-back', pack.packPutBack);
+    r.post('/pack/:id/qty', pack.packQty);
+    r.post('/pack/:id/unpack', pack.packUnpack);
     r.post('/pack/:id/sell', pack.packSell);
     r.post('/pack/:id/stash', pack.packToParty);
     r.post('/pack/:id/give', pack.packGive);

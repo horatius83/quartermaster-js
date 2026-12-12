@@ -42,6 +42,36 @@ export function pursePill(opts: { coin: number; party?: boolean; oob?: boolean }
 </span>`;
 }
 
+export interface StepperOpts {
+  /** What the count is of, the same across redraws, so taps made while one is on its way carry over to the next. */
+  key: string;
+  /** Where the change goes, as delta, with vals alongside. */
+  url: string;
+  vals?: Record<string, string | number>;
+  /** The element the reply replaces: the closest one around the stepper matching this. */
+  target: string;
+  count: number;
+  /** The lowest the taps may take the count to (what's on offer to sell can't be used). */
+  min?: number;
+  /** "Use one Arrows", "Put back one Arrows". */
+  labels: [less: string, more: string];
+  small?: boolean;
+}
+
+/**
+ * A count with − and + buttons. assets/app.js shows each tap straight away and sends their sum once the taps stop, so
+ * quick taps aren't lost when the reply redraws the buttons, and the history gets one entry for them.
+ */
+export function stepper(o: StepperOpts): Html {
+  const size = o.small ? raw(' style="width:32px;height:32px"') : '';
+  return html`<span class="stepper" data-step-key="${o.key}" data-step-url="${o.url}" data-step-vals="${JSON.stringify(o.vals ?? {})}"
+    data-step-target="${o.target}" data-step-min="${o.min ?? 0}">
+    <button class="round-btn"${size} type="button" data-step="-1" aria-label="${o.labels[0]}"${o.count <= (o.min ?? 0) ? raw(' aria-disabled="true"') : ''}>−</button>
+    <output data-count="${o.count}"${o.small ? raw(' style="min-width:24px;font-size:18px"') : ''}>${o.count}</output>
+    <button class="round-btn"${size} type="button" data-step="1" aria-label="${o.labels[1]}">+</button>
+  </span>`;
+}
+
 /** An item's category as a coloured tag; small for the cart and sale cards' lines. */
 export function categoryTag(name: string, slug: string, small = false): Html {
   return html`<span class="tag ${small ? 'tag-sm ' : ''}tag-${slug}">${name}</span>`;

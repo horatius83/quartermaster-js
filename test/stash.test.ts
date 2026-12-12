@@ -78,7 +78,7 @@ describe('the party purse and stash', () => {
     expect(toastsOf(res)).toEqual([{ message: 'Put 2 × Torch in the party stash.', kind: 'ok' }]);
     expect(res.headers['hx-trigger-after-swap']).toBe('{"qm-reset":{"form":"#give-form"}}');
     expect(res.text).toMatch(/^<tbody id="inv-body">/);
-    expect(res.text).toContain('<output>5</output>');
+    expect(res.text).toContain('<output data-count="5">5</output>');
     expect(res.text).toMatch(/<tr id="stash-row-\d+">/);
     expect(await t.conn.all('SELECT quantity FROM party_items')).toEqual([{ quantity: 5 }]);
     expect(Number(await t.conn.val("SELECT COUNT(*) FROM inventory_log WHERE action = 'give' AND party = 1"))).toBe(2);
@@ -95,9 +95,13 @@ describe('the party purse and stash', () => {
     it('steps up and down, and goes at zero', async () => {
       let res = await hxPost(dm, `/dm/stash/${torch}/qty`, { delta: '1' });
       expect(res.text).toMatch(new RegExp(`^<tr id="stash-row-${torch}">`));
-      expect(res.text).toContain('<output>3</output>');
-      for (let i = 0; i < 3; i++) res = await hxPost(dm, `/dm/stash/${torch}/qty`, { delta: '-1' });
+      expect(res.text).toContain('<output data-count="3">3</output>');
+      res = await hxPost(dm, `/dm/stash/${torch}/qty`, { delta: '-2' });
+      expect(res.text).toContain('<output data-count="1">1</output>');
+      // Taking more than there are empties the stack, and the history says how many went.
+      res = await hxPost(dm, `/dm/stash/${torch}/qty`, { delta: '-5' });
       expect(res.text).toBe('');
+      expect(await t.conn.all("SELECT quantity FROM inventory_log WHERE action = 'adjust' ORDER BY id")).toEqual([{ quantity: 1 }, { quantity: -3 }]);
       expect(Number(await t.conn.val('SELECT COUNT(*) FROM party_items'))).toBe(0);
     });
 

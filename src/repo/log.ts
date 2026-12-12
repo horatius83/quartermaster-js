@@ -91,6 +91,15 @@ export interface InventoryLogRow {
   created_at: string;
 }
 
+/** The latest thing that happened to one item (with these notes) in a character's pack. */
+export function lastPackEntry(ctx: Ctx, characterId: number, itemId: number, notes: string): Promise<InventoryLogRow | null> {
+  return ctx.db.one<InventoryLogRow>('SELECT * FROM inventory_log WHERE character_id = ? AND item_id = ? AND notes = ? ORDER BY id DESC LIMIT 1', [
+    characterId,
+    itemId,
+    notes,
+  ]);
+}
+
 /**
  * Pack history, newest first, one page at a time, from before entry `beforeId` (0 = the newest). characterId null = the
  * current campaign's whole party, including characters who have since been deleted, and its party purse and stash.

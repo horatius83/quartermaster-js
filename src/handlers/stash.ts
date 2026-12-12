@@ -8,7 +8,7 @@ import { html } from '../lib/html.js';
 import { coins } from '../lib/money.js';
 import { campaignId } from '../repo/campaigns.js';
 import { characterById, partyNames } from '../repo/characters.js';
-import { addToPartyStash, partyPurse, partyStashRow, partyStashRows, stashToPack, stepStack, takeFromStack, type StashRow } from '../repo/inventory.js';
+import { addToPartyStash, landedAs, lockedStackQty, partyPurse, partyStashRow, partyStashRows, stashToPack, stepStack, takeFromStack, type StashRow } from '../repo/inventory.js';
 import { categories } from '../repo/items.js';
 import { logParty } from '../repo/log.js';
 import { campaignSharesPurse, lockCampaign, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
@@ -58,12 +58,13 @@ export async function dmPartyStashGive(ctx: Ctx): Promise<void> {
   }
   const [item, qty, notes] = await postedGive(ctx);
   const id = await campaignId(ctx);
-  await ctx.db.transaction(async () => {
+  const landed = await ctx.db.transaction(async () => {
     await lockCampaign(ctx, id);
-    await addToPartyStash(ctx, id, Number(item.id), qty, notes);
-    await logParty(ctx, id, 'give', { item: { item_id: Number(item.id), name: item.name }, qty, notes });
+    const landed = await addToPartyStash(ctx, id, Number(item.id), qty, notes);
+    await logParty(ctx, id, 'give', { item: landed, qty: landed.qty, notes, detail: landedAs(landed) });
+    return landed;
   });
-  ctx.toast(`Put ${qty} × ${item.name} in the party stash.`);
+  ctx.toast(`Put ${landed.qty} × ${landed.name} in the party stash.`);
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#give-form' } }));
   ctx.fragment(inventoryBody(ctx, { rows: await partyStashRows(ctx), others: await partyNames(ctx), stash: true, filtered: false, shared: true }));
 }
@@ -76,11 +77,14 @@ async function stashRowOr404(ctx: Ctx, rowId: number): Promise<StashRow> {
 export async function dmStashQty(ctx: Ctx, rowId: number): Promise<void> {
   await requireDm(ctx);
   const row = await stashRowOr404(ctx, rowId);
-  const delta = ctx.postInt('delta') >= 0 ? 1 : -1;
+  const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
   const left = await orFail(ctx, () =>
     ctx.db.transaction(async () => {
-      const n = await stepStack(ctx, 'party_items', rowId, delta);
-      await logParty(ctx, Number(row.campaign_id), 'adjust', { item: row, qty: delta, notes: row.notes });
+      // The campaign before the stack, as everything that moves items locks them: see lockPack in repo/inventory.ts.
+      await lockCampaign(ctx, Number(row.campaign_id));
+      const held = await lockedStackQty(ctx, 'party_items', rowId);
+      const n = await stepStack(ctx, 'party_items', rowId, delta, held);
+      await logParty(ctx, Number(row.campaign_id), 'adjust', { item: row, qty: n - held, notes: row.notes });
       return n;
     }),
   );

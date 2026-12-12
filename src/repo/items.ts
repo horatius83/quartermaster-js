@@ -7,6 +7,9 @@ export const MAX_TAG_LENGTH = 30;
 /** The category of services: bought at a store and paid for like items, logged in the history, never put in a pack. */
 export const SERVICE_SLUG = 'service';
 
+/** The category of arrows, bolts and the like, which the SRD sells by the bundle (see bundleOf in inventory.ts). */
+export const AMMUNITION_SLUG = 'ammunition';
+
 export async function categories(ctx: Ctx): Promise<Category[]> {
   const cached = ctx.memo.get('categories') as Category[] | undefined;
   if (cached) return cached;

@@ -119,9 +119,12 @@ describe('the cart', () => {
     await hxPost(player, `/shop/${store}/add`, { stock_id: String(rope) });
     const line = Number(await t.conn.val('SELECT id FROM cart_items'));
     let res = await hxPost(player, `/shop/line/${line}`, { delta: '1' });
-    expect(res.text).toContain('<output style="min-width:24px;font-size:18px">2</output>');
-    await hxPost(player, `/shop/line/${line}`, { delta: '-1' });
-    res = await hxPost(player, `/shop/line/${line}`, { delta: '-1' });
+    expect(res.text).toContain('<output data-count="2" style="min-width:24px;font-size:18px">2</output>');
+    expect(res.text).toContain(`data-step-key="line-${line}" data-step-url="/shop/line/${line}"`);
+    res = await hxPost(player, `/shop/line/${line}`, { delta: '3' });
+    expect(res.text).toContain('<output data-count="5" style="min-width:24px;font-size:18px">5</output>');
+    expect(toastsOf(await hxPost(player, `/shop/line/${line}`, { delta: '0' }))[0]!.message).toBe('Change the count by a whole number.');
+    res = await hxPost(player, `/shop/line/${line}`, { delta: '-5' });
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM cart_items'))).toBe(0);
     expect(res.text).toContain('Nothing here yet.');
   });
@@ -131,6 +134,9 @@ describe('the cart', () => {
     await hxPost(player, `/shop/${store}/add`, { stock_id: String(sword) });
     const line = Number(await t.conn.val('SELECT id FROM cart_items'));
     expect(toastsOf(await hxPost(player, `/shop/line/${line}`, { delta: '1' }))[0]!.message).toBe('Only 2 in stock.');
+    await hxPost(player, `/shop/line/${line}`, { delta: '-1' });
+    expect(toastsOf(await hxPost(player, `/shop/line/${line}`, { delta: '2' }))[0]!.message).toBe('Only 2 in stock.');
+    await hxPost(player, `/shop/line/${line}`, { delta: '1' });
     await t.conn.run('DELETE FROM store_stock WHERE id = ?', [sword]);
     expect(toastsOf(await hxPost(player, `/shop/line/${line}`, { delta: '1' }))[0]!.message).toBe('That item is no longer for sale.');
     await hxPost(player, `/shop/line/${line}`, { delta: '-1' });

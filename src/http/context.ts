@@ -22,6 +22,9 @@ export class Halt extends Error {
   }
 }
 
+/** The most a stepper's taps may change a count by in one request. */
+export const MAX_STEP = 1000;
+
 /** How long input kept by backWithError() waits for its page before it's thrown away, in seconds. */
 export const OLD_INPUT_TTL = 300;
 
@@ -276,6 +279,16 @@ export class Ctx {
   postInt(key: string, fallback = 0): number {
     const v = this.body[key];
     return typeof v === 'string' && isNumeric(v) ? Math.trunc(parseFloat(v)) : fallback;
+  }
+
+  /**
+   * The change a − / + stepper sends (assets/app.js gathers quick taps into one): a whole number other than 0, at most
+   * MAX_STEP either way, or null for anything else.
+   */
+  postDelta(): number | null {
+    const v = this.postedString('delta').trim();
+    const n = /^-?\d{1,4}$/.test(v) ? Number(v) : 0;
+    return n !== 0 && Math.abs(n) <= MAX_STEP ? n : null;
   }
 
   postFloat(key: string, fallback = 0): number {

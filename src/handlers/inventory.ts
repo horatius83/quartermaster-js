@@ -6,13 +6,14 @@ import { coins, parsePrice } from '../lib/money.js';
 import { characterById, partyNames } from '../repo/characters.js';
 import {
   addToInventory,
+  landedAs,
   carriedWeight,
   inventoryRow,
   inventoryRows,
   packToPack,
   packToStash,
   partyStashHeld,
-  stepStack,
+  stepPack,
   takeFromStack,
   type PackRow,
 } from '../repo/inventory.js';
@@ -116,12 +117,13 @@ export async function dmInventoryGive(ctx: Ctx, characterId: number): Promise<vo
   await requireDm(ctx);
   const char = await characterOr404(ctx, characterId);
   const [item, qty, notes] = await postedGive(ctx);
-  await ctx.db.transaction(async () => {
-    await addToInventory(ctx, characterId, Number(item.id), qty, notes);
-    await logInventory(ctx, characterId, 'give', { item: { item_id: Number(item.id), name: item.name }, qty, notes });
+  const landed = await ctx.db.transaction(async () => {
+    const landed = await addToInventory(ctx, characterId, Number(item.id), qty, notes);
+    await logInventory(ctx, characterId, 'give', { item: landed, qty: landed.qty, notes, detail: landedAs(landed) });
+    return landed;
   });
 
-  ctx.toast(`Gave ${qty} × ${item.name} to ${char.name}.`);
+  ctx.toast(`Gave ${landed.qty} × ${landed.name} to ${char.name}.`);
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#give-form' } }));
   await inventoryFragmentWithTotal(ctx, characterId);
 }
@@ -154,18 +156,12 @@ export async function dmInventorySheet(ctx: Ctx, characterId: number): Promise<v
 ${carriedTotal(saved, await carriedWeight(ctx, characterId))}`);
 }
 
-/** − or + on a pack's stack. Answers with the row (or nothing, once it's gone) and the new total. */
+/** − or + on a pack's stack, by as many as were tapped. Answers with the row (or nothing, once it's gone) and the new total. */
 export async function dmInvQty(ctx: Ctx, rowId: number): Promise<void> {
   await requireDm(ctx);
   const row = await packRowOr404(ctx, rowId);
-  const delta = ctx.postInt('delta') >= 0 ? 1 : -1;
-  const newQty = await orFail(ctx, () =>
-    ctx.db.transaction(async () => {
-      const left = await stepStack(ctx, 'inventory', rowId, delta);
-      await logInventory(ctx, Number(row.character_id), 'adjust', { item: row, qty: delta, notes: row.notes });
-      return left;
-    }),
-  );
+  const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
+  const newQty = await orFail(ctx, () => stepPack(ctx, row, delta));
   const characterId = Number(row.character_id);
   const now = newQty > 0 ? await inventoryRow(ctx, rowId) : null;
   ctx.fragment(html`${
