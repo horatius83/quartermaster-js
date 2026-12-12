@@ -157,9 +157,10 @@ export function shopCart(ctx: Ctx, p: { store: Pick<Store, 'id' | 'name'>; cart:
       ? html`${cart.player_note !== '' ? html`<p class="muted small" style="margin:0">Your note: “${cart.player_note}”</p>` : ''}
     <button class="btn btn-ghost" type="button" hx-post="${base}/withdraw" hx-target="#cart" hx-swap="outerHTML">Withdraw to make changes</button>`
       : lines.length
-        ? html`<form class="card-stack" hx-post="${base}/submit" hx-target="#cart" hx-swap="outerHTML">
+        ? // − / + and Add redraw the cart; hx-preserve keeps the note being typed.
+        html`<form class="card-stack" hx-post="${base}/submit" hx-target="#cart" hx-swap="outerHTML">
       <label class="field">Note to the DM (optional)
-        <textarea name="player_note" rows="2" maxlength="500" placeholder="Haggling? Trading something in?"></textarea>
+        <textarea id="cart-note" hx-preserve="true" name="player_note" rows="2" maxlength="500" placeholder="Haggling? Trading something in?"></textarea>
       </label>
       <button class="btn btn-primary btn-big" type="submit">Send to DM for approval</button>
       <p class="muted small" style="margin:0;text-align:center">${shared ? 'It’s paid from the party purse, once your DM approves.' : 'Coin is only spent once your DM approves.'}</p>

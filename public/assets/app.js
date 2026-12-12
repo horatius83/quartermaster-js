@@ -457,8 +457,10 @@ htmx.onLoad((elt) => {
 // being lost, and the history gets one entry for them. Taps made while a change is on its way are kept for the
 // stepper's next drawing, found by its key, and sent after it. A reply that changes nothing (a refusal) puts the count
 // back as it was drawn.
+// Taps still waiting go before anything else the page asks for (sending the cart straight after +, or a link to another
+// page), without a redraw, which could take away what that request comes from.
 const STEP_WAIT_MS = 500;
-const steps = new Map(); // key → { pending, timer, sending }
+const steps = new Map(); // key → { pending, timer, sending: the request on its way, or null }
 const stepperFor = (key) => [...document.querySelectorAll('.stepper[data-step-key]')].find((s) => s.dataset.stepKey === key);
 function showStep(key) {
   const stepper = stepperFor(key);
@@ -470,23 +472,33 @@ function showStep(key) {
   if (shown <= Number(stepper.dataset.stepMin)) less.setAttribute('aria-disabled', 'true');
   else less.removeAttribute('aria-disabled');
 }
-function sendStep(key) {
+function stepValues(stepper, delta) {
+  return { ...JSON.parse(stepper.dataset.stepVals || '{}'), delta };
+}
+// Send a stepper's waiting taps. Quietly, the reply isn't drawn: the count it was drawn with takes the change instead.
+function sendStep(key, quietly = false) {
   const state = steps.get(key);
   const stepper = stepperFor(key);
-  if (!state || state.sending) return;
+  if (!state || state.sending) return state?.sending;
+  clearTimeout(state.timer);
   if (!stepper || state.pending === 0) {
     steps.delete(key);
     showStep(key);
-    return;
+    return null;
   }
-  const values = { ...JSON.parse(stepper.dataset.stepVals || '{}'), delta: state.pending };
+  const values = stepValues(stepper, state.pending);
   const focused = [...stepper.querySelectorAll('[data-step]')].indexOf(document.activeElement);
+  if (quietly) stepper.qmQuietDelta = state.pending;
   state.pending = 0;
-  state.sending = true;
-  htmx
-    .ajax('POST', stepper.dataset.stepUrl, { source: stepper, target: stepper.closest(stepper.dataset.stepTarget), swap: 'outerHTML', values })
+  state.sending = htmx
+    .ajax('POST', stepper.dataset.stepUrl, {
+      source: stepper,
+      target: stepper.closest(stepper.dataset.stepTarget),
+      swap: quietly ? 'none' : 'outerHTML',
+      values,
+    })
     .finally(() => {
-      state.sending = false;
+      state.sending = null;
       // The buttons were drawn again; give the keyboard's focus back to the one it was on.
       const now = stepperFor(key);
       if (now && focused >= 0 && !now.contains(document.activeElement)) now.querySelectorAll('[data-step]')[focused]?.focus({ preventScroll: true });
@@ -494,17 +506,42 @@ function sendStep(key) {
       if (state.pending === 0) steps.delete(key);
       else state.timer = setTimeout(() => sendStep(key), STEP_WAIT_MS);
     });
+  return state.sending;
+}
+document.addEventListener('htmx:beforeSwap', (evt) => {
+  const stepper = evt.detail.requestConfig?.elt;
+  if (stepper?.qmQuietDelta == null) return;
+  // A refusal comes back with HX-Reswap: none, and shows its own toast.
+  if (!evt.detail.isError && evt.detail.xhr.getResponseHeader('HX-Reswap') !== 'none') {
+    const output = stepper.querySelector('output');
+    output.dataset.count = String(Number(output.dataset.count) + stepper.qmQuietDelta);
+  }
+  stepper.qmQuietDelta = null;
+});
+const stepsWaiting = () => [...steps.values()].some((s) => s.pending !== 0 || s.sending);
+async function sendAllSteps() {
+  while (stepsWaiting()) {
+    await Promise.all([...steps.keys()].map((key) => sendStep(key, true)));
+  }
 }
 document.addEventListener('click', (evt) => {
   const button = evt.target.closest?.('.stepper [data-step]');
   if (!button || button.getAttribute('aria-disabled') === 'true') return;
   const key = button.closest('.stepper').dataset.stepKey;
-  const state = steps.get(key) ?? { pending: 0, timer: 0, sending: false };
+  const state = steps.get(key) ?? { pending: 0, timer: 0, sending: null };
   steps.set(key, state);
   state.pending += Number(button.dataset.step);
   showStep(key);
   clearTimeout(state.timer);
   state.timer = setTimeout(() => sendStep(key), STEP_WAIT_MS);
+});
+document.addEventListener('htmx:confirm', (evt) => {
+  const { elt } = evt.detail;
+  if (elt.closest?.('.stepper[data-step-key]') || !stepsWaiting()) return;
+  evt.preventDefault();
+  sendAllSteps().then(() => {
+    if (document.body.contains(elt)) evt.detail.issueRequest(true);
+  });
 });
 // A stepper drawn while taps wait to go (a reply came back) shows them.
 htmx.onLoad((elt) => {
