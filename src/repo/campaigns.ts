@@ -90,7 +90,7 @@ export async function currentCampaign(ctx: Ctx): Promise<Campaign | null> {
     (await ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE owner_user_id = ? ORDER BY id LIMIT 1', [user.id]));
   if (!campaign) {
     // A new DM login, or one whose campaigns the admin handed on, starts one under Campaigns and picks its system there
-    // (see requireDm). Not cached, since that campaign may be created later in this request.
+    // (see dmOnly in auth/guards.ts). Not cached, since that campaign may be created later in this request.
     return null;
   }
   ctx.session.campaign_id = Number(campaign.id);

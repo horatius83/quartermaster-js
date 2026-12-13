@@ -1,7 +1,6 @@
 // Players offer things from their packs for sale. The DM accepts the asking price, makes a counter-offer (which the
 // player then accepts or declines, on their pack page), or rejects the offer.
 
-import { requireDm } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
@@ -15,7 +14,6 @@ import { saleCard, salesView } from '../views/dm/sales.js';
 import { orFail } from './inventory.js';
 
 export async function dmSales(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const view = salesView(ctx, {
     pending: await saleList(ctx, "sa.status = 'pending'"),
     waiting: await saleList(ctx, "sa.status = 'countered'", [], 'sa.countered_at'),
@@ -38,7 +36,6 @@ ${badge({ id: 'sale-badge', count: await pendingSaleCount(ctx) })}`);
 
 /** Pay the player's asking price, even after countering it. */
 export async function dmSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
-  await requireDm(ctx);
   const sale = await dmSale(ctx, saleId);
   await orFail(ctx, () => settleSale(ctx, saleId, false));
   await saleCardResponse(ctx, saleId, `Bought ${Number(sale.quantity)} × ${sale.name} from ${sale.character_name} for ${coins(Number(sale.asking_cp))}.`);
@@ -46,7 +43,6 @@ export async function dmSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
 
 /** Offer the player another price for the lot. A counter-offer still waiting on the player can be changed. */
 export async function dmSaleCounter(ctx: Ctx, saleId: number): Promise<void> {
-  await requireDm(ctx);
   const sale = await dmSale(ctx, saleId);
   const offer = parsePrice(ctx.postStr('offer', 40));
   if (offer === null || offer <= 0 || offer > MAX_SALE_CP) {
@@ -64,7 +60,6 @@ export async function dmSaleCounter(ctx: Ctx, saleId: number): Promise<void> {
 
 /** Turn the offer down, or take back a counter-offer the player hasn't answered. The items stay in the pack. */
 export async function dmSaleReject(ctx: Ctx, saleId: number): Promise<void> {
-  await requireDm(ctx);
   const sale = await dmSale(ctx, saleId);
   const { changes } = await ctx.db.run(
     `UPDATE sales SET status = 'rejected', dm_note = ?, decided_at = ? WHERE id = ? AND status IN ${OPEN_SALE_STATUSES}`,

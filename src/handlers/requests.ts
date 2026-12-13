@@ -1,7 +1,6 @@
 // Players send the DM requests and comments from their Requests page. The DM replies, which closes the request and
 // shows the reply to the player, or closes it without one.
 
-import { requireDm, requirePlayer } from '../auth/guards.js';
 import { currentUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
@@ -23,7 +22,6 @@ import { badge } from '../views/partials/common.js';
 import { playerRequestsView } from '../views/player/requests.js';
 
 export async function dmRequests(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const view = dmRequestsView(ctx, {
     open: await requestList(ctx, "r.status = 'open'"),
     recent: await requestList(ctx, "r.status = 'closed'", [], 'r.closed_at DESC, r.id DESC', 10),
@@ -71,7 +69,6 @@ ${badge({ id: 'request-badge', count: await openRequestCount(ctx), label: 'reque
 
 /** Answer the request; the player sees the reply on their Requests page. */
 export async function dmRequestReply(ctx: Ctx, requestId: number): Promise<void> {
-  await requireDm(ctx);
   const request = await dmRequest(ctx, requestId);
   const reply = ctx.postText('dm_reply', MAX_REQUEST_REPLY_CHARS);
   if (reply === '') {
@@ -82,14 +79,13 @@ export async function dmRequestReply(ctx: Ctx, requestId: number): Promise<void>
 
 /** Close the request with no reply, when it's been dealt with at the table. */
 export async function dmRequestClose(ctx: Ctx, requestId: number): Promise<void> {
-  await requireDm(ctx);
   const request = await dmRequest(ctx, requestId);
   await closeRequest(ctx, request, '', `Closed ${request.character_name}’s request.`);
 }
 
 /** The player's requests to the DM, and the box to write a new one. Seeing a reply clears the Requests badge. */
 export async function playerRequests(ctx: Ctx): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   // Unseen replies come first, so the page always shows them however many requests there are, then those still open.
   const requests = await requestList(
     ctx,
@@ -120,7 +116,7 @@ export async function playerRequests(ctx: Ctx): Promise<void> {
 
 /** Send the DM a request or comment. */
 export async function playerRequestCreate(ctx: Ctx): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const body = ctx.postText('body', MAX_REQUEST_CHARS);
   if (body === '') {
     ctx.backWithError('/requests', 'Write your request first.', []);
@@ -149,7 +145,7 @@ export async function playerRequestCreate(ctx: Ctx): Promise<void> {
 
 /** Take back a request the DM hasn't answered yet. */
 export async function playerRequestWithdraw(ctx: Ctx, requestId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const { changes } = await ctx.db.run("DELETE FROM requests WHERE id = ? AND character_id = ? AND status = 'open'", [requestId, char.id]);
   ctx.flash(changes ? 'Request withdrawn.' : 'Your DM has already answered that request.', changes ? 'ok' : 'error');
   ctx.redirect('/requests');

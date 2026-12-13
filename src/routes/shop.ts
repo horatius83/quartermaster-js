@@ -1,16 +1,17 @@
 import type { Router } from 'express';
+import { playerOnly } from '../auth/guards.js';
 import * as shop from '../handlers/shop.js';
 import { featureRouter } from './run.js';
 
 /** Player: the shops and their cart. */
 export function shopRouter(): Router {
   return featureRouter((r) => {
-    r.get('/shop', shop.shopIndex);
-    r.get('/shop/:id', shop.shop);
-    r.post('/shop/:id/add', shop.shopAdd);
-    r.post('/shop/:id/submit', shop.shopSubmit);
-    r.post('/shop/:id/withdraw', shop.shopWithdraw);
-    r.post('/shop/:id/pool', shop.shopPool);
-    r.post('/shop/line/:id', shop.shopLineQty);
+    r.get('/shop', playerOnly, shop.shopIndex);
+    r.get('/shop/:id', playerOnly, shop.shop);
+    r.post('/shop/:id/add', playerOnly, shop.shopAdd);
+    r.post('/shop/:id/submit', playerOnly, shop.shopSubmit);
+    r.post('/shop/:id/withdraw', playerOnly, shop.shopWithdraw);
+    r.post('/shop/:id/pool', playerOnly, shop.shopPool);
+    r.post('/shop/line/:id', playerOnly, shop.shopLineQty);
   });
 }

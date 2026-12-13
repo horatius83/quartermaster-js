@@ -1,4 +1,3 @@
-import { requireLogin, requireStaff } from '../auth/guards.js';
 import { STAFF_PASSWORD_MIN, checkPassword, hashPassword, needsRehash, wrongPasswordPauseMessage } from '../auth/passwords.js';
 import { currentUser, loginUser, logoutUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
@@ -10,7 +9,8 @@ import { loginView, passwordView, setupView } from '../views/auth.js';
 
 export async function home(ctx: Ctx): Promise<void> {
   if (await needsSetup(ctx)) ctx.redirect('/setup');
-  const user = await requireLogin(ctx);
+  const user = await currentUser(ctx);
+  if (!user) ctx.redirect('/login');
   ctx.redirect(user.role === 'admin' ? '/admin' : user.role === 'dm' ? '/dm' : '/shop');
 }
 
@@ -87,12 +87,11 @@ export async function setupSubmit(ctx: Ctx): Promise<void> {
 // the admin.
 
 export async function accountPasswordForm(ctx: Ctx): Promise<void> {
-  await requireStaff(ctx);
   await ctx.page(passwordView(ctx), 'Change password', 'password');
 }
 
 export async function accountPasswordSubmit(ctx: Ctx): Promise<void> {
-  const user = await requireStaff(ctx);
+  const user = ctx.user;
   const current = ctx.postedString('current_password');
   const next = ctx.postedString('new_password');
   const confirm = ctx.postedString('confirm_password');

@@ -1,6 +1,5 @@
 // The player's shops: browsing a store's wares, filling a cart, sending it to the DM and taking it back.
 
-import { requirePlayer } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { mergeTags, filterTags, namedWithNotes, now } from '../lib/text.js';
@@ -40,7 +39,7 @@ async function cartPanel(ctx: Ctx, char: Character, store: Store): Promise<never
 }
 
 export async function shopIndex(ctx: Ctx): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const stores = await storesForCharacter(ctx, Number(char.id));
   if (!stores.length) {
     await ctx.page(noShopsView(ctx), 'Shops', 'shop');
@@ -49,7 +48,7 @@ export async function shopIndex(ctx: Ctx): Promise<void> {
 }
 
 export async function shop(ctx: Ctx, storeId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const store = await playerStore(ctx, char, storeId);
   const cat = ctx.getStr('cat', 30);
   const tags = filterTags(ctx.query);
@@ -86,7 +85,7 @@ export async function shop(ctx: Ctx, storeId: number): Promise<void> {
 }
 
 export async function shopAdd(ctx: Ctx, storeId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const store = await playerStore(ctx, char, storeId);
   const db = ctx.db;
   // With the shelf line locked from the check to the add, so the DM can't hide it from this character between them.
@@ -133,7 +132,7 @@ export async function shopAdd(ctx: Ctx, storeId: number): Promise<void> {
 }
 
 export async function shopLineQty(ctx: Ctx, lineId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const line = await ctx.db.one<{ id: number; item_id: number; notes: string; quantity: number; character_id: number; store_id: number; status: string }>(
     'SELECT ci.*, c.character_id, c.store_id, c.status FROM cart_items ci JOIN carts c ON c.id = ci.cart_id WHERE ci.id = ?',
     [lineId],
@@ -170,7 +169,7 @@ export async function shopLineQty(ctx: Ctx, lineId: number): Promise<void> {
 }
 
 export async function shopSubmit(ctx: Ctx, storeId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const store = await playerStore(ctx, char, storeId);
   const cart = await activeCart(ctx, Number(char.id), storeId);
   if (!cart || cart.status !== 'open' || !(await cartDetail(ctx, Number(cart.id)))?.lines.length) {
@@ -189,7 +188,7 @@ export async function shopSubmit(ctx: Ctx, storeId: number): Promise<void> {
 
 /** Ask the party to chip in on the cart (on=1), or stop asking. Either works while it's with the DM too. */
 export async function shopPool(ctx: Ctx, storeId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const store = await playerStore(ctx, char, storeId);
   const on = ctx.postInt('on') === 1;
   await orFail(ctx, () => setPool(ctx, Number(char.id), storeId, on));
@@ -198,7 +197,7 @@ export async function shopPool(ctx: Ctx, storeId: number): Promise<void> {
 }
 
 export async function shopWithdraw(ctx: Ctx, storeId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const store = await playerStore(ctx, char, storeId);
   const cart = await activeCart(ctx, Number(char.id), storeId);
   if (!cart || cart.status !== 'submitted') {
