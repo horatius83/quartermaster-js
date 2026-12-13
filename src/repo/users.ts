@@ -208,3 +208,25 @@ export async function deleteLoginIfFree(ctx: Ctx, id: number): Promise<User> {
   await deleteLogin(ctx, user, detail);
   return user;
 }
+
+/**
+ * Hand a campaign, with its party, stores and history, to the DM `dmId`, logging it. Refuses (UserError) a campaign
+ * gone, a login that's no DM, and the DM who runs it already. Returns their names. Call inside a transaction.
+ */
+export async function handCampaignTo(ctx: Ctx, campaignId: number, dmId: number): Promise<{ campaign: string; dm: string }> {
+  const campaign = await ctx.db.one<{ id: number; name: string; owner_user_id: number | null; old_owner: string | null }>(
+    `SELECT c.id, c.name, c.owner_user_id, u.username AS old_owner
+       FROM campaigns c LEFT JOIN users u ON u.id = c.owner_user_id
+      WHERE c.id = ?` + ctx.db.forUpdate,
+    [campaignId],
+  );
+  if (!campaign) throw new UserError('That campaign is gone.');
+  const dm = await loginById(ctx, dmId, { role: 'dm', lock: true });
+  if (!dm) throw new UserError('Choose a DM to hand the campaign to.');
+  if (Number(campaign.owner_user_id) === Number(dm.id)) {
+    throw new UserError(`${dm.username} already runs ${campaign.name}.`);
+  }
+  await ctx.db.run('UPDATE campaigns SET owner_user_id = ? WHERE id = ?', [dm.id, campaignId]);
+  await logUser(ctx, 'move', Number(dm.id), dm.username, 'dm', `${campaign.name}, from ${campaign.old_owner !== null ? `DM ${campaign.old_owner}` : 'no DM'}`);
+  return { campaign: campaign.name, dm: dm.username };
+}

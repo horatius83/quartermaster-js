@@ -24,7 +24,7 @@ import {
   type StackRow,
 } from '../repo/inventory.js';
 import { MAX_SALE_CP, sharesPurse, spendableCp } from '../repo/purse.js';
-import { declineCounterOffer, offerForSale, saleDetail, saleList, type SaleRow, settleSale, withdrawSale } from '../repo/sales.js';
+import { declineCounterOffer, offerForSale, openSalesOf, saleDetail, type SaleRow, settledSalesOf, settleSale, withdrawSale } from '../repo/sales.js';
 import type { Character } from '../repo/types.js';
 import { carriedTotal } from '../views/partials/pack.js';
 import { packRow, packView, type PackStack } from '../views/player/pack.js';
@@ -46,14 +46,13 @@ export async function playerPack(ctx: Ctx): Promise<void> {
   const orders = await recentOrders(ctx, charId);
   const rows = await withSellable(ctx, charId, await inventoryRows(ctx, charId));
   const shared = await sharesPurse(ctx);
-  const mine = 'sa.character_id = ? AND ';
   const view = packView(ctx, {
     char,
     rows,
     carried: await carriedWeight(ctx, charId),
     orders,
-    offers: await saleList(ctx, mine + "sa.status IN ('countered','pending')", [charId], "CASE sa.status WHEN 'countered' THEN 0 ELSE 1 END, sa.created_at"),
-    sold: await saleList(ctx, mine + "sa.status IN ('sold','rejected','declined')", [charId], 'sa.decided_at DESC', 8),
+    offers: await openSalesOf(ctx, charId),
+    sold: await settledSalesOf(ctx, charId, 8),
     shared,
     others: await otherPlayers(ctx, charId),
     coin: await spendableCp(ctx, char),

@@ -49,7 +49,7 @@ export function salePrice(sale: Pick<SaleRow, 'sold_cp' | 'offer_cp' | 'asking_c
  * this code, the rest go in `params`), each with its item, character, how many of that stack the pack holds now
  * (held), and price_cp from salePrice().
  */
-export async function saleList(ctx: Ctx, where: string, params: Param[] = [], order = 'sa.created_at', limit = 0): Promise<SaleRow[]> {
+async function saleList(ctx: Ctx, where: string, params: Param[] = [], order = 'sa.created_at', limit = 0): Promise<SaleRow[]> {
   const sales = await ctx.db.all<SaleRow>(
     `SELECT sa.*, ch.name AS character_name, ${PURSE_SQL} AS coin_cp, cp.shared_purse, i.name, i.price_cp AS list_price_cp,
             cat.name AS category, cat.slug AS category_slug,
@@ -184,4 +184,31 @@ export async function withdrawSale(ctx: Ctx, saleId: number): Promise<boolean> {
 export async function declineCounterOffer(ctx: Ctx, saleId: number): Promise<boolean> {
   const { changes } = await ctx.db.run("UPDATE sales SET status = 'declined', decided_at = ? WHERE id = ? AND status = 'countered'", [now(), saleId]);
   return changes > 0;
+}
+
+const SETTLED_SQL = "sa.status IN ('sold','rejected','declined')";
+
+/** Offers waiting on the DM, oldest first. */
+export function pendingSales(ctx: Ctx): Promise<SaleRow[]> {
+  return saleList(ctx, "sa.status = 'pending'");
+}
+
+/** The DM's counter-offers the players haven't answered, oldest first. */
+export function counteredSales(ctx: Ctx): Promise<SaleRow[]> {
+  return saleList(ctx, "sa.status = 'countered'", [], 'sa.countered_at');
+}
+
+/** The last `limit` offers settled (sold, rejected or declined), newest first. */
+export function settledSales(ctx: Ctx, limit: number): Promise<SaleRow[]> {
+  return saleList(ctx, SETTLED_SQL, [], 'sa.decided_at DESC', limit);
+}
+
+/** A character's offers still open: counter-offers to answer first, then those waiting on the DM, oldest first. */
+export function openSalesOf(ctx: Ctx, characterId: number): Promise<SaleRow[]> {
+  return saleList(ctx, "sa.character_id = ? AND sa.status IN ('countered','pending')", [characterId], "CASE sa.status WHEN 'countered' THEN 0 ELSE 1 END, sa.created_at");
+}
+
+/** A character's last `limit` settled offers, newest first. */
+export function settledSalesOf(ctx: Ctx, characterId: number, limit: number): Promise<SaleRow[]> {
+  return saleList(ctx, 'sa.character_id = ? AND ' + SETTLED_SQL, [characterId], 'sa.decided_at DESC', limit);
 }

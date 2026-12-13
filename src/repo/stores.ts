@@ -307,10 +307,6 @@ export interface StockFor {
   name: string;
 }
 
-/**
- * One shelf line as a character sees it, at the price they pay; null if it's gone or they don't see it. With lock
- * (inside a transaction), the line stays as read until the transaction ends, so the DM can't hide it meanwhile.
- */
 /** How many of a shelf line are left (null: unlimited) for a character who can see it, or null when it's gone or hidden from them. */
 export function shelfStockFor(ctx: Ctx, storeId: number, itemId: number, notes: string, characterId: number): Promise<{ quantity: number | null } | null> {
   return ctx.db.one<{ quantity: number | null }>(
@@ -319,6 +315,10 @@ export function shelfStockFor(ctx: Ctx, storeId: number, itemId: number, notes: 
   );
 }
 
+/**
+ * One shelf line as a character sees it, at the price they pay; null if it's gone or they don't see it. With lock
+ * (inside a transaction), the line stays as read until the transaction ends, so the DM can't hide it meanwhile.
+ */
 export async function stockRowFor(ctx: Ctx, stockId: number, characterId: number, lock = false): Promise<StockFor | null> {
   const found = await ctx.db.one<StockFor & { sale_price_cp: number | null }>(
     `SELECT st.id, st.store_id, st.item_id, st.notes, st.price_cp, st.quantity, i.name, os.sale_price_cp

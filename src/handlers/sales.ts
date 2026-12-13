@@ -6,15 +6,15 @@ import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { pendingSaleCount } from '../repo/counts.js';
 import { MAX_SALE_CP } from '../repo/purse.js';
-import { counterSale, rejectSale, saleDetail, saleList, settleSale, type SaleRow } from '../repo/sales.js';
+import { counteredSales, counterSale, pendingSales, rejectSale, saleDetail, settledSales, settleSale, type SaleRow } from '../repo/sales.js';
 import { badge } from '../views/partials/common.js';
 import { saleCard, salesView } from '../views/dm/sales.js';
 
 export async function dmSales(ctx: Ctx): Promise<void> {
   const view = salesView(ctx, {
-    pending: await saleList(ctx, "sa.status = 'pending'"),
-    waiting: await saleList(ctx, "sa.status = 'countered'", [], 'sa.countered_at'),
-    recent: await saleList(ctx, "sa.status IN ('sold','rejected','declined')", [], 'sa.decided_at DESC', 6),
+    pending: await pendingSales(ctx),
+    waiting: await counteredSales(ctx),
+    recent: await settledSales(ctx, 6),
   });
   await ctx.page(view, 'Sale offers', 'sales');
 }

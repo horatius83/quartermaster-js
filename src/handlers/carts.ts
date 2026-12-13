@@ -3,7 +3,7 @@ import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { namedWithNotes } from '../lib/text.js';
-import { approveCart, CartChanged, cartDetail, type CartDetail, cartLineInCampaign, cartsWhere, declineCart, deleteCartLine, lockCartLine, type LockedLine, setCartLinePrice, setSentLineQty } from '../repo/carts.js';
+import { approveCart, CartChanged, cartDetail, type CartDetail, cartLineInCampaign, decidedCarts, declineCart, deleteCartLine, lockCartLine, type LockedLine, setCartLinePrice, setSentLineQty, submittedCarts } from '../repo/carts.js';
 import { pendingCartCount } from '../repo/counts.js';
 import { MAX_SALE_CP } from '../repo/purse.js';
 import { cartCard, cartsView } from '../views/dm/carts.js';
@@ -11,8 +11,8 @@ import { badge } from '../views/partials/common.js';
 
 export async function dmCarts(ctx: Ctx): Promise<void> {
   const view = cartsView(ctx, {
-    pending: await cartsWhere(ctx, "('submitted')", 'c.submitted_at, c.id'),
-    recent: await cartsWhere(ctx, "('approved','declined')", 'c.decided_at DESC, c.id DESC', 6),
+    pending: await submittedCarts(ctx),
+    recent: await decidedCarts(ctx, 6),
   });
   await ctx.page(view, 'Cart review', 'carts');
 }

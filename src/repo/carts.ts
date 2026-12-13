@@ -97,7 +97,7 @@ export function cartSignature(lines: readonly Pick<CartLine, 'id' | 'quantity' |
 }
 
 /** The current campaign's carts in a status, as cartDetail() gives them: the waiting ones oldest first, settled ones newest first. */
-export async function cartsWhere(ctx: Ctx, statuses: string, order: string, limit = 0): Promise<CartDetail[]> {
+async function cartsWhere(ctx: Ctx, statuses: string, order: string, limit = 0): Promise<CartDetail[]> {
   const ids = await ctx.db.all<{ id: number }>(
     `SELECT c.id FROM carts c JOIN characters ch ON ch.id = c.character_id
       WHERE ch.campaign_id = ? AND c.status IN ${statuses} ORDER BY ${order}${limit ? ' LIMIT ' + Math.trunc(limit) : ''}`,
@@ -111,6 +111,16 @@ export async function cartsWhere(ctx: Ctx, statuses: string, order: string, limi
     }
   }
   return carts;
+}
+
+/** The current campaign's carts waiting on the DM, oldest first. */
+export function submittedCarts(ctx: Ctx): Promise<CartDetail[]> {
+  return cartsWhere(ctx, "('submitted')", 'c.submitted_at, c.id');
+}
+
+/** The current campaign's last `limit` carts the DM approved or declined, newest first. */
+export function decidedCarts(ctx: Ctx, limit: number): Promise<CartDetail[]> {
+  return cartsWhere(ctx, "('approved','declined')", 'c.decided_at DESC, c.id DESC', limit);
 }
 
 /** A cart's own row. */

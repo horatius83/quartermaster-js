@@ -31,7 +31,7 @@ export interface RequestRow {
  * name. `order` is the whole ORDER BY, so it should end with r.id (or r.id DESC) to keep requests sent in the same
  * second in order.
  */
-export async function requestList(ctx: Ctx, where: string, params: Param[] = [], order = 'r.created_at, r.id', limit = 0): Promise<RequestRow[]> {
+async function requestList(ctx: Ctx, where: string, params: Param[] = [], order = 'r.created_at, r.id', limit = 0): Promise<RequestRow[]> {
   return ctx.db.all<RequestRow>(
     `SELECT r.*, ch.name AS character_name
        FROM requests r
@@ -88,4 +88,29 @@ export async function addRequest(ctx: Ctx, characterId: number, body: string): P
 export async function withdrawRequest(ctx: Ctx, requestId: number, characterId: number): Promise<boolean> {
   const { changes } = await ctx.db.run("DELETE FROM requests WHERE id = ? AND character_id = ? AND status = 'open'", [requestId, characterId]);
   return changes > 0;
+}
+
+/** The current campaign's open requests, oldest first: all of them, or the first `limit`. */
+export function openRequests(ctx: Ctx, limit = 0): Promise<RequestRow[]> {
+  return requestList(ctx, "r.status = 'open'", [], undefined, limit);
+}
+
+/** The current campaign's last `limit` closed requests, newest first. */
+export function closedRequests(ctx: Ctx, limit: number): Promise<RequestRow[]> {
+  return requestList(ctx, "r.status = 'closed'", [], 'r.closed_at DESC, r.id DESC', limit);
+}
+
+/**
+ * Up to `limit` of a character's requests: replies they haven't seen first, so the page always shows them however many
+ * requests there are, then those still open, then the rest, newest first.
+ */
+export function requestsOf(ctx: Ctx, characterId: number, limit: number): Promise<RequestRow[]> {
+  return requestList(
+    ctx,
+    'r.character_id = ?',
+    [characterId],
+    `CASE WHEN r.status = 'closed' AND r.dm_reply <> '' AND r.reply_seen_at IS NULL THEN 0 WHEN r.status = 'open' THEN 1 ELSE 2 END,
+     COALESCE(r.closed_at, r.created_at) DESC, r.id DESC`,
+    limit,
+  );
 }

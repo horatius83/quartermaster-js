@@ -6,7 +6,7 @@ import type { Ctx } from '../http/context.js';
 import { DbError } from '../db/index.js';
 import { UserError } from '../lib/errors.js';
 import { byteLength } from '../lib/text.js';
-import { campaignOwners, handCampaignTo, rulesetLabel } from '../repo/campaigns.js';
+import { campaignOwners, rulesetLabel } from '../repo/campaigns.js';
 import {
   importSrd,
   isSrdSet,
@@ -19,7 +19,7 @@ import {
   srdTakenKeys,
   type SrdSet,
 } from '../repo/srd.js';
-import { adminExists, anyAdmin, createLogin, deleteLoginIfFree, installCounts, loginById, loginList, setPassword, userLogPage, usernameTaken } from '../repo/users.js';
+import { adminExists, anyAdmin, createLogin, deleteLoginIfFree, handCampaignTo, installCounts, loginById, loginList, setPassword, userLogPage, usernameTaken } from '../repo/users.js';
 import {
   adminDashboardView,
   adminLogRows,

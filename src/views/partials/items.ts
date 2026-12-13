@@ -29,7 +29,6 @@ export function itemSuggest(ctx: Ctx, opts: { id: string; label: string; placeho
 </div>`;
 }
 
-/** A catalog item as the suggestion list shows it. */
 /**
  * Options for the suggestion list: head (when browsing a category) above the rows, and "Show more…" when more says
  * where the next batch starts.

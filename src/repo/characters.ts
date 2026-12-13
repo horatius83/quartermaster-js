@@ -76,3 +76,8 @@ export async function deleteCharacter(ctx: Ctx, id: number): Promise<void> {
 export async function lockCharacter(ctx: Ctx, id: number): Promise<void> {
   await ctx.db.val('SELECT id FROM characters WHERE id = ?' + ctx.db.forUpdate, [id]);
 }
+
+/** The character a player login plays, or null. */
+export function characterOfLogin(ctx: Ctx, userId: number): Promise<Character | null> {
+  return ctx.db.one<Character>('SELECT * FROM characters WHERE user_id = ?', [userId]);
+}

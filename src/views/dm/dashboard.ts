@@ -9,7 +9,6 @@ import type { StoreSummary } from '../../repo/stores.js';
 import type { Campaign } from '../../repo/types.js';
 import type { PendingCart } from '../../repo/carts.js';
 
-/** A cart sent to the DM, as the dashboard lists it. */
 export interface DashboardPage {
   campaign: Campaign | null;
   characters: CharacterWithLoad[];

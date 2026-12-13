@@ -5,7 +5,7 @@ import type { Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { currentCampaign } from '../repo/campaigns.js';
 import { openRequestCount } from '../repo/counts.js';
-import { addRequest, closeOpenRequest, markRepliesSeen, MAX_OPEN_REQUESTS, MAX_REQUEST_CHARS, MAX_REQUEST_REPLY_CHARS, openRequestCountOf, requestCampaignName, requestDetail, requestList, type RequestRow, REQUESTS_SHOWN, withdrawRequest } from '../repo/requests.js';
+import { addRequest, closeOpenRequest, markRepliesSeen, MAX_OPEN_REQUESTS, MAX_REQUEST_CHARS, MAX_REQUEST_REPLY_CHARS, openRequestCountOf, requestCampaignName, requestDetail, requestsOf, closedRequests, openRequests, type RequestRow, REQUESTS_SHOWN, withdrawRequest } from '../repo/requests.js';
 import { requestCard, dmRequestsView } from '../views/dm/requests.js';
 import { badge } from '../views/partials/common.js';
 import { playerRequestsView } from '../views/player/requests.js';
@@ -13,8 +13,8 @@ import { lockCharacter } from '../repo/characters.js';
 
 export async function dmRequests(ctx: Ctx): Promise<void> {
   const view = dmRequestsView(ctx, {
-    open: await requestList(ctx, "r.status = 'open'"),
-    recent: await requestList(ctx, "r.status = 'closed'", [], 'r.closed_at DESC, r.id DESC', 10),
+    open: await openRequests(ctx),
+    recent: await closedRequests(ctx, 10),
   });
   await ctx.page(view, 'Player requests', 'requests');
 }
@@ -67,15 +67,7 @@ export async function dmRequestClose(ctx: Ctx, requestId: number): Promise<void>
 /** The player's requests to the DM, and the box to write a new one. Seeing a reply clears the Requests badge. */
 export async function playerRequests(ctx: Ctx): Promise<void> {
   const char = ctx.character;
-  // Unseen replies come first, so the page always shows them however many requests there are, then those still open.
-  const requests = await requestList(
-    ctx,
-    'r.character_id = ?',
-    [char.id],
-    `CASE WHEN r.status = 'closed' AND r.dm_reply <> '' AND r.reply_seen_at IS NULL THEN 0 WHEN r.status = 'open' THEN 1 ELSE 2 END,
-     COALESCE(r.closed_at, r.created_at) DESC, r.id DESC`,
-    REQUESTS_SHOWN,
-  );
+  const requests = await requestsOf(ctx, Number(char.id), REQUESTS_SHOWN);
   // Only the replies on the page count as seen; any beyond it keep the badge until a later visit shows them.
   const shown = requests.filter((r) => r.status === 'closed' && r.dm_reply !== '' && r.reply_seen_at === null).map((r) => Number(r.id));
   await markRepliesSeen(ctx, Number(char.id), shown);
