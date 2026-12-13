@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { dmOnly } from '../auth/guards.js';
 import * as sales from '../handlers/sales.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** DM: offers to sell from a pack. */
 export function salesRouter(): Router {

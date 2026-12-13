@@ -1,8 +1,10 @@
 import express, { type IRoute, type NextFunction, type Request, type Response, type Router } from 'express';
 import type { Guard } from '../auth/guards.js';
-import { Halt, type Ctx } from '../http/context.js';
+import { UserError } from '../lib/errors.js';
+import { Halt, type Ctx } from './context.js';
 
-export type Handler = (ctx: Ctx, ...ids: number[]) => Promise<void>;
+/** A route's handler: the request's Ctx, and its :id as a number (NaN on a path without one). */
+export type Handler = (ctx: Ctx, id: number) => Promise<void>;
 
 /** The request's Ctx, made by app.ts before the router runs. */
 export function ctxOf(res: Response): Ctx {
@@ -12,7 +14,9 @@ export function ctxOf(res: Response): Ctx {
 /**
  * Express middleware that runs `handler` with the request's Ctx and its :id as a number. A POST's CSRF token is
  * checked first, then the route's `guard` (see auth/guards.ts). Ctx's redirect(), page(), abort() and the like send the
- * response and throw Halt, which ends the request here; any other error goes on to the app's error handler.
+ * response and throw Halt, which ends the request here. A UserError the handler doesn't catch itself is a refusal for
+ * the person who asked: an error toast for htmx (leaving the page as it was), else an error page with its message. Any
+ * other error goes on to the app's error handler.
  *
  * The request's database connection is handed back here, when the handler has finished with it, and not when the response
  * ends: a visitor who hangs up ends the response while the handler is still partway through, perhaps in a transaction.
@@ -21,11 +25,16 @@ export function run(handler: Handler, { csrf = true, guard }: { csrf?: boolean; 
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const ctx = ctxOf(res);
     try {
-      if (csrf && req.method === 'POST') {
-        await ctx.verifyCsrf();
+      try {
+        if (csrf && req.method === 'POST') {
+          await ctx.verifyCsrf();
+        }
+        await guard?.(ctx);
+        await handler(ctx, Number(req.params.id));
+      } catch (e) {
+        if (e instanceof UserError && !res.headersSent) await ctx.abort(400, e.message);
+        throw e;
       }
-      await guard?.(ctx);
-      await handler(ctx, ...Object.values(req.params).map(Number));
     } catch (e) {
       if (!(e instanceof Halt)) next(e);
     } finally {

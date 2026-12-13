@@ -19,7 +19,7 @@ export function clearSession(ctx: Ctx): void {
  * out too, so it can't outlive a reset.
  */
 export async function currentUser(ctx: Ctx): Promise<User | null> {
-  if (ctx.userCache !== undefined) return ctx.userCache;
+  if (ctx.memo.has('user')) return ctx.memo.get('user') as User | null;
   const id = ctx.session.user_id;
   let user = id ? await ctx.db.one<User>('SELECT id, username, role, session_version FROM users WHERE id = ?', [id]) : null;
   if (id && (!user || Number(user.session_version) !== ctx.session.session_version)) {
@@ -29,7 +29,7 @@ export async function currentUser(ctx: Ctx): Promise<User | null> {
     clearSession(ctx);
   }
   if (user) user = { ...user, id: Number(user.id), session_version: Number(user.session_version) };
-  ctx.userCache = user;
+  ctx.memo.set('user', user);
   return user;
 }
 
@@ -46,13 +46,13 @@ export async function loginUser(ctx: Ctx, user: { id: number; session_version?: 
   Object.assign(ctx.req.session, kept);
   ctx.session.user_id = Number(user.id);
   ctx.session.session_version = version;
-  ctx.userCache = undefined;
-  ctx.campaignCache = undefined;
+  ctx.memo.delete('user');
+  ctx.memo.delete('campaign');
 }
 
 export async function logoutUser(ctx: Ctx): Promise<void> {
   clearSession(ctx);
   await regenerate(ctx);
-  ctx.userCache = null;
-  ctx.campaignCache = undefined;
+  ctx.memo.set('user', null);
+  ctx.memo.delete('campaign');
 }

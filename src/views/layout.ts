@@ -1,14 +1,8 @@
 import { createHash } from 'node:crypto';
-import { playerCharacter } from '../auth/guards.js';
-import { currentUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
 import { attr, html, raw, type Html } from '../lib/html.js';
-import { campaignNames, currentCampaign } from '../repo/campaigns.js';
-import { counteredSaleCount, openRequestCount, pendingCartCount, pendingSaleCount, unseenReplyCount } from '../repo/counts.js';
-import { lootClaimsWaiting, lootUnanswered } from '../repo/loot.js';
-import { sharesPurse, spendableCp } from '../repo/purse.js';
+import type { LayoutData, Shell } from '../repo/layout.js';
 import type { User } from '../repo/types.js';
-import { adminExists } from '../repo/users.js';
 import { badge, iconPouch, pursePill } from './partials/common.js';
 
 type Nav = (key: string, href: string, label: string, extra?: Html | '') => Html;
@@ -20,16 +14,8 @@ function signOut(ctx: Ctx, user: User, cls = 'nav-link nav-button', label?: stri
     </form>`;
 }
 
-async function dmShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promise<Html> {
-  const allCampaigns = await campaignNames(ctx);
-  const here = await currentCampaign(ctx);
-  const [carts, sales, requests, claims, hasAdmin] = await Promise.all([
-    pendingCartCount(ctx),
-    pendingSaleCount(ctx),
-    openRequestCount(ctx),
-    lootClaimsWaiting(ctx),
-    adminExists(ctx),
-  ]);
+function dmShell(ctx: Ctx, data: Extract<Shell, { role: 'dm' }>, nav: Nav, content: Html): Html {
+  const { user, campaigns: allCampaigns, campaign: here, carts, sales, requests, claims, hasAdmin } = data;
   const picker =
     allCampaigns.length > 1
       ? html`<form class="campaign-switch" hx-post="${ctx.url('/dm/campaigns/switch')}" hx-trigger="change">
@@ -87,12 +73,12 @@ function adminShell(ctx: Ctx, user: User, nav: Nav, content: Html): Html {
 </div>`;
 }
 
-async function playerShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promise<Html> {
-  const me = await playerCharacter(ctx, user);
-  const offers = me ? badge({ id: 'offer-badge', count: await counteredSaleCount(ctx, Number(me.id)), inline: true, label: 'counter-offers waiting' }) : '';
-  const loot = me ? badge({ id: 'loot-badge', count: await lootUnanswered(ctx, Number(me.id)), inline: true, label: 'loot to claim' }) : '';
-  const replies = me ? badge({ id: 'reply-badge', count: await unseenReplyCount(ctx, Number(me.id)), inline: true, label: 'new replies from the DM' }) : '';
-  const purse = me ? pursePill({ coin: await spendableCp(ctx, me), party: await sharesPurse(ctx) }) : '';
+function playerShell(ctx: Ctx, data: Extract<Shell, { role: 'player' }>, nav: Nav, content: Html): Html {
+  const { user, me } = data;
+  const offers = me ? badge({ id: 'offer-badge', count: me.offers, inline: true, label: 'counter-offers waiting' }) : '';
+  const loot = me ? badge({ id: 'loot-badge', count: me.loot, inline: true, label: 'loot to claim' }) : '';
+  const replies = me ? badge({ id: 'reply-badge', count: me.replies, inline: true, label: 'new replies from the DM' }) : '';
+  const purse = me ? pursePill({ coin: me.coin, party: me.party }) : '';
   return html`<div class="player-shell">
   <header class="topbar">
     <div class="topbar-left">
@@ -106,7 +92,7 @@ async function playerShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promi
       </nav>
     </div>
     <div class="topbar-right">
-      ${me ? html`<span class="muted-light">${me.name}</span>
+      ${me ? html`<span class="muted-light">${me.character.name}</span>
         ${purse}` : ''}
       ${signOut(ctx, user, 'link-light', 'Sign out')}
     </div>
@@ -117,8 +103,8 @@ async function playerShell(ctx: Ctx, user: User, nav: Nav, content: Html): Promi
 }
 
 /** A full page: the shell for whoever is signed in (DM, admin, player or nobody) around `content`, and any toasts. */
-export async function renderLayout(ctx: Ctx, content: Html, title: string, active: string): Promise<Html> {
-  const user = await currentUser(ctx);
+export function renderLayout(ctx: Ctx, data: LayoutData, content: Html, title: string, active: string): Html {
+  const { shell, flashes } = data;
   // The asset URLs carry their files' modified times, so a hash of them changes whenever one of the files does. The
   // qm-assets meta tag holds it, and app.js loads a page in full when a boosted link brings a different one.
   const assets = { css: ctx.asset('app.css'), htmx: ctx.asset('htmx-2.0.4.min.js'), js: ctx.asset('app.js') };
@@ -126,16 +112,16 @@ export async function renderLayout(ctx: Ctx, content: Html, title: string, activ
   const nav: Nav = (key, href, label, extra = '') =>
     html`<a class="nav-link" href="${ctx.url(href)}"${key === active ? raw(' aria-current="page"') : ''}>${label}${extra}</a>`;
 
-  let body: Html;
-  if (user?.role === 'dm') body = await dmShell(ctx, user, nav, content);
-  else if (user?.role === 'admin') body = adminShell(ctx, user, nav, content);
-  else if (user) body = await playerShell(ctx, user, nav, content);
-  else body = html`<div class="auth-shell">
+  const body =
+    shell.role === 'dm'
+      ? dmShell(ctx, shell, nav, content)
+      : shell.role === 'admin'
+        ? adminShell(ctx, shell.user, nav, content)
+        : shell.role === 'player'
+          ? playerShell(ctx, shell, nav, content)
+          : html`<div class="auth-shell">
   ${content}
 </div>`;
-
-  // Read the flashes last, so ones queued while drawing the page (none yet) still show.
-  const flashes = ctx.takeFlashes();
   return html`<!doctype html>
 <html lang="en">
 <head>

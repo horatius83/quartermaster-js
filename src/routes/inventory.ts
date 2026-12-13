@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { dmOnly } from '../auth/guards.js';
 import * as inventory from '../handlers/inventory.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** DM: each character's inventory. */
 export function inventoryRouter(): Router {

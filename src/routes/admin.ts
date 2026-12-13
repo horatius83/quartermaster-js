@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { adminOnly, dmWithoutCampaign } from '../auth/guards.js';
 import * as admin from '../handlers/admin.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** Admin: the dashboard and the SRD items, logins and the account log, and the DM's admin account. */
 export function adminRouter(): Router {

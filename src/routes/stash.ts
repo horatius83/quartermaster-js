@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { dmOnly } from '../auth/guards.js';
 import * as stash from '../handlers/stash.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** DM: the party purse and stash, when a campaign shares one. */
 export function stashRouter(): Router {

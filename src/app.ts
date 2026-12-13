@@ -8,6 +8,7 @@ import { parseForm } from './http/form.js';
 import { DbSessionStore, SESSION_LIFETIME_MS } from './http/session-store.js';
 import { escapeHtml } from './lib/html.js';
 import { appRouter } from './routes.js';
+import { layoutData } from './repo/layout.js';
 import { renderLayout } from './views/layout.js';
 
 export interface AppOptions {
@@ -71,7 +72,7 @@ export function createApp({ config, db }: AppOptions): express.Express {
 
   // Each request gets a Ctx with a database connection of its own, which the router hands back once the handler is done.
   const withCtx = (req: Request, res: Response, next: NextFunction) => {
-    res.locals.ctx = new Ctx(req, res, db.connect(), config, renderLayout);
+    res.locals.ctx = new Ctx(req, res, db.connect(), config, async (ctx, ...page) => renderLayout(ctx, await layoutData(ctx), ...page));
     next();
   };
   app.use(base || '/', withCtx, appRouter());

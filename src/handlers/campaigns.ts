@@ -1,35 +1,9 @@
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
-import {
-  campaignById,
-  campaignId,
-  campaigns,
-  createCampaign,
-  currentCampaign,
-  isRuleset,
-  ownerId,
-  postedCampaignRuleset,
-  rulesetLabel,
-  settleCampaignSystem,
-  switchCampaign,
-} from '../repo/campaigns.js';
+import { campaignById, campaignCount, campaignId, campaignInUse, campaigns, createCampaign, currentCampaign, deleteCampaign, isRuleset, lockOwnCampaign, ownerId, postedCampaignRuleset, renameCampaign, rulesetLabel, settleCampaignSystem, switchCampaign } from '../repo/campaigns.js';
 import { setSharedPurse } from '../repo/purse.js';
-import type { Campaign } from '../repo/types.js';
 import { campaignsView } from '../views/dm/campaigns.js';
-
-/** Run `fn`, turning a UserError into an error flash and a trip back to Campaigns. */
-async function orBack<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof UserError) {
-      ctx.flash(e.message, 'error');
-      ctx.redirect('/dm/campaigns');
-    }
-    throw e;
-  }
-}
 
 export async function dmCampaigns(ctx: Ctx): Promise<void> {
   const view = campaignsView(ctx, { campaigns: await campaigns(ctx), current: await currentCampaign(ctx) });
@@ -54,7 +28,7 @@ export async function dmCampaignUpdate(ctx: Ctx, id: number): Promise<void> {
     ctx.flash('A campaign needs a name.', 'error');
     ctx.redirect('/dm/campaigns');
   }
-  await ctx.db.run('UPDATE campaigns SET name = ? WHERE id = ?', [name, id]);
+  await renameCampaign(ctx, id, name);
   ctx.flash(`Renamed ${campaign.name} to ${name}.`);
   ctx.redirect('/dm/campaigns');
 }
@@ -67,9 +41,9 @@ export async function dmCampaignSetRuleset(ctx: Ctx, id: number): Promise<void> 
     ctx.redirect('/dm/campaigns');
   }
   const owner = await ownerId(ctx);
-  const [campaign, copied] = await orBack(ctx, () =>
+  const [campaign, copied] = await ctx.orBack('/dm/campaigns', () =>
     ctx.db.transaction(async () => {
-      const campaign = await ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?' + ctx.db.forUpdate, [id, owner]);
+      const campaign = await lockOwnCampaign(ctx, id, owner);
       if (!campaign) {
         throw new UserError('No such campaign.');
       }
@@ -91,7 +65,7 @@ export async function dmCampaignSetRuleset(ctx: Ctx, id: number): Promise<void> 
 /** Start sharing a party purse (pooling everyone's coin) or stop (splitting it evenly between them). */
 export async function dmCampaignPurse(ctx: Ctx, id: number): Promise<void> {
   const on = ctx.postStr('shared', 1) === '1';
-  const [campaign, moved] = await orBack(ctx, () => setSharedPurse(ctx, id, on));
+  const [campaign, moved] = await ctx.orBack('/dm/campaigns', () => setSharedPurse(ctx, id, on));
   ctx.flash(
     on
       ? `${campaign.name}’s party now shares one purse, holding ${coins(moved)}. Players can put items in the party stash from their packs.`
@@ -114,26 +88,19 @@ export async function dmCampaignSwitch(ctx: Ctx): Promise<void> {
  */
 export async function dmCampaignDelete(ctx: Ctx, id: number): Promise<void> {
   const owner = await ownerId(ctx);
-  const db = ctx.db;
-  const campaign = await orBack(ctx, () =>
-    db.transaction(async () => {
-      const campaign = await db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?' + db.forUpdate, [id, owner]);
+  const campaign = await ctx.orBack('/dm/campaigns', () =>
+    ctx.db.transaction(async () => {
+      const campaign = await lockOwnCampaign(ctx, id, owner);
       if (!campaign) {
         throw new UserError('That campaign is already gone.');
       }
-      const inUse = await db.val(
-        `SELECT 1 FROM characters WHERE campaign_id = ? UNION ALL SELECT 1 FROM stores WHERE campaign_id = ?
-         UNION ALL SELECT 1 FROM party_items WHERE campaign_id = ?
-         UNION ALL SELECT 1 FROM loot_box WHERE campaign_id = ? UNION ALL SELECT 1 FROM loot WHERE campaign_id = ? AND status <> 'done' LIMIT 1`,
-        [id, id, id, id, id],
-      );
-      if (inUse) {
+      if (await campaignInUse(ctx, id)) {
         throw new UserError(`Remove ${campaign.name}’s characters, stores, party stash and loot before deleting it.`);
       }
-      if (Number(await db.val('SELECT COUNT(*) FROM campaigns WHERE owner_user_id = ?', [owner])) === 1) {
+      if ((await campaignCount(ctx, owner)) === 1) {
         throw new UserError('This is your only campaign, so it stays.');
       }
-      await db.run('DELETE FROM campaigns WHERE id = ?', [id]);
+      await deleteCampaign(ctx, id);
       return campaign;
     }),
   );

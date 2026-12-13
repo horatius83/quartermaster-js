@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { dmOnly, dmWithoutCampaign } from '../auth/guards.js';
 import * as campaigns from '../handlers/campaigns.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** DM: campaigns. */
 export function campaignsRouter(): Router {

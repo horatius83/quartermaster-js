@@ -4,20 +4,17 @@
 import type { Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
-import { now } from '../lib/text.js';
 import { pendingSaleCount } from '../repo/counts.js';
-import { OPEN_SALE_STATUSES } from '../repo/inventory.js';
 import { MAX_SALE_CP } from '../repo/purse.js';
-import { saleDetail, saleList, settleSale, type SaleRow } from '../repo/sales.js';
+import { counteredSales, counterSale, pendingSales, rejectSale, saleDetail, settledSales, settleSale, type SaleRow } from '../repo/sales.js';
 import { badge } from '../views/partials/common.js';
 import { saleCard, salesView } from '../views/dm/sales.js';
-import { orFail } from './inventory.js';
 
 export async function dmSales(ctx: Ctx): Promise<void> {
   const view = salesView(ctx, {
-    pending: await saleList(ctx, "sa.status = 'pending'"),
-    waiting: await saleList(ctx, "sa.status = 'countered'", [], 'sa.countered_at'),
-    recent: await saleList(ctx, "sa.status IN ('sold','rejected','declined')", [], 'sa.decided_at DESC', 6),
+    pending: await pendingSales(ctx),
+    waiting: await counteredSales(ctx),
+    recent: await settledSales(ctx, 6),
   });
   await ctx.page(view, 'Sale offers', 'sales');
 }
@@ -37,7 +34,7 @@ ${badge({ id: 'sale-badge', count: await pendingSaleCount(ctx) })}`);
 /** Pay the player's asking price, even after countering it. */
 export async function dmSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
   const sale = await dmSale(ctx, saleId);
-  await orFail(ctx, () => settleSale(ctx, saleId, false));
+  await settleSale(ctx, saleId, false);
   await saleCardResponse(ctx, saleId, `Bought ${Number(sale.quantity)} × ${sale.name} from ${sale.character_name} for ${coins(Number(sale.asking_cp))}.`);
 }
 
@@ -48,11 +45,7 @@ export async function dmSaleCounter(ctx: Ctx, saleId: number): Promise<void> {
   if (offer === null || offer <= 0 || offer > MAX_SALE_CP) {
     ctx.htmxFail('Name your counter-offer, like “6 gp” or “4 gp 5 sp”.');
   }
-  const { changes } = await ctx.db.run(
-    `UPDATE sales SET status = 'countered', offer_cp = ?, dm_note = ?, countered_at = ? WHERE id = ? AND status IN ${OPEN_SALE_STATUSES}`,
-    [offer, ctx.postStr('dm_note', 500), now(), saleId],
-  );
-  if (!changes) {
+  if (!(await counterSale(ctx, saleId, offer, ctx.postStr('dm_note', 500)))) {
     ctx.htmxFail('That offer has already been settled.');
   }
   await saleCardResponse(ctx, saleId, `Offered ${sale.character_name} ${coins(offer)} for the ${sale.name}.`);
@@ -61,11 +54,7 @@ export async function dmSaleCounter(ctx: Ctx, saleId: number): Promise<void> {
 /** Turn the offer down, or take back a counter-offer the player hasn't answered. The items stay in the pack. */
 export async function dmSaleReject(ctx: Ctx, saleId: number): Promise<void> {
   const sale = await dmSale(ctx, saleId);
-  const { changes } = await ctx.db.run(
-    `UPDATE sales SET status = 'rejected', dm_note = ?, decided_at = ? WHERE id = ? AND status IN ${OPEN_SALE_STATUSES}`,
-    [ctx.postStr('dm_note', 500), now(), saleId],
-  );
-  if (!changes) {
+  if (!(await rejectSale(ctx, saleId, ctx.postStr('dm_note', 500)))) {
     ctx.htmxFail('That offer has already been settled.');
   }
   await saleCardResponse(ctx, saleId, `Rejected ${sale.character_name}’s offer for the ${sale.name}.`);

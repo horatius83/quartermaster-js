@@ -5,11 +5,12 @@ import path from 'node:path';
 import type { Request, Response } from 'express';
 import { ROOT_DIR, type Config } from '../config.js';
 import type { Conn } from '../db/index.js';
+import { UserError } from '../lib/errors.js';
 import { html, type Html } from '../lib/html.js';
 import { isNumeric } from '../lib/money.js';
 import { clip } from '../lib/text.js';
 import { formList } from './form.js';
-import type { Campaign, Character, User } from '../repo/types.js';
+import type { Character, User } from '../repo/types.js';
 
 /**
  * Thrown to stop a handler once its response is on its way, by redirect(), abort() and friends.
@@ -49,10 +50,10 @@ const assetVersions = new Map<string, string>();
  * it looks up once and reuses (the signed-in user, the current campaign).
  */
 export class Ctx {
-  /** Cached per request. undefined = not looked up yet. */
-  userCache: User | null | undefined = undefined;
-  campaignCache: Campaign | null | undefined = undefined;
-  /** Anything else a repo function wants to remember for the rest of the request. */
+  /**
+   * What lookups remember for the rest of the request, such as 'user' (the signed-in login, or null) and 'campaign'. A
+   * key that's missing hasn't been looked up yet; one holding null was looked up and found nothing.
+   */
   readonly memo = new Map<string, unknown>();
   private toasts: Flash[] = [];
   private guardedUser: User | null = null;
@@ -68,6 +69,14 @@ export class Ctx {
 
   get session() {
     return this.req.session;
+  }
+
+  /** `key`'s value from earlier in this request, or `load`'s, remembered for the rest of it. */
+  async remember<T>(key: string, load: () => Promise<T>): Promise<T> {
+    if (this.memo.has(key)) return this.memo.get(key) as T;
+    const value = await load();
+    this.memo.set(key, value);
+    return value;
   }
 
   // ---- Who's asking (set by the route's guard, see auth/guards.ts) -------------------------------------------------
@@ -194,6 +203,24 @@ export class Ctx {
     this.session.old_input = { path: '/' + p.replace(/^\/+|\/+$/g, ''), fields, at: Math.floor(Date.now() / 1000) };
     this.flash(message, 'error');
     this.redirect(p);
+  }
+
+  /**
+   * Run `fn`, sending a refusal it throws (a UserError) back to `path` as an error flash, with the `keep` fields kept
+   * for the page to fill in again (see backWithError). Without this, run() shows the refusal on an error page, or as a
+   * toast for htmx.
+   */
+  async orBack<T>(p: string, fn: () => Promise<T>, keep: readonly string[] = []): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof UserError) {
+        if (keep.length) this.backWithError(p, e.message, keep);
+        this.flash(e.message, 'error');
+        this.redirect(p);
+      }
+      throw e;
+    }
   }
 
   /**

@@ -6,7 +6,7 @@ import type { Ctx } from '../http/context.js';
 import { DbError } from '../db/index.js';
 import { UserError } from '../lib/errors.js';
 import { byteLength } from '../lib/text.js';
-import { rulesetLabel } from '../repo/campaigns.js';
+import { campaignOwners, rulesetLabel } from '../repo/campaigns.js';
 import {
   importSrd,
   isSrdSet,
@@ -19,36 +19,18 @@ import {
   srdTakenKeys,
   type SrdSet,
 } from '../repo/srd.js';
-import type { User } from '../repo/types.js';
-import { adminExists, createLogin, deleteLogin, logUser, setPassword, usernameTaken } from '../repo/users.js';
+import { adminExists, anyAdmin, createLogin, deleteLoginIfFree, handCampaignTo, installCounts, loginById, loginList, setPassword, userLogPage, usernameTaken } from '../repo/users.js';
 import {
   adminDashboardView,
   adminLogRows,
   adminLogView,
   adminUsersView,
   createFirstAdminView,
-  type CampaignOwnerRow,
-  type InstallCounts,
   type SrdSetStatus,
   type SrdSystem,
-  type UserLogRow,
-  type UserRow,
 } from '../views/admin.js';
 
 export const ADMIN_LOG_PAGE_SIZE = 50;
-
-/** Run `fn`, turning a UserError into an error flash and a trip to `back`. */
-async function orBack<T>(ctx: Ctx, back: string, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof UserError) {
-      ctx.flash(e.message, 'error');
-      ctx.redirect(back);
-    }
-    throw e;
-  }
-}
 
 /** The admin's home: what's in the install at a glance, and loading each system's SRD items into its catalog. */
 export async function adminDashboard(ctx: Ctx): Promise<void> {
@@ -68,13 +50,7 @@ export async function adminDashboard(ctx: Ctx): Promise<void> {
     }
     srd.push({ ruleset, label: rulesetLabel(ruleset), sets });
   }
-  const counts = (await ctx.db.one<InstallCounts>(
-    `SELECT (SELECT COUNT(*) FROM users WHERE role = 'dm') AS dms,
-            (SELECT COUNT(*) FROM users WHERE role = 'player') AS players,
-            (SELECT COUNT(*) FROM campaigns) AS campaigns,
-            (SELECT COUNT(*) FROM items) AS items`,
-  ))!;
-  await ctx.page(adminDashboardView(ctx, counts, srd), 'Dashboard', 'dashboard');
+  await ctx.page(adminDashboardView(ctx, await installCounts(ctx), srd), 'Dashboard', 'dashboard');
 }
 
 /** Load one set of a system's SRD items (its gear or its magic items) into its catalog, which every DM's campaigns of that system share. */
@@ -100,21 +76,8 @@ export async function adminImportSrd(ctx: Ctx): Promise<void> {
 
 export async function adminUsers(ctx: Ctx): Promise<void> {
   const me = ctx.user;
-  const users = await ctx.db.all<UserRow>(
-    `SELECT u.id, u.username, u.role, u.created_at,
-            ch.name AS character_name, cp.name AS campaign_name, owner.username AS dm_name
-       FROM users u
-       LEFT JOIN characters ch ON ch.user_id = u.id
-       LEFT JOIN campaigns cp ON cp.id = ch.campaign_id
-       LEFT JOIN users owner ON owner.id = cp.owner_user_id
-      ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'dm' THEN 1 ELSE 2 END, u.username`,
-  );
-  const campaigns = await ctx.db.all<CampaignOwnerRow>(
-    `SELECT c.id, c.name, c.owner_user_id,
-            (SELECT COUNT(*) FROM characters ch WHERE ch.campaign_id = c.id) AS character_count
-       FROM campaigns c ORDER BY c.name, c.id`,
-  );
-  await ctx.page(adminUsersView(ctx, { users, campaigns, me: me.id, old: ctx.takeOldInput() }), 'Users', 'users');
+  const view = adminUsersView(ctx, { users: await loginList(ctx), campaigns: await campaignOwners(ctx), me: me.id, old: ctx.takeOldInput() });
+  await ctx.page(view, 'Users', 'users');
 }
 
 export async function adminUserCreate(ctx: Ctx): Promise<void> {
@@ -163,49 +126,9 @@ export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
   const db = ctx.db;
   // Two admins deleting each other at once would each see the other's row still there; the lock makes the second wait,
   // and then see it's the last admin.
-  const user = await orBack(ctx, '/admin/users', () =>
+  const user = await ctx.orBack('/admin/users', () =>
     db.withLock('admins', () =>
-      db.transaction(async () => {
-        const user = await db.one<User>('SELECT id, username, role FROM users WHERE id = ?' + db.forUpdate, [id]);
-        if (!user) {
-          throw new UserError('That login is already gone.');
-        }
-        let detail = '';
-        if (user.role === 'admin') {
-          if (Number(await db.val("SELECT COUNT(*) FROM users WHERE role = 'admin'")) <= 1) {
-            throw new UserError(`${user.username} is the last admin, so it stays.`);
-          }
-        } else if (user.role === 'dm') {
-          const campaigns = await db.all<{ id: number; name: string }>('SELECT id, name FROM campaigns WHERE owner_user_id = ?' + db.forUpdate, [id]);
-          for (const c of campaigns) {
-            const inUse = await db.val(
-              `SELECT 1 FROM characters WHERE campaign_id = ? UNION ALL SELECT 1 FROM stores WHERE campaign_id = ?
-               UNION ALL SELECT 1 FROM party_items WHERE campaign_id = ?
-         UNION ALL SELECT 1 FROM loot_box WHERE campaign_id = ? UNION ALL SELECT 1 FROM loot WHERE campaign_id = ? AND status <> 'done' LIMIT 1`,
-              [c.id, c.id, c.id, c.id, c.id],
-            );
-            if (inUse) {
-              throw new UserError(
-                `${user.username} still runs ${c.name}. Hand it to another DM, or they need to remove its characters, stores, party stash and loot first.`,
-              );
-            }
-          }
-          await db.run('DELETE FROM campaigns WHERE owner_user_id = ?', [id]);
-          if (campaigns.length) {
-            detail = 'Empty campaigns deleted too: ' + campaigns.map((c) => c.name).join(', ');
-          }
-        } else {
-          const char = await db.one<{ name: string; campaign_name: string }>(
-            'SELECT ch.name, cp.name AS campaign_name FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.user_id = ?',
-            [id],
-          );
-          if (char) {
-            detail = `${char.name} stays in ${char.campaign_name} without a login`;
-          }
-        }
-        await deleteLogin(ctx, user, detail);
-        return user;
-      }),
+      db.transaction(() => deleteLoginIfFree(ctx, id)),
     ),
   );
   ctx.flash(`Deleted ${user.username}.`);
@@ -214,7 +137,7 @@ export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
 
 /** Give a DM who's forgotten their password a new one. It signs them out everywhere until they use it. */
 export async function adminUserPassword(ctx: Ctx, id: number): Promise<void> {
-  const dm = (await ctx.db.one<User>("SELECT id, username, role FROM users WHERE id = ? AND role = 'dm'", [id])) ?? (await ctx.abort(404, 'No such DM.'));
+  const dm = (await loginById(ctx, id, { role: 'dm' })) ?? (await ctx.abort(404, 'No such DM.'));
   const password = ctx.postedString('password');
   if (byteLength(password) < STAFF_PASSWORD_MIN) {
     ctx.flash(`DM passwords need at least ${STAFF_PASSWORD_MIN} characters.`, 'error');
@@ -231,40 +154,14 @@ export async function adminUserPassword(ctx: Ctx, id: number): Promise<void> {
  */
 export async function adminCampaignOwner(ctx: Ctx, campaignId: number): Promise<void> {
   const ownerId = ctx.postInt('owner_user_id');
-  const db = ctx.db;
-  const moved = await orBack(ctx, '/admin/users', () =>
-    db.transaction(async () => {
-      const campaign = await db.one<{ id: number; name: string; owner_user_id: number | null; old_owner: string | null }>(
-        `SELECT c.id, c.name, c.owner_user_id, u.username AS old_owner
-           FROM campaigns c LEFT JOIN users u ON u.id = c.owner_user_id
-          WHERE c.id = ?` + db.forUpdate,
-        [campaignId],
-      );
-      if (!campaign) throw new UserError('That campaign is gone.');
-      const dm = await db.one<{ id: number; username: string }>("SELECT id, username FROM users WHERE id = ? AND role = 'dm'" + db.forUpdate, [ownerId]);
-      if (!dm) throw new UserError('Choose a DM to hand the campaign to.');
-      if (Number(campaign.owner_user_id) === Number(dm.id)) {
-        throw new UserError(`${dm.username} already runs ${campaign.name}.`);
-      }
-      await db.run('UPDATE campaigns SET owner_user_id = ? WHERE id = ?', [dm.id, campaignId]);
-      await logUser(ctx, 'move', Number(dm.id), dm.username, 'dm', `${campaign.name}, from ${campaign.old_owner !== null ? `DM ${campaign.old_owner}` : 'no DM'}`);
-      return { campaign: campaign.name, dm: dm.username };
-    }),
-  );
+  const moved = await ctx.orBack('/admin/users', () => ctx.db.transaction(() => handCampaignTo(ctx, campaignId, ownerId)));
   ctx.flash(`${moved.dm} now runs ${moved.campaign}.`);
   ctx.redirect('/admin/users');
 }
 
 /** The account log, newest first, one page at a time; "Show older" asks for just the next rows. */
 export async function adminLog(ctx: Ctx): Promise<void> {
-  let sql = 'SELECT * FROM user_log';
-  const params: number[] = [];
-  const before = Math.max(0, ctx.getInt('before'));
-  if (before > 0) {
-    sql += ' WHERE id < ?';
-    params.push(before);
-  }
-  const found = await ctx.db.all<UserLogRow>(`${sql} ORDER BY id DESC LIMIT ${ADMIN_LOG_PAGE_SIZE + 1}`, params);
+  const found = await userLogPage(ctx, Math.max(0, ctx.getInt('before')), ADMIN_LOG_PAGE_SIZE + 1);
   const rows = found.slice(0, ADMIN_LOG_PAGE_SIZE);
   const hasMore = found.length > ADMIN_LOG_PAGE_SIZE;
   if (ctx.htmxTarget === 'log-more') {
@@ -297,10 +194,10 @@ export async function adminAccountSubmit(ctx: Ctx): Promise<void> {
   const db = ctx.db;
   try {
     // The lock makes a second submit wait for the first, and then find the admin it made.
-    await orBack(ctx, '/dm', () =>
+    await ctx.orBack('/dm', () =>
       db.withLock('admins', () =>
         db.transaction(async () => {
-          if (await db.val("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1")) {
+          if (await anyAdmin(ctx)) {
             throw new UserError('There is already an admin account.');
           }
           await createLogin(ctx, username, password, 'admin', `First admin, made by DM ${dm.username}`);

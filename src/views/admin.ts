@@ -4,20 +4,14 @@ import { attr, html, join, type Html } from '../lib/html.js';
 import { numberFormat } from '../lib/money.js';
 import { timeAgo } from '../lib/text.js';
 import { SRD_SETS, type SrdSet } from '../repo/srd.js';
-import type { Role } from '../repo/types.js';
+import type { CampaignOwnerRow } from '../repo/campaigns.js';
+import type { InstallCounts, UserLogRow, UserRow } from '../repo/users.js';
 
 type Old = Record<string, string | string[]>;
 
 function oldStr(old: Old, key: string, fallback = ''): string {
   const v = old[key];
   return typeof v === 'string' ? v : fallback;
-}
-
-export interface InstallCounts {
-  dms: number;
-  players: number;
-  campaigns: number;
-  items: number;
 }
 
 /** How far one set of a system's SRD is loaded, as the admin dashboard shows it. */
@@ -122,23 +116,6 @@ export function adminDashboardView(ctx: Ctx, counts: InstallCounts, srd: SrdSyst
     </div>
   </section>
 </main>`;
-}
-
-export interface UserRow {
-  id: number;
-  username: string;
-  role: Role;
-  created_at: string;
-  character_name: string | null;
-  campaign_name: string | null;
-  dm_name: string | null;
-}
-
-export interface CampaignOwnerRow {
-  id: number;
-  name: string;
-  owner_user_id: number | null;
-  character_count: number;
 }
 
 const ROLE_LABELS: Record<string, string> = { admin: 'Admin', dm: 'DM', player: 'Player' };
@@ -269,16 +246,6 @@ export function adminUsersView(
   </div>
   <p class="muted small" style="margin:0">Handing over a campaign moves its party, stores, carts and history to the other DM. The DM who had it no longer sees it.</p>
 </main>`;
-}
-
-export interface UserLogRow {
-  id: number;
-  actor_name: string;
-  action: string;
-  username: string;
-  role: string;
-  detail: string;
-  created_at: string;
 }
 
 const LOG_ROLES: Record<string, string> = { admin: 'admin', dm: 'DM', player: 'player' };

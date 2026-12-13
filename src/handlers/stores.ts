@@ -4,33 +4,14 @@ import { formList, type FormValue } from '../http/form.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
-import { namedWithNotes, now } from '../lib/text.js';
-import { campaignById, campaignId, campaignRuleset, ownerId, rulesetLabel } from '../repo/campaigns.js';
+import { namedWithNotes } from '../lib/text.js';
+import { campaignById, campaignId, campaignRuleset, otherCampaigns, ownerId, rulesetLabel } from '../repo/campaigns.js';
 import { partyNames } from '../repo/characters.js';
 import { categories, findOrCreateItem } from '../repo/items.js';
-import { lockCampaign } from '../repo/purse.js';
 import { scrollLevel, SPELL_SUGGEST_MAX, spellSuggestions } from '../repo/spells.js';
-import {
-  MAX_PRICE_PCT,
-  postedStockNotes,
-  removeFromOpenCarts,
-  removeUnseenFromOpenCarts,
-  repriceOpenCart,
-  setStockSale,
-  STOCK_NOTES_MAX,
-  stockPriceChanged,
-  stockRow,
-  storeAccessIds,
-  storeById,
-  storePricePcts,
-  storesSummary,
-  storeStockRows,
-  type StockRow,
-  type Store,
-} from '../repo/stores.js';
+import { addStockLine, changeStockLine, copyStore, createStore, deleteStockLine, deleteStore, firstStoreId, lockStockPrice, MAX_PRICE_PCT, postedStockNotes, removeFromOpenCarts, saveStore, setStockSale, setStockViewers, setStoreOpen, STOCK_NOTES_MAX, stockLineAt, type StockRow, stockRow, type Store, storeAccessIds, storeById, storePricePcts, storesSummary, storeStockRows } from '../repo/stores.js';
 import type { Campaign } from '../repo/types.js';
 import { stockBody, stockRowView, storesView, storeSwitch } from '../views/dm/stores.js';
-import { orFail } from './inventory.js';
 
 const PRICE_FORMAT = 'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.';
 
@@ -61,9 +42,9 @@ function postedQuantity(ctx: Ctx): number | null {
 
 /** The first store, A–Z, or a page saying there are none. */
 export async function dmStoresIndex(ctx: Ctx): Promise<void> {
-  const first = await ctx.db.val('SELECT id FROM stores WHERE campaign_id = ? ORDER BY name LIMIT 1', [await campaignId(ctx)]);
-  if (first != null) {
-    ctx.redirect(`/dm/stores/${Number(first)}`);
+  const first = await firstStoreId(ctx);
+  if (first !== null) {
+    ctx.redirect(`/dm/stores/${first}`);
   }
   const view = storesView(ctx, {
     stores: [],
@@ -87,13 +68,7 @@ export async function dmStoreCreate(ctx: Ctx): Promise<void> {
     const from = await storeById(ctx, ctx.postInt('from'));
     ctx.backWithError(from ? `/dm/stores/${Number(from.id)}` : '/dm/stores', 'Give the store a name.', ['name', 'kind']);
   }
-  const { insertId } = await ctx.db.run('INSERT INTO stores (campaign_id, name, kind, blurb, is_open, created_at) VALUES (?, ?, ?, ?, 0, ?)', [
-    await campaignId(ctx),
-    name,
-    ctx.postStr('kind', 100),
-    '',
-    now(),
-  ]);
+  const insertId = await createStore(ctx, name, ctx.postStr('kind', 100));
   ctx.flash(`${name} is ready for stocking. It stays hidden from players until you open it.`);
   ctx.redirect(`/dm/stores/${insertId}`);
 }
@@ -107,10 +82,7 @@ export async function dmStore(ctx: Ctx, storeId: number): Promise<void> {
     characters: await partyNames(ctx),
     access: await storeAccessIds(ctx, store),
     pcts: await storePricePcts(ctx, storeId),
-    elsewhere: await ctx.db.all('SELECT id, name, ruleset FROM campaigns WHERE owner_user_id = ? AND id <> ? ORDER BY name, id', [
-      await ownerId(ctx),
-      await campaignId(ctx),
-    ]),
+    elsewhere: await otherCampaigns(ctx),
     ruleset: await campaignRuleset(ctx),
     categories: await categories(ctx),
     old: ctx.takeOldInput(),
@@ -177,35 +149,8 @@ export async function dmStoreUpdate(ctx: Ctx, storeId: number): Promise<void> {
     ctx.htmxFail(`Write each character’s prices as a percentage from 0 to ${MAX_PRICE_PCT}, like 100 for the usual prices or 120 for a fifth more.`);
   }
 
-  const db = ctx.db;
-  await db.transaction(async () => {
-    // Everyone ticked = no restriction (so new characters can shop too). Nobody ticked = nobody.
-    const restricted = chosen.length < allIds.length;
-    await db.run('UPDATE stores SET name = ?, kind = ?, blurb = ?, restricted = ? WHERE id = ?', [
-      name,
-      ctx.postStr('kind', 100),
-      ctx.postStr('blurb', 1000),
-      restricted ? 1 : 0,
-      storeId,
-    ]);
-    await db.run('DELETE FROM store_access WHERE store_id = ?', [storeId]);
-    if (restricted) {
-      for (const cid of chosen) {
-        await db.run('INSERT INTO store_access (store_id, character_id) VALUES (?, ?)', [storeId, cid]);
-      }
-    }
-    const before = await storePricePcts(ctx, storeId);
-    await db.run('DELETE FROM store_prices WHERE store_id = ?', [storeId]);
-    for (const [cid, pct] of pcts) {
-      await db.run('INSERT INTO store_prices (store_id, character_id, price_pct) VALUES (?, ?, ?)', [storeId, cid, pct]);
-    }
-    // Open carts show the new prices straight away.
-    for (const cid of allIds) {
-      if ((before.get(cid) ?? 100) !== (pcts.get(cid) ?? 100)) {
-        await repriceOpenCart(ctx, storeId, cid);
-      }
-    }
-  });
+  const details = { name, kind: ctx.postStr('kind', 100), blurb: ctx.postStr('blurb', 1000) };
+  await ctx.db.transaction(() => saveStore(ctx, storeId, details, allIds, chosen, pcts));
   if (chosen.length === 0 && allIds.length > 0) {
     ctx.flash('Saved. Nobody is ticked, so no one can shop here.', 'warn');
   } else {
@@ -217,14 +162,14 @@ export async function dmStoreUpdate(ctx: Ctx, storeId: number): Promise<void> {
 export async function dmStoreToggle(ctx: Ctx, storeId: number): Promise<void> {
   const store = await storeOr404(ctx, storeId);
   const open = Number(store.is_open) === 1 ? 0 : 1;
-  await ctx.db.run('UPDATE stores SET is_open = ? WHERE id = ?', [open, storeId]);
+  await setStoreOpen(ctx, storeId, open === 1);
   ctx.toast(open ? `${store.name} is open for business.` : `${store.name} is now hidden from players.`);
   ctx.fragment(storeSwitch(ctx, { ...store, is_open: open }));
 }
 
 export async function dmStoreDelete(ctx: Ctx, storeId: number): Promise<void> {
   const store = await storeOr404(ctx, storeId);
-  await ctx.db.run('DELETE FROM stores WHERE id = ?', [storeId]);
+  await deleteStore(ctx, storeId);
   ctx.flash(`${store.name} has closed its doors for good.`);
   ctx.redirect('/dm/stores');
 }
@@ -247,54 +192,10 @@ export async function dmStoreCopy(ctx: Ctx, storeId: number): Promise<void> {
   }
   const toId = Number(picked.id);
   const owner = await ownerId(ctx);
-  const db = ctx.db;
 
   let result: [Campaign, boolean, number];
   try {
-    result = await db.transaction(async () => {
-      // Both campaign rows, lower id first, so neither can be deleted or have its system set under the copy, and two
-      // copies the opposite way can't deadlock. The systems are compared from these rows, not the ones read before,
-      // since setting a campaign's system locks the same row and changes the items on its shelves.
-      const locked = new Map<number, Campaign>();
-      for (const id of [Math.min(fromId, toId), Math.max(fromId, toId)]) {
-        const row = await lockCampaign(ctx, id);
-        if (!row || Number(row.owner_user_id) !== owner) {
-          throw new UserError(id === toId ? 'That campaign is gone. Pick another.' : 'This campaign is gone.');
-        }
-        locked.set(id, row);
-      }
-      const target = locked.get(toId)!;
-      const sameSystem = target.ruleset === locked.get(fromId)!.ruleset;
-      const live = await db.one<Store>('SELECT * FROM stores WHERE id = ? AND campaign_id = ?', [store.id, fromId]);
-      if (!live) {
-        throw new UserError(`${store.name} has closed.`);
-      }
-      const { insertId: copyId } = await db.run(
-        'INSERT INTO stores (campaign_id, name, kind, blurb, is_open, created_at) VALUES (?, ?, ?, ?, 0, ?)',
-        [toId, live.name, live.kind, live.blurb, now()],
-      );
-      const lines = sameSystem
-        ? (
-            await db.run(
-              `INSERT INTO store_stock (store_id, item_id, notes, price_cp, quantity)
-               SELECT ?, item_id, notes, price_cp, quantity FROM store_stock WHERE store_id = ?`,
-              [copyId, store.id],
-            )
-          ).changes
-        : 0;
-      if (lines) {
-        await db.run(
-          `INSERT INTO stock_on_sale (stock_id, sale_price_cp)
-           SELECT copy.id, os.sale_price_cp
-             FROM stock_on_sale os
-             JOIN store_stock st ON st.id = os.stock_id
-             JOIN store_stock copy ON copy.item_id = st.item_id AND copy.notes = st.notes
-            WHERE st.store_id = ? AND copy.store_id = ?`,
-          [store.id, copyId],
-        );
-      }
-      return [target, sameSystem, lines];
-    });
+    result = await ctx.db.transaction(() => copyStore(ctx, store, fromId, toId, owner));
   } catch (e) {
     if (!(e instanceof UserError)) throw e;
     ctx.flash(e.message, 'error');
@@ -329,15 +230,13 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
   const notes = postedStockNotes(ctx);
   const label = namedWithNotes(item.name, notes);
 
-  const existing = await ctx.db.one<{ id: number }>('SELECT id FROM store_stock WHERE store_id = ? AND item_id = ? AND notes = ?', [storeId, item.id, notes]);
+  const existing = await stockLineAt(ctx, storeId, Number(item.id), notes);
   if (existing) {
-    const saleGone = await ctx.db.transaction(async () => {
-      await ctx.db.run('UPDATE store_stock SET price_cp = ?, quantity = ? WHERE id = ?', [price, qty, existing.id]);
-      return stockPriceChanged(ctx, Number(existing.id), price);
-    });
+    // The same notes as it has, so its price and count change in place.
+    const { saleGone } = await ctx.db.transaction(() => changeStockLine(ctx, { ...existing, store_id: storeId, item_id: Number(item.id), notes, name: item.name }, notes, price, qty));
     ctx.toast(`Updated ${label} on the shelf.${saleGone ? SALE_PRICE_GONE : ''}`);
   } else {
-    await ctx.db.run('INSERT INTO store_stock (store_id, item_id, notes, price_cp, quantity) VALUES (?, ?, ?, ?, ?)', [storeId, item.id, notes, price, qty]);
+    await addStockLine(ctx, storeId, Number(item.id), notes, price, qty);
     ctx.toast(`Stocked ${label}.`);
   }
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#stock-form' } }));
@@ -369,34 +268,9 @@ export async function dmStockUpdate(ctx: Ctx, stockId: number): Promise<void> {
   // Rows drawn before notes existed post none; keep what the line has.
   const notes = ctx.body.notes !== undefined ? postedStockNotes(ctx) : row.notes;
   const label = namedWithNotes(row.name, notes);
-  const db = ctx.db;
-  let dropped: number;
-  let saleGone = false;
+  let changed: { dropped: number; saleGone: boolean };
   try {
-    dropped = await db.transaction(async () => {
-      if (notes === row.notes) {
-        await db.run('UPDATE store_stock SET price_cp = ?, quantity = ? WHERE id = ?', [price, qty, stockId]);
-        saleGone = await stockPriceChanged(ctx, stockId, price);
-        return 0;
-      }
-      // New notes make it a different thing (another spell on the scroll), so carts don't follow it. Lock the carts
-      // holding the old line, so none is sent to the DM while this decides.
-      const holders = await db.all<{ status: string }>(
-        `SELECT c.status FROM carts c JOIN cart_items ci ON ci.cart_id = c.id
-          WHERE c.store_id = ? AND c.status IN ('open','submitted') AND ci.item_id = ? AND ci.notes = ?` + db.forUpdate,
-        [row.store_id, row.item_id, row.notes],
-      );
-      if (holders.some((h) => h.status === 'submitted')) {
-        throw new UserError(`A cart waiting on you holds ${namedWithNotes(row.name, row.notes)}. Approve or decline it before changing the notes.`);
-      }
-      if (await db.val('SELECT 1 FROM store_stock WHERE store_id = ? AND item_id = ? AND notes = ? AND id <> ?', [row.store_id, row.item_id, notes, stockId])) {
-        throw new UserError(`${label} is already on the shelf.`);
-      }
-      await db.run('UPDATE store_stock SET notes = ?, price_cp = ?, quantity = ? WHERE id = ?', [notes, price, qty, stockId]);
-      saleGone = await stockPriceChanged(ctx, stockId, price);
-      // As when it's pulled from the shelf: open carts drop the old line, and their players add the new one if they want it.
-      return removeFromOpenCarts(ctx, Number(row.store_id), Number(row.item_id), row.notes);
-    });
+    changed = await ctx.db.transaction(() => changeStockLine(ctx, row, notes, price, qty));
   } catch (e) {
     // Another save gave a line of this item the same notes just now.
     if (e instanceof DbError && e.isDuplicate) {
@@ -407,6 +281,7 @@ export async function dmStockUpdate(ctx: Ctx, stockId: number): Promise<void> {
     }
     throw e;
   }
+  const { dropped, saleGone } = changed;
   ctx.toast(`Saved ${label}: ${coins(price)}, ${qty === null ? 'unlimited' : `${qty} in stock`}.${saleGone ? SALE_PRICE_GONE : ''}${droppedNote(dropped)}`);
   ctx.fragment(stockRowView(ctx, (await stockRowOr404(ctx, stockId)), await partyNames(ctx)));
 }
@@ -421,18 +296,8 @@ export async function dmStockViewers(ctx: Ctx, stockId: number): Promise<void> {
   const allIds = party.map((c) => Number(c.id));
   const chosen = postedPartyChoice(ctx.body, allIds, 'viewers', row.viewers);
   const everyone = chosen.length === allIds.length;
-  const db = ctx.db;
 
-  const dropped = await db.transaction(async () => {
-    await db.run('UPDATE store_stock SET restricted = ? WHERE id = ?', [everyone ? 0 : 1, stockId]);
-    await db.run('DELETE FROM stock_viewers WHERE stock_id = ?', [stockId]);
-    if (!everyone) {
-      for (const cid of chosen) {
-        await db.run('INSERT INTO stock_viewers (stock_id, character_id) VALUES (?, ?)', [stockId, cid]);
-      }
-    }
-    return removeUnseenFromOpenCarts(ctx, stockId);
-  });
+  const dropped = await ctx.db.transaction(() => setStockViewers(ctx, stockId, everyone, chosen));
   const label = namedWithNotes(row.name, row.notes);
   const names = party.filter((c) => chosen.includes(Number(c.id))).map((c) => c.name);
   const said = everyone ? `Everyone can see ${label}.` : chosen.length === 0 ? `${label} is hidden from every player.` : `Only ${names.join(', ')} can see ${label}.`;
@@ -452,21 +317,18 @@ export async function dmStockSale(ctx: Ctx, stockId: number): Promise<void> {
   if (priceText !== '' && (salePrice === null || salePrice < 0)) {
     ctx.htmxFail(PRICE_FORMAT);
   }
-  const db = ctx.db;
-  await orFail(ctx, () =>
-    db.transaction(async () => {
-      // The shelf line stays as read until this is done, so its price can't drop below the sale price meanwhile, and a
-      // player adding it to their cart gets the price before or after.
-      const live = await db.one<{ price_cp: number }>('SELECT price_cp FROM store_stock WHERE id = ?' + db.forUpdate, [stockId]);
-      if (!live) {
-        throw new UserError('That item is no longer stocked.');
-      }
-      if (salePrice !== null && salePrice >= Number(live.price_cp)) {
-        throw new UserError(`A sale price has to be lower than the shelf price, ${coins(Number(live.price_cp))}.`);
-      }
-      await setStockSale(ctx, stockId, onSale, salePrice);
-    }),
-  );
+  await ctx.db.transaction(async () => {
+    // The shelf line stays as read until this is done, so its price can't drop below the sale price meanwhile, and a
+    // player adding it to their cart gets the price before or after.
+    const shelfPrice = await lockStockPrice(ctx, stockId);
+    if (shelfPrice === null) {
+      throw new UserError('That item is no longer stocked.');
+    }
+    if (salePrice !== null && salePrice >= shelfPrice) {
+      throw new UserError(`A sale price has to be lower than the shelf price, ${coins(shelfPrice)}.`);
+    }
+    await setStockSale(ctx, stockId, onSale, salePrice);
+  });
   const label = namedWithNotes(row.name, row.notes);
   ctx.toast(!onSale ? `${label} is no longer on sale.` : salePrice === null ? `${label} is on sale, at its shelf price.` : `${label} is on sale for ${coins(salePrice)}.`);
   ctx.fragment(stockRowView(ctx, await stockRowOr404(ctx, stockId), await partyNames(ctx)));
@@ -474,7 +336,7 @@ export async function dmStockSale(ctx: Ctx, stockId: number): Promise<void> {
 
 export async function dmStockDelete(ctx: Ctx, stockId: number): Promise<void> {
   const row = await stockRowOr404(ctx, stockId);
-  await ctx.db.run('DELETE FROM store_stock WHERE id = ?', [stockId]);
+  await deleteStockLine(ctx, stockId);
   // Drop it from any open carts too, so players can't buy it.
   await removeFromOpenCarts(ctx, Number(row.store_id), Number(row.item_id), row.notes);
   ctx.toast(`Pulled ${namedWithNotes(row.name, row.notes)} from the shelf.`);

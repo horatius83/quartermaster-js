@@ -2,22 +2,17 @@ import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
-import { namedWithNotes, now } from '../lib/text.js';
-import { campaignId } from '../repo/campaigns.js';
-import { cartDetail, cartSignature, cartsWhere, type CartDetail } from '../repo/carts.js';
+import { namedWithNotes } from '../lib/text.js';
+import { approveCart, CartChanged, cartDetail, type CartDetail, cartLineInCampaign, decidedCarts, declineCart, deleteCartLine, lockCartLine, type LockedLine, setCartLinePrice, setSentLineQty, submittedCarts } from '../repo/carts.js';
 import { pendingCartCount } from '../repo/counts.js';
-import { addToInventory, asLanded } from '../repo/inventory.js';
-import { SERVICE_SLUG } from '../repo/items.js';
-import { logInventory } from '../repo/log.js';
-import { changePurse, lockPurse, MAX_SALE_CP } from '../repo/purse.js';
+import { MAX_SALE_CP } from '../repo/purse.js';
 import { cartCard, cartsView } from '../views/dm/carts.js';
 import { badge } from '../views/partials/common.js';
-import { orFail } from './inventory.js';
 
 export async function dmCarts(ctx: Ctx): Promise<void> {
   const view = cartsView(ctx, {
-    pending: await cartsWhere(ctx, "('submitted')", 'c.submitted_at, c.id'),
-    recent: await cartsWhere(ctx, "('approved','declined')", 'c.decided_at DESC, c.id DESC', 6),
+    pending: await submittedCarts(ctx),
+    recent: await decidedCarts(ctx, 6),
   });
   await ctx.page(view, 'Cart review', 'carts');
 }
@@ -30,9 +25,6 @@ async function submittedCartOrFail(ctx: Ctx, cartId: number): Promise<CartDetail
   return cart;
 }
 
-/** Approving a cart whose lines changed since the DM's page showed them. */
-class CartChanged extends UserError {}
-
 /** Answer with the cart's card and the sidebar's count of carts waiting. */
 async function cartCardWithBadge(ctx: Ctx, cartId: number, message: string): Promise<never> {
   ctx.toast(message);
@@ -43,80 +35,8 @@ ${badge({ id: 'cart-badge', count: await pendingCartCount(ctx) })}`);
 export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
   await submittedCartOrFail(ctx, cartId);
   const seen = ctx.postStr('seen', 2000);
-  const db = ctx.db;
   try {
-    await db.transaction(async () => {
-      // Lock the cart and the purse so two clicks can't spend the same coin twice.
-      const cart = await db.one<{ id: number; status: string; character_id: number; store_id: number }>('SELECT * FROM carts WHERE id = ?' + db.forUpdate, [
-        cartId,
-      ]);
-      if (!cart || cart.status !== 'submitted') {
-        throw new UserError('That cart has already been handled.');
-      }
-      const purse = await lockPurse(ctx, Number(cart.character_id));
-      const char = purse.char;
-      const storeName = String(await db.val('SELECT name FROM stores WHERE id = ?', [cart.store_id]));
-      const lines = await db.all<{
-        id: number;
-        item_id: number;
-        notes: string;
-        quantity: number;
-        unit_price_cp: number;
-        list_price_cp: number | null;
-        name: string;
-        category_slug: string;
-      }>(
-        `SELECT ci.*, i.name, cat.slug AS category_slug
-           FROM cart_items ci JOIN items i ON i.id = ci.item_id JOIN categories cat ON cat.id = i.category_id
-          WHERE ci.cart_id = ?`,
-        [cartId],
-      );
-      if (!lines.length) {
-        throw new UserError('The cart is empty. Decline it instead.');
-      }
-      if (cartSignature(lines) !== seen) {
-        throw new CartChanged('This cart changed since you opened it. Check it again before approving.');
-      }
-      const total = lines.reduce((sum, l) => sum + Number(l.quantity) * Number(l.unit_price_cp), 0);
-      if (total > purse.coin) {
-        const short = coins(total - purse.coin);
-        throw new UserError(
-          purse.shared ? `The party purse is short ${short}. Adjust the cart or the purse first.` : `${char.name} is short ${short}. Adjust the cart or their purse first.`,
-        );
-      }
-      for (const l of lines) {
-        const label = namedWithNotes(l.name, l.notes);
-        const stock = await db.one<{ id: number; quantity: number | null }>(
-          'SELECT id, quantity FROM store_stock WHERE store_id = ? AND item_id = ? AND notes = ?' + db.forUpdate,
-          [cart.store_id, l.item_id, l.notes],
-        );
-        if (!stock) {
-          throw new UserError(`${label} is no longer sold here. Set its quantity to 0 first.`);
-        }
-        if (stock.quantity !== null) {
-          if (Number(stock.quantity) < Number(l.quantity)) {
-            throw new UserError(`Only ${Number(stock.quantity)} × ${label} left in stock.`);
-          }
-          await db.run('UPDATE store_stock SET quantity = quantity - ? WHERE id = ?', [l.quantity, stock.id]);
-        }
-        const haggled =
-          l.list_price_cp !== null ? `, for ${coins(Number(l.unit_price_cp))} each (listed at ${coins(Number(l.list_price_cp))})` : '';
-        // A service is paid for and remembered in the history, but there's nothing to put in the pack.
-        if (l.category_slug === SERVICE_SLUG) {
-          await logInventory(ctx, Number(char.id), 'service', { item: l, qty: Number(l.quantity), notes: l.notes, detail: 'Hired at ' + storeName + haggled });
-        } else {
-          const landed = await addToInventory(ctx, Number(char.id), Number(l.item_id), Number(l.quantity), l.notes);
-          await logInventory(ctx, Number(char.id), 'purchase', {
-            item: landed,
-            qty: landed.qty,
-            notes: l.notes,
-            detail: asLanded('Bought at ' + storeName, landed) + haggled,
-          });
-        }
-      }
-      await changePurse(ctx, purse, -total, 'purchase', 'Paid at ' + storeName, `Paid at ${storeName}, for ${char.name}`);
-      await db.run("UPDATE carts SET status = 'approved', decided_at = ? WHERE id = ?", [now(), cartId]);
-    });
+    await ctx.db.transaction(() => approveCart(ctx, cartId, seen));
   } catch (e) {
     if (e instanceof CartChanged) {
       // Show the cart as it is now, so the DM sees what changed.
@@ -140,22 +60,8 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
 
 export async function dmCartDecline(ctx: Ctx, cartId: number): Promise<void> {
   const cart = await submittedCartOrFail(ctx, cartId);
-  await ctx.db.run("UPDATE carts SET status = 'declined', dm_note = ?, decided_at = ? WHERE id = ? AND status = 'submitted'", [
-    ctx.postStr('dm_note', 500),
-    now(),
-    cartId,
-  ]);
+  await declineCart(ctx, cartId, ctx.postStr('dm_note', 500));
   await cartCardWithBadge(ctx, cartId, `Declined ${cart.character_name}’s cart.`);
-}
-
-interface LockedLine {
-  id: number;
-  cart_id: number;
-  notes: string;
-  quantity: number;
-  unit_price_cp: number;
-  list_price_cp: number | null;
-  name: string;
 }
 
 /**
@@ -164,24 +70,15 @@ interface LockedLine {
  */
 async function changeSubmittedLine(ctx: Ctx, lineId: number, change: (line: LockedLine) => Promise<void>): Promise<never> {
   const line =
-    (await ctx.db.one<LockedLine>(
-      `SELECT ci.*, i.name FROM cart_items ci JOIN items i ON i.id = ci.item_id
-         JOIN carts c ON c.id = ci.cart_id JOIN characters ch ON ch.id = c.character_id
-        WHERE ci.id = ? AND ch.campaign_id = ?`,
-      [lineId, await campaignId(ctx)],
-    )) ?? (await ctx.abort(404, 'That line is gone.'));
+    (await cartLineInCampaign(ctx, lineId)) ?? (await ctx.abort(404, 'That line is gone.'));
   await submittedCartOrFail(ctx, Number(line.cart_id));
-  const db = ctx.db;
-  await orFail(ctx, () =>
-    db.transaction(async () => {
-      const status = await db.val('SELECT status FROM carts WHERE id = ?' + db.forUpdate, [line.cart_id]);
-      const locked = await db.one<LockedLine>('SELECT * FROM cart_items WHERE id = ?' + db.forUpdate, [line.id]);
-      if (status !== 'submitted' || !locked) {
-        throw new UserError('That cart has already been handled.');
-      }
-      await change({ ...locked, name: line.name });
-    }),
-  );
+  await ctx.db.transaction(async () => {
+    const { status, line: locked } = await lockCartLine(ctx, Number(line.cart_id), Number(line.id));
+    if (status !== 'submitted' || !locked) {
+      throw new UserError('That cart has already been handled.');
+    }
+    await change({ ...locked, name: line.name });
+  });
   ctx.fragment(cartCard(ctx, (await cartDetail(ctx, Number(line.cart_id)))!));
 }
 
@@ -192,9 +89,9 @@ export async function dmCartItemQty(ctx: Ctx, lineId: number): Promise<void> {
   await changeSubmittedLine(ctx, lineId, async (line) => {
     const qty = Number.isNaN(typed) ? Number(line.quantity) : Math.max(0, typed);
     if (qty === 0) {
-      await ctx.db.run('DELETE FROM cart_items WHERE id = ?', [line.id]);
+      await deleteCartLine(ctx, Number(line.id));
     } else {
-      await ctx.db.run('UPDATE cart_items SET quantity = ? WHERE id = ?', [qty, line.id]);
+      await setSentLineQty(ctx, Number(line.id), qty);
     }
   });
 }
@@ -218,7 +115,7 @@ export async function dmCartItemPrice(ctx: Ctx, lineId: number): Promise<void> {
   await changeSubmittedLine(ctx, lineId, async (line) => {
     const listed = Number(line.list_price_cp ?? line.unit_price_cp);
     const set = price ?? listed;
-    await ctx.db.run('UPDATE cart_items SET unit_price_cp = ?, list_price_cp = ? WHERE id = ?', [set, set === listed ? null : listed, line.id]);
+    await setCartLinePrice(ctx, Number(line.id), set, set === listed ? null : listed);
     if (set !== Number(line.unit_price_cp)) {
       const label = namedWithNotes(line.name, line.notes);
       ctx.toast(set === listed ? `${label} is back at its listed price, ${coins(set)} each.` : `${label} now costs ${coins(set)} each, in this cart only.`);
