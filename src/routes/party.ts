@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { dmOnly } from '../auth/guards.js';
 import * as party from '../handlers/party.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** DM: the party's players. */
 export function partyRouter(): Router {

@@ -1,5 +1,9 @@
 import type { Ctx } from '../http/context.js';
+import { UserError } from '../lib/errors.js';
+import { namedWithNotes, now } from '../lib/text.js';
 import { campaignId } from './campaigns.js';
+import { lockCampaign } from './purse.js';
+import type { Campaign } from './types.js';
 
 export interface StoreSummary {
   id: number;
@@ -303,6 +307,14 @@ export interface StockFor {
   name: string;
 }
 
+/** How many of a shelf line are left (null: unlimited) for a character who can see it, or null when it's gone or hidden from them. */
+export function shelfStockFor(ctx: Ctx, storeId: number, itemId: number, notes: string, characterId: number): Promise<{ quantity: number | null } | null> {
+  return ctx.db.one<{ quantity: number | null }>(
+    `SELECT st.quantity FROM store_stock st WHERE st.store_id = ? AND st.item_id = ? AND st.notes = ? AND ${STOCK_SEEN_SQL}`,
+    [storeId, itemId, notes, characterId],
+  );
+}
+
 /**
  * One shelf line as a character sees it, at the price they pay; null if it's gone or they don't see it. With lock
  * (inside a transaction), the line stays as read until the transaction ends, so the DM can't hide it meanwhile.
@@ -350,4 +362,196 @@ export function storesForCharacter(ctx: Ctx, characterId: number): Promise<Store
       ORDER BY s.name`,
     [characterId, characterId],
   );
+}
+
+/** The id of the current campaign's first store, A–Z, or null when it has none. */
+export async function firstStoreId(ctx: Ctx): Promise<number | null> {
+  const id = await ctx.db.val('SELECT id FROM stores WHERE campaign_id = ? ORDER BY name LIMIT 1', [await campaignId(ctx)]);
+  return id == null ? null : Number(id);
+}
+
+/** Open a store in the current campaign, hidden from players until the DM opens it. Returns its id. */
+export async function createStore(ctx: Ctx, name: string, kind: string): Promise<number> {
+  const { insertId } = await ctx.db.run('INSERT INTO stores (campaign_id, name, kind, blurb, is_open, created_at) VALUES (?, ?, ?, ?, 0, ?)', [
+    await campaignId(ctx),
+    name,
+    kind,
+    '',
+    now(),
+  ]);
+  return insertId;
+}
+
+/**
+ * Save a store's details, who of the party (`partyIds`) can shop there (`access`) and the share of the prices each
+ * pays (`pcts`, leaving out 100%). Open carts show the new prices straight away. Call inside a transaction.
+ */
+export async function saveStore(
+  ctx: Ctx,
+  storeId: number,
+  details: { name: string; kind: string; blurb: string },
+  partyIds: readonly number[],
+  access: readonly number[],
+  pcts: ReadonlyMap<number, number>,
+): Promise<void> {
+  // Everyone ticked = no restriction (so new characters can shop too). Nobody ticked = nobody.
+  const restricted = access.length < partyIds.length;
+  await ctx.db.run('UPDATE stores SET name = ?, kind = ?, blurb = ?, restricted = ? WHERE id = ?', [
+    details.name,
+    details.kind,
+    details.blurb,
+    restricted ? 1 : 0,
+    storeId,
+  ]);
+  await ctx.db.run('DELETE FROM store_access WHERE store_id = ?', [storeId]);
+  if (restricted) {
+    for (const cid of access) {
+      await ctx.db.run('INSERT INTO store_access (store_id, character_id) VALUES (?, ?)', [storeId, cid]);
+    }
+  }
+  const before = await storePricePcts(ctx, storeId);
+  await ctx.db.run('DELETE FROM store_prices WHERE store_id = ?', [storeId]);
+  for (const [cid, pct] of pcts) {
+    await ctx.db.run('INSERT INTO store_prices (store_id, character_id, price_pct) VALUES (?, ?, ?)', [storeId, cid, pct]);
+  }
+  for (const cid of partyIds) {
+    if ((before.get(cid) ?? 100) !== (pcts.get(cid) ?? 100)) {
+      await repriceOpenCart(ctx, storeId, cid);
+    }
+  }
+}
+
+export async function setStoreOpen(ctx: Ctx, storeId: number, open: boolean): Promise<void> {
+  await ctx.db.run('UPDATE stores SET is_open = ? WHERE id = ?', [open ? 1 : 0, storeId]);
+}
+
+export async function deleteStore(ctx: Ctx, storeId: number): Promise<void> {
+  await ctx.db.run('DELETE FROM stores WHERE id = ?', [storeId]);
+}
+
+/**
+ * Copy a store from campaign `fromId` to `toId`, both `owner`'s: its shelves too when the two play the same system.
+ * Returns the campaign it went to, whether they play the same system, and how many shelf lines went. Refuses
+ * (UserError) a campaign or store gone meanwhile. Call inside a transaction.
+ */
+export async function copyStore(
+  ctx: Ctx,
+  store: Pick<Store, 'id' | 'name'>,
+  fromId: number,
+  toId: number,
+  owner: number,
+): Promise<[Campaign, boolean, number]> {
+  // Both campaign rows, lower id first, so neither can be deleted or have its system set under the copy, and two
+  // copies the opposite way can't deadlock. The systems are compared from these rows, not the ones read before,
+  // since setting a campaign's system locks the same row and changes the items on its shelves.
+  const locked = new Map<number, Campaign>();
+  for (const id of [Math.min(fromId, toId), Math.max(fromId, toId)]) {
+    const row = await lockCampaign(ctx, id);
+    if (!row || Number(row.owner_user_id) !== owner) {
+      throw new UserError(id === toId ? 'That campaign is gone. Pick another.' : 'This campaign is gone.');
+    }
+    locked.set(id, row);
+  }
+  const target = locked.get(toId)!;
+  const sameSystem = target.ruleset === locked.get(fromId)!.ruleset;
+  const live = await ctx.db.one<Store>('SELECT * FROM stores WHERE id = ? AND campaign_id = ?', [store.id, fromId]);
+  if (!live) {
+    throw new UserError(`${store.name} has closed.`);
+  }
+  const { insertId: copyId } = await ctx.db.run(
+    'INSERT INTO stores (campaign_id, name, kind, blurb, is_open, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+    [toId, live.name, live.kind, live.blurb, now()],
+  );
+  const lines = sameSystem
+    ? (
+        await ctx.db.run(
+          `INSERT INTO store_stock (store_id, item_id, notes, price_cp, quantity)
+           SELECT ?, item_id, notes, price_cp, quantity FROM store_stock WHERE store_id = ?`,
+          [copyId, store.id],
+        )
+      ).changes
+    : 0;
+  if (lines) {
+    await ctx.db.run(
+      `INSERT INTO stock_on_sale (stock_id, sale_price_cp)
+       SELECT copy.id, os.sale_price_cp
+         FROM stock_on_sale os
+         JOIN store_stock st ON st.id = os.stock_id
+         JOIN store_stock copy ON copy.item_id = st.item_id AND copy.notes = st.notes
+        WHERE st.store_id = ? AND copy.store_id = ?`,
+      [store.id, copyId],
+    );
+  }
+  return [target, sameSystem, lines];
+}
+
+/** A shelf line of `itemId` with these notes at a store, or null. */
+export function stockLineAt(ctx: Ctx, storeId: number, itemId: number, notes: string): Promise<{ id: number } | null> {
+  return ctx.db.one<{ id: number }>('SELECT id FROM store_stock WHERE store_id = ? AND item_id = ? AND notes = ?', [storeId, itemId, notes]);
+}
+
+/** Put a new line on a store's shelf; `quantity` null is unlimited. */
+export async function addStockLine(ctx: Ctx, storeId: number, itemId: number, notes: string, priceCp: number, quantity: number | null): Promise<void> {
+  await ctx.db.run('INSERT INTO store_stock (store_id, item_id, notes, price_cp, quantity) VALUES (?, ?, ?, ?, ?)', [storeId, itemId, notes, priceCp, quantity]);
+}
+
+/**
+ * Set a shelf line's price and count, and its notes. Returns how many open carts dropped it, and whether its sale price
+ * went (see stockPriceChanged). New notes make it a different thing (another spell on the scroll): refused (UserError)
+ * while a cart waiting on the DM holds it or another line has those notes, and open carts drop the old line. Call inside
+ * a transaction.
+ */
+export async function changeStockLine(
+  ctx: Ctx,
+  row: Pick<StockRow, 'id' | 'store_id' | 'item_id' | 'notes' | 'name'>,
+  notes: string,
+  priceCp: number,
+  quantity: number | null,
+): Promise<{ dropped: number; saleGone: boolean }> {
+  const stockId = Number(row.id);
+  if (notes === row.notes) {
+    await ctx.db.run('UPDATE store_stock SET price_cp = ?, quantity = ? WHERE id = ?', [priceCp, quantity, stockId]);
+    return { dropped: 0, saleGone: await stockPriceChanged(ctx, stockId, priceCp) };
+  }
+  // Lock the carts holding the old line, so none is sent to the DM while this decides.
+  const holders = await ctx.db.all<{ status: string }>(
+    `SELECT c.status FROM carts c JOIN cart_items ci ON ci.cart_id = c.id
+      WHERE c.store_id = ? AND c.status IN ('open','submitted') AND ci.item_id = ? AND ci.notes = ?` + ctx.db.forUpdate,
+    [row.store_id, row.item_id, row.notes],
+  );
+  if (holders.some((h) => h.status === 'submitted')) {
+    throw new UserError(`A cart waiting on you holds ${namedWithNotes(row.name, row.notes)}. Approve or decline it before changing the notes.`);
+  }
+  if (await ctx.db.val('SELECT 1 FROM store_stock WHERE store_id = ? AND item_id = ? AND notes = ? AND id <> ?', [row.store_id, row.item_id, notes, stockId])) {
+    throw new UserError(`${namedWithNotes(row.name, notes)} is already on the shelf.`);
+  }
+  await ctx.db.run('UPDATE store_stock SET notes = ?, price_cp = ?, quantity = ? WHERE id = ?', [notes, priceCp, quantity, stockId]);
+  const saleGone = await stockPriceChanged(ctx, stockId, priceCp);
+  // As when it's pulled from the shelf: open carts drop the old line, and their players add the new one if they want it.
+  return { dropped: await removeFromOpenCarts(ctx, Number(row.store_id), Number(row.item_id), row.notes), saleGone };
+}
+
+/**
+ * Who sees a shelf line: everyone (characters who join later too), or only the characters `viewers`. Returns how many
+ * open carts dropped it, as when it's pulled from the shelf. Call inside a transaction.
+ */
+export async function setStockViewers(ctx: Ctx, stockId: number, everyone: boolean, viewers: readonly number[]): Promise<number> {
+  await ctx.db.run('UPDATE store_stock SET restricted = ? WHERE id = ?', [everyone ? 0 : 1, stockId]);
+  await ctx.db.run('DELETE FROM stock_viewers WHERE stock_id = ?', [stockId]);
+  if (!everyone) {
+    for (const cid of viewers) {
+      await ctx.db.run('INSERT INTO stock_viewers (stock_id, character_id) VALUES (?, ?)', [stockId, cid]);
+    }
+  }
+  return removeUnseenFromOpenCarts(ctx, stockId);
+}
+
+/** A shelf line's price, locked inside a transaction, or null when it's gone. */
+export async function lockStockPrice(ctx: Ctx, stockId: number): Promise<number | null> {
+  const live = await ctx.db.one<{ price_cp: number }>('SELECT price_cp FROM store_stock WHERE id = ?' + ctx.db.forUpdate, [stockId]);
+  return live ? Number(live.price_cp) : null;
+}
+
+export async function deleteStockLine(ctx: Ctx, stockId: number): Promise<void> {
+  await ctx.db.run('DELETE FROM store_stock WHERE id = ?', [stockId]);
 }

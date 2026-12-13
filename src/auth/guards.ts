@@ -4,6 +4,7 @@
 
 import type { Ctx } from '../http/context.js';
 import { currentCampaign } from '../repo/campaigns.js';
+import { characterOfLogin } from '../repo/characters.js';
 import type { Character, User } from '../repo/types.js';
 import { currentUser } from './session.js';
 
@@ -69,9 +70,5 @@ export const playerOnly: Guard = async (ctx) => {
 
 /** The signed-in player's character. */
 export async function playerCharacter(ctx: Ctx, user: User): Promise<Character | null> {
-  const key = 'character:' + user.id;
-  if (ctx.memo.has(key)) return ctx.memo.get(key) as Character | null;
-  const char = await ctx.db.one<Character>('SELECT * FROM characters WHERE user_id = ?', [user.id]);
-  ctx.memo.set(key, char);
-  return char;
+  return ctx.remember('character:' + user.id, () => characterOfLogin(ctx, user.id));
 }

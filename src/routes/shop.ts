@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { playerOnly } from '../auth/guards.js';
 import * as shop from '../handlers/shop.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** Player: the shops and their cart. */
 export function shopRouter(): Router {

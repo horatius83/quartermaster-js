@@ -11,11 +11,7 @@ export const SERVICE_SLUG = 'service';
 export const AMMUNITION_SLUG = 'ammunition';
 
 export async function categories(ctx: Ctx): Promise<Category[]> {
-  const cached = ctx.memo.get('categories') as Category[] | undefined;
-  if (cached) return cached;
-  const cats = await ctx.db.all<Category>('SELECT id, name, slug FROM categories ORDER BY sort_order, name');
-  ctx.memo.set('categories', cats);
-  return cats;
+  return ctx.remember('categories', () => ctx.db.all<Category>('SELECT id, name, slug FROM categories ORDER BY sort_order, name'));
 }
 
 export async function categoryById(ctx: Ctx, id: number): Promise<Category | null> {

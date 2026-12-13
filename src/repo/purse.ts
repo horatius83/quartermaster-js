@@ -29,13 +29,9 @@ export function campaignSharesPurse(campaign: Pick<Campaign, 'shared_purse'>): b
  * request, since a player's page and its layout both show it; requests that move coin redirect before showing it.
  */
 export async function spendableCp(ctx: Ctx, char: Pick<Character, 'id'>): Promise<number> {
-  const key = 'spendable:' + char.id;
-  if (ctx.memo.has(key)) return ctx.memo.get(key) as number;
-  const cp = Number(
-    await ctx.db.val(`SELECT ${PURSE_SQL} FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.id = ?`, [char.id]),
+  return ctx.remember('spendable:' + char.id, async () =>
+    Number(await ctx.db.val(`SELECT ${PURSE_SQL} FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.id = ?`, [char.id])),
   );
-  ctx.memo.set(key, cp);
-  return cp;
 }
 
 /**
@@ -113,6 +109,11 @@ export async function setSharedPurse(ctx: Ctx, campaignId: number, on: boolean):
  */
 export function lockCampaign(ctx: Ctx, id: number): Promise<Campaign | null> {
   return ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ?' + ctx.db.forUpdate, [id]);
+}
+
+/** Set the coin in a campaign's party purse. */
+export async function setPartyPurse(ctx: Ctx, campaignId: number, cp: number): Promise<void> {
+  await ctx.db.run('UPDATE campaigns SET purse_cp = ? WHERE id = ?', [cp, campaignId]);
 }
 
 /** The purse lockPurse() locked: the character, whether their campaign shares its purse, and the coin that counts. */

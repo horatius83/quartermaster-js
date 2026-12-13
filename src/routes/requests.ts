@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { dmOnly, playerOnly } from '../auth/guards.js';
 import * as requests from '../handlers/requests.js';
-import { featureRouter } from './run.js';
+import { featureRouter } from '../http/router.js';
 
 /** Players' requests and comments, and the DM's replies. */
 export function requestsRouter(): Router {

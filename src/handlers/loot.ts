@@ -2,7 +2,6 @@
 
 import type { Ctx } from '../http/context.js';
 import { formList } from '../http/form.js';
-import { UserError } from '../lib/errors.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { partyNames } from '../repo/characters.js';
 import { categories } from '../repo/items.js';
@@ -38,28 +37,12 @@ import {
 import { sharesPurse } from '../repo/purse.js';
 import { lootIndexView, lootView } from '../views/dm/loot.js';
 import { playerLootView } from '../views/player/loot.js';
-import { postedGive } from './inventory.js';
+import { postedGive } from './give-form.js';
 
 /** Back to `path` with a message. The loot pages' forms are plain (boosted) forms, so the whole page redraws. */
 function back(ctx: Ctx, path: string, message: string, kind: 'ok' | 'error' = 'ok'): never {
   ctx.flash(message, kind);
   ctx.redirect(path);
-}
-
-/**
- * Run `fn`, sending a refusal (UserError) back to `path` as an error, with the `keep` fields for the page to fill in
- * again (see backWithError).
- */
-async function orBack<T>(ctx: Ctx, path: string, fn: () => Promise<T>, keep: readonly string[] = []): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof UserError) {
-      if (keep.length) ctx.backWithError(path, e.message, keep);
-      back(ctx, path, e.message, 'error');
-    }
-    throw e;
-  }
 }
 
 /** The coin typed on a haul's form: blank is none, else a price like "120 gp 5 sp". Null when it can't be read. */
@@ -181,23 +164,23 @@ export async function dmLootBoxSell(ctx: Ctx): Promise<void> {
     if (!amounts.size) {
       ctx.backWithError('/dm/loot', 'Write how much each of them gets.', SALE_FIELDS);
     }
-    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'custom', amounts }), SALE_FIELDS);
+    result = await ctx.orBack('/dm/loot', () => sellLootBox(ctx, ids, { mode: 'custom', amounts }), SALE_FIELDS);
   } else if (mode === 'one') {
-    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'one', id: ctx.postInt('one'), priceCp: price }), SALE_FIELDS);
+    result = await ctx.orBack('/dm/loot', () => sellLootBox(ctx, ids, { mode: 'one', id: ctx.postInt('one'), priceCp: price }), SALE_FIELDS);
   } else {
-    result = await orBack(ctx, '/dm/loot', () => sellLootBox(ctx, ids, { mode: 'even', ids: postedIds(ctx, 'share'), priceCp: price }), SALE_FIELDS);
+    result = await ctx.orBack('/dm/loot', () => sellLootBox(ctx, ids, { mode: 'even', ids: postedIds(ctx, 'share'), priceCp: price }), SALE_FIELDS);
   }
   const to = result.detail === PARTY_PURSE_DETAIL ? ', into the party purse' : result.detail !== '' ? `: ${result.detail}` : '';
   back(ctx, '/dm/loot', `Sold ${result.sold} for ${coins(result.total)}${to}.`);
 }
 
 export async function dmLootBoxGive(ctx: Ctx, rowId: number): Promise<void> {
-  const [qty, name, to] = await orBack(ctx, '/dm/loot', () => lootBoxToPack(ctx, rowId, ctx.postInt('to')));
+  const [qty, name, to] = await ctx.orBack('/dm/loot', () => lootBoxToPack(ctx, rowId, ctx.postInt('to')));
   back(ctx, '/dm/loot', `Gave ${qty} × ${name} to ${to}.`);
 }
 
 export async function dmLootBoxDelete(ctx: Ctx, rowId: number): Promise<void> {
-  const name = await orBack(ctx, '/dm/loot', () => removeFromLootBox(ctx, rowId));
+  const name = await ctx.orBack('/dm/loot', () => removeFromLootBox(ctx, rowId));
   back(ctx, '/dm/loot', `Threw the ${name} out of the loot box.`);
 }
 
@@ -227,7 +210,7 @@ export async function dmLootUpdate(ctx: Ctx, id: number): Promise<void> {
   const loot = await lootOr404(ctx, id);
   const name = ctx.postStr('name', 100) || loot.name;
   const coin = postedCoin(ctx) ?? ctx.backWithError(lootPath(id), COIN_HELP, ['name', 'coin']);
-  await orBack(ctx, lootPath(id), () => updateLoot(ctx, id, name, coin));
+  await ctx.orBack(lootPath(id), () => updateLoot(ctx, id, name, coin));
   back(ctx, lootPath(id), `Saved ${name}: ${coin > 0 ? coins(coin) : 'no coin'}.`);
 }
 
@@ -239,27 +222,27 @@ export async function dmLootAdd(ctx: Ctx, id: number): Promise<void> {
     back(ctx, lootPath(id), `${current.name} has all been handed out.`, 'error');
   }
   const [item, qty, notes] = await postedGive(ctx);
-  const loot = await orBack(ctx, lootPath(id), () => addLootLine(ctx, id, Number(item.id), qty, notes));
+  const loot = await ctx.orBack(lootPath(id), () => addLootLine(ctx, id, Number(item.id), qty, notes));
   back(ctx, lootPath(id), `Added ${qty} × ${item.name} to ${loot.name}.`);
 }
 
 export async function dmLootDelete(ctx: Ctx, id: number): Promise<void> {
   await lootOr404(ctx, id);
-  const name = await orBack(ctx, lootPath(id), () => deleteLoot(ctx, id));
+  const name = await ctx.orBack(lootPath(id), () => deleteLoot(ctx, id));
   back(ctx, '/dm/loot', `Threw away ${name}.`);
 }
 
 /** Give a whole draft haul to one character. */
 export async function dmLootGiveAll(ctx: Ctx, id: number): Promise<void> {
   await lootOr404(ctx, id);
-  const [loot, char] = await orBack(ctx, lootPath(id), () => giveAllLoot(ctx, id, ctx.postInt('to')));
+  const [loot, char] = await ctx.orBack(lootPath(id), () => giveAllLoot(ctx, id, ctx.postInt('to')));
   back(ctx, lootPath(id), `Gave all of ${loot.name} to ${char.name}.`);
 }
 
 /** Share out a draft haul's coin and open its items to the party. */
 export async function dmLootShare(ctx: Ctx, id: number): Promise<void> {
   await lootOr404(ctx, id);
-  const [loot, detail] = await orBack(ctx, lootPath(id), () => shareOutLoot(ctx, id, postedIds(ctx, 'share')));
+  const [loot, detail] = await ctx.orBack(lootPath(id), () => shareOutLoot(ctx, id, postedIds(ctx, 'share')));
   const coin = detail === PARTY_PURSE_DETAIL ? 'Put the coin in the party purse.' : detail !== '' ? `Shared the coin: ${detail}.` : '';
   back(ctx, lootPath(id), loot.status === 'open' ? `${coin} The party can claim ${loot.name}’s items now.`.trim() : coin || `${loot.name} is handed out.`);
 }
@@ -267,7 +250,7 @@ export async function dmLootShare(ctx: Ctx, id: number): Promise<void> {
 /** Give everyone what they claimed of the stacks that aren't contested, and with box=1 put the rest in the loot box. */
 export async function dmLootSettle(ctx: Ctx, id: number): Promise<void> {
   const loot = await lootOr404(ctx, id);
-  const { given, boxed, done } = await orBack(ctx, lootPath(id), () => settleLoot(ctx, id, ctx.postInt('box') === 1));
+  const { given, boxed, done } = await ctx.orBack(lootPath(id), () => settleLoot(ctx, id, ctx.postInt('box') === 1));
   const parts = [given ? `Gave out ${given === 1 ? '1 item' : `${given} items`}` : '', boxed ? `put ${boxed === 1 ? '1 item' : `${boxed} items`} in the loot box` : ''].filter(
     (s) => s !== '',
   );
@@ -301,7 +284,7 @@ export async function dmLootLineGive(ctx: Ctx, lineId: number): Promise<void> {
     }
     split = { mode: 'shares', amounts, of, boxRest: ctx.postInt('box') === 1 };
   }
-  const r = await orBack(ctx, path, () => giveLootLine(ctx, Number(line.loot_id), lineId, split), keep);
+  const r = await ctx.orBack(path, () => giveLootLine(ctx, Number(line.loot_id), lineId, split), keep);
   if (split.mode === 'one') {
     back(ctx, path, `Gave the ${r.name} to ${r.given[0]!.name}.${allDone(r.done)}`);
   }
@@ -312,20 +295,20 @@ export async function dmLootLineGive(ctx: Ctx, lineId: number): Promise<void> {
 /** Roll between the claimants of a contested stack. */
 export async function dmLootLineRoll(ctx: Ctx, lineId: number): Promise<void> {
   const [line, path] = await lineAndPath(ctx, lineId);
-  const r = await orBack(ctx, path, () => giveLootLine(ctx, Number(line.loot_id), lineId, { mode: 'roll' }));
+  const r = await ctx.orBack(path, () => giveLootLine(ctx, Number(line.loot_id), lineId, { mode: 'roll' }));
   const only = r.given.length === 1 ? r.given[0]! : null;
   back(ctx, path, `${only ? `The dice chose ${only.name} for the ${r.name}.` : `The dice shared out the ${r.name}: ${sharesText(r)}.`}${allDone(r.done)}`);
 }
 
 export async function dmLootLineBox(ctx: Ctx, lineId: number): Promise<void> {
   const [line, path] = await lineAndPath(ctx, lineId);
-  const [name, done] = await orBack(ctx, path, () => boxLootLine(ctx, Number(line.loot_id), lineId));
+  const [name, done] = await ctx.orBack(path, () => boxLootLine(ctx, Number(line.loot_id), lineId));
   back(ctx, path, `Put the ${name} in the loot box.${allDone(done)}`);
 }
 
 export async function dmLootLineDelete(ctx: Ctx, lineId: number): Promise<void> {
   const [line, path] = await lineAndPath(ctx, lineId);
-  const name = await orBack(ctx, path, () => removeLootLine(ctx, Number(line.loot_id), lineId));
+  const name = await ctx.orBack(path, () => removeLootLine(ctx, Number(line.loot_id), lineId));
   back(ctx, path, `Took the ${name} out of the haul.`);
 }
 
@@ -363,7 +346,7 @@ export async function playerLootClaim(ctx: Ctx, lineId: number): Promise<void> {
   if (choice === 'claim' && typed !== '' && quantity === null) {
     back(ctx, '/loot', 'Write how many you want as a whole number.', 'error');
   }
-  const { name, stack, claimed } = await orBack(ctx, '/loot', () => setClaim(ctx, char, lineId, choice, quantity, ctx.postInt('of')));
+  const { name, stack, claimed } = await ctx.orBack('/loot', () => setClaim(ctx, char, lineId, choice, quantity, ctx.postInt('of')));
   const claimText = stack === 1 ? `You claimed the ${name}.` : `You claimed ${claimed === stack ? `all ${stack}` : `${claimed} of the ${stack}`} × ${name}.`;
   back(ctx, '/loot', choice === 'claim' ? claimText : choice === 'pass' ? `The ${name} can go in the loot box, as far as you’re concerned.` : `Took back your say on the ${name}.`);
 }

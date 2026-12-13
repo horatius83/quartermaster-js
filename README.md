@@ -187,14 +187,15 @@ If `DB_HOST` is this machine but a forwarder here (`socat`, HAProxy) passes the 
 src/server.ts      starts the app: loads .env, opens the database, listens on PORT
 src/app.ts         the Express app: security headers, assets, sessions, each request's Ctx, then the router
 src/routes.ts      mounts the feature routers, then the 404
-src/routes/        one Express Router per area, alongside src/handlers/; run.ts is the adapter they share
+src/routes/        one Express Router per area, alongside src/handlers/
 src/config.ts      reads the environment
 src/db/            MySQL and SQLite connections (one per request, like PHP's PDO), schema and upgrades
-src/http/          the per-request context (redirects, pages, fragments, toasts, CSRF, input) and the session store
+src/http/          the per-request context (redirects, pages, fragments, toasts, CSRF, input), router.ts (the adapter the
+                   feature routers share) and the session store
 src/auth/          passwords and their limits, signing in and out, the guards that say who may use each route
-src/repo/          the shared queries, from the PHP app's lib/repo.php, by area
-src/handlers/      one file per area of pages
-src/views/         typed views; layout.ts is the page shell
+src/repo/          the queries, by area; layout.ts gathers what the page shell shows
+src/handlers/      one file per area of pages: read the form, call repo/, answer
+src/views/         typed views, pure functions of their data; layout.ts is the page shell
 src/lib/           html templates, money, text helpers
 data/              the SRD spell lists and items, as JSON
 sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-001 to 013, unchanged from the PHP app; upgrade-014 and 015 (loot), 016 (sales) and 017 (chipping in) are this app's own
@@ -206,7 +207,7 @@ test/e2e/          Playwright tests and their harness; playwright.config.ts sits
 
 ### How a request runs
 
-`app.ts` gives each request a `Ctx` (`src/http/context.ts`, kept in `res.locals.ctx`) holding the request, the response, a database connection of its own and the config. Each feature area has its own Express `Router` in `src/routes/`, which `src/routes.ts` mounts; every route names a guard (`dmOnly`, `playerOnly` and the like, from `src/auth/guards.ts`). The shared `run()` adapter (`src/routes/run.ts`) checks a POST's CSRF token, then runs the route's guard, which turns away anyone the route isn't for and leaves the signed-in login on `ctx.user` (and a player's character on `ctx.character`), then calls the handler, an `async (ctx, ...ids) => void` given the route's `:id` as a number (`router.param('id')` lets only whole numbers through). `ctx.redirect()`, `ctx.page()`, `ctx.fragment()`, `ctx.htmxFail()` and `ctx.abort()` send the response and throw `Halt`, which `run()` catches, so code after them never runs. A path a feature router has under another method answers 405, anything else 404. A refusal meant for the person is a `UserError`, shown as a toast or flash; database errors are `DbError`.
+`app.ts` gives each request a `Ctx` (`src/http/context.ts`, kept in `res.locals.ctx`) holding the request, the response, a database connection of its own and the config. Each feature area has its own Express `Router` in `src/routes/`, which `src/routes.ts` mounts; every route names a guard (`dmOnly`, `playerOnly` and the like, from `src/auth/guards.ts`). The shared `run()` adapter (`src/http/router.ts`) checks a POST's CSRF token, then runs the route's guard, which turns away anyone the route isn't for and leaves the signed-in login on `ctx.user` (and a player's character on `ctx.character`), then calls the handler, an `async (ctx, id) => void` given the route's `:id` as a number (`router.param('id')` lets only whole numbers through). `ctx.redirect()`, `ctx.page()`, `ctx.fragment()`, `ctx.htmxFail()` and `ctx.abort()` send the response and throw `Halt`, which `run()` catches, so code after them never runs. A path a feature router has under another method answers 405, anything else 404. A refusal meant for the person is a `UserError`: one a handler doesn't catch reaches `run()`, which shows it as a toast to htmx or an error page otherwise, and `ctx.orBack(path, fn)` shows it as a flash on the page the form came from instead. Database errors are `DbError`. Queries live in `src/repo/`: handlers read the form, may wrap repo calls in `ctx.db.transaction()`, and answer, and views only draw what they're given. Repo functions that need a transaction say "Call inside a transaction". The exceptions are the queries signing in needs, kept beside it in `src/auth/` (the session's login, wrong-password limits), and the session store's own table. Pages are drawn inside the layout with the data `layoutData()` (`src/repo/layout.ts`) gathers, so views never query.
 
 On MySQL, a request's connection is taken from the pool on its first query and handed back when its handler is done, so a transaction or `GET_LOCK()` covers everything the request does in between. The session store has a small pool of its own, since it needs a connection while a request still holds one: 14 connections at most, 10 for requests and 4 for sessions. A query that can't get a connection within 10 seconds fails, and the visitor gets an error page. SQLite shares one handle, and a mutex keeps one request's transaction from interleaving with another's statements.
 
