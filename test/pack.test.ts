@@ -350,7 +350,7 @@ describe('bundles of ammunition', () => {
     expect(toastsOf(await hxPost(dm, `/dm/carts/${cart}/approve`, { seen }))[0]!.message).toBe('Approved. Bryn paid 8 sp.');
     expect(await pack()).toEqual([{ name: 'Arrows', quantity: 60, notes: '' }]);
     expect((await log()).filter((e) => e.action === 'purchase' && e.item_name)).toEqual([
-      { action: 'purchase', item_name: 'Arrows', quantity: 20, detail: 'Bought at The Fletcher, as 1 × Arrows (20), for 8 sp each (shelf price 1 gp)' },
+      { action: 'purchase', item_name: 'Arrows', quantity: 20, detail: 'Bought at The Fletcher, as 1 × Arrows (20), for 8 sp each (listed at 1 gp)' },
     ]);
 
     // The party stash, too.

@@ -1,4 +1,3 @@
-import { requireDm, requirePlayer } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import type { Html } from '../lib/html.js';
 import { characterById, partyNames } from '../repo/characters.js';
@@ -37,14 +36,12 @@ async function historyPage(
 
 /** Everything that changed in the party's packs and purses. */
 export async function dmHistory(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   await historyPage(ctx, null, '/dm/history', false, 'Pack history', async (rows) =>
     dmHistoryView(ctx, { ...rows, char: null, party: false, characters: await partyNames(ctx), partyPill: await partyPill(ctx) }),
   );
 }
 
 export async function dmHistoryCharacter(ctx: Ctx, characterId: number): Promise<void> {
-  await requireDm(ctx);
   const char = (await characterById(ctx, characterId)) ?? (await ctx.abort(404, 'No such character.'));
   await historyPage(ctx, characterId, `/dm/history/${characterId}`, false, `${char.name}’s history`, async (rows) =>
     dmHistoryView(ctx, { ...rows, char, party: false, characters: await partyNames(ctx), partyPill: await partyPill(ctx) }),
@@ -53,7 +50,6 @@ export async function dmHistoryCharacter(ctx: Ctx, characterId: number): Promise
 
 /** What went into or out of the party purse and stash. */
 export async function dmHistoryParty(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   await historyPage(ctx, null, '/dm/history/party', true, 'Party purse history', async (rows) =>
     dmHistoryView(ctx, { ...rows, char: null, party: true, characters: await partyNames(ctx), partyPill: true }),
   );
@@ -61,7 +57,7 @@ export async function dmHistoryParty(ctx: Ctx): Promise<void> {
 
 /** A player's own history, and the party purse and stash's while their campaign shares one. */
 export async function playerHistory(ctx: Ctx): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const party = await sharesPurse(ctx);
   await historyPage(ctx, Number(char.id), '/history', party, 'Pack history', async (rows) => playerHistoryView(ctx, { ...rows, char, party }));
 }

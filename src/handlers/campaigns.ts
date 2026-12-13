@@ -1,4 +1,3 @@
-import { requireDm } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
@@ -33,13 +32,11 @@ async function orBack<T>(ctx: Ctx, fn: () => Promise<T>): Promise<T> {
 }
 
 export async function dmCampaigns(ctx: Ctx): Promise<void> {
-  await requireDm(ctx, false);
   const view = campaignsView(ctx, { campaigns: await campaigns(ctx), current: await currentCampaign(ctx) });
   await ctx.page(view, 'Campaigns', 'campaigns');
 }
 
 export async function dmCampaignCreate(ctx: Ctx): Promise<void> {
-  await requireDm(ctx, false);
   const name = ctx.postStr('name', 100);
   if (name === '') {
     ctx.flash('Give the campaign a name.', 'error');
@@ -51,7 +48,6 @@ export async function dmCampaignCreate(ctx: Ctx): Promise<void> {
 }
 
 export async function dmCampaignUpdate(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const campaign = (await campaignById(ctx, id)) ?? (await ctx.abort(404, 'No such campaign.'));
   const name = ctx.postStr('name', 100);
   if (name === '') {
@@ -65,7 +61,6 @@ export async function dmCampaignUpdate(ctx: Ctx, id: number): Promise<void> {
 
 /** A campaign from before systems says which one it plays. This works once, and only for those campaigns. */
 export async function dmCampaignSetRuleset(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const ruleset = ctx.postStr('ruleset', 10);
   if (!isRuleset(ruleset)) {
     ctx.flash('Pick one of the systems in the list.', 'error');
@@ -95,7 +90,6 @@ export async function dmCampaignSetRuleset(ctx: Ctx, id: number): Promise<void> 
 
 /** Start sharing a party purse (pooling everyone's coin) or stop (splitting it evenly between them). */
 export async function dmCampaignPurse(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const on = ctx.postStr('shared', 1) === '1';
   const [campaign, moved] = await orBack(ctx, () => setSharedPurse(ctx, id, on));
   ctx.flash(
@@ -108,7 +102,6 @@ export async function dmCampaignPurse(ctx: Ctx, id: number): Promise<void> {
 
 /** Show another campaign on every DM screen. Goes to the dashboard, since the page you were on belongs to the old one. */
 export async function dmCampaignSwitch(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const campaign = (await campaignById(ctx, ctx.postInt('campaign_id'))) ?? (await ctx.abort(404, 'No such campaign.'));
   switchCampaign(ctx, Number(campaign.id));
   ctx.flash(`Now running ${campaign.name}.`);
@@ -120,7 +113,6 @@ export async function dmCampaignSwitch(ctx: Ctx): Promise<void> {
  * The checks run with the campaign row locked: adding a character or store to it has to wait, so none can sneak in.
  */
 export async function dmCampaignDelete(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const owner = await ownerId(ctx);
   const db = ctx.db;
   const campaign = await orBack(ctx, () =>

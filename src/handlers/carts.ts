@@ -1,4 +1,3 @@
-import { requireDm } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
@@ -16,7 +15,6 @@ import { badge } from '../views/partials/common.js';
 import { orFail } from './inventory.js';
 
 export async function dmCarts(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const view = cartsView(ctx, {
     pending: await cartsWhere(ctx, "('submitted')", 'c.submitted_at, c.id'),
     recent: await cartsWhere(ctx, "('approved','declined')", 'c.decided_at DESC, c.id DESC', 6),
@@ -43,7 +41,6 @@ ${badge({ id: 'cart-badge', count: await pendingCartCount(ctx) })}`);
 }
 
 export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
-  await requireDm(ctx);
   await submittedCartOrFail(ctx, cartId);
   const seen = ctx.postStr('seen', 2000);
   const db = ctx.db;
@@ -142,7 +139,6 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
 }
 
 export async function dmCartDecline(ctx: Ctx, cartId: number): Promise<void> {
-  await requireDm(ctx);
   const cart = await submittedCartOrFail(ctx, cartId);
   await ctx.db.run("UPDATE carts SET status = 'declined', dm_note = ?, decided_at = ? WHERE id = ? AND status = 'submitted'", [
     ctx.postStr('dm_note', 500),
@@ -191,7 +187,6 @@ async function changeSubmittedLine(ctx: Ctx, lineId: number, change: (line: Lock
 
 /** DM adjusts a quantity in a submitted cart (0 removes the line). The line keeps the price it has, haggled or not. */
 export async function dmCartItemQty(ctx: Ctx, lineId: number): Promise<void> {
-  await requireDm(ctx);
   // Nothing numeric typed (an emptied field) keeps the quantity it has.
   const typed = ctx.postInt('quantity', Number.NaN);
   await changeSubmittedLine(ctx, lineId, async (line) => {
@@ -209,7 +204,6 @@ export async function dmCartItemQty(ctx: Ctx, lineId: number): Promise<void> {
  * the price the shop listed for the player when they sent it (on sale or not, at their share of it), and a blank price (or that price typed) puts the line back at it.
  */
 export async function dmCartItemPrice(ctx: Ctx, lineId: number): Promise<void> {
-  await requireDm(ctx);
   const typed = ctx.postStr('price', 40);
   let price: number | null = null;
   if (typed !== '') {

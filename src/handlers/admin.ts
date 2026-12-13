@@ -1,7 +1,6 @@
 // The admin login manages every login: it adds DMs (and other admins), deletes logins, hands campaigns between DMs, and
 // reads the account log. It runs no campaigns. Players are still added by their DM.
 
-import { requireAdmin, requireDm } from '../auth/guards.js';
 import { STAFF_PASSWORD_MIN } from '../auth/passwords.js';
 import type { Ctx } from '../http/context.js';
 import { DbError } from '../db/index.js';
@@ -53,7 +52,6 @@ async function orBack<T>(ctx: Ctx, back: string, fn: () => Promise<T>): Promise<
 
 /** The admin's home: what's in the install at a glance, and loading each system's SRD items into its catalog. */
 export async function adminDashboard(ctx: Ctx): Promise<void> {
-  await requireAdmin(ctx);
   const srd: SrdSystem[] = [];
   for (const ruleset of SRD_RULESETS) {
     const taken = await srdTakenKeys(ctx, ruleset);
@@ -81,7 +79,6 @@ export async function adminDashboard(ctx: Ctx): Promise<void> {
 
 /** Load one set of a system's SRD items (its gear or its magic items) into its catalog, which every DM's campaigns of that system share. */
 export async function adminImportSrd(ctx: Ctx): Promise<void> {
-  await requireAdmin(ctx);
   const ruleset = ctx.postStr('edition', 10);
   // A form from before magic items could be loaded sends no set, and meant the gear.
   const set = ctx.postStr('set', 10) || 'gear';
@@ -102,7 +99,7 @@ export async function adminImportSrd(ctx: Ctx): Promise<void> {
 }
 
 export async function adminUsers(ctx: Ctx): Promise<void> {
-  const me = await requireAdmin(ctx);
+  const me = ctx.user;
   const users = await ctx.db.all<UserRow>(
     `SELECT u.id, u.username, u.role, u.created_at,
             ch.name AS character_name, cp.name AS campaign_name, owner.username AS dm_name
@@ -121,7 +118,6 @@ export async function adminUsers(ctx: Ctx): Promise<void> {
 }
 
 export async function adminUserCreate(ctx: Ctx): Promise<void> {
-  await requireAdmin(ctx);
   const username = ctx.postStr('username', 50);
   const password = ctx.postedString('password');
   const role = ctx.postedString('role');
@@ -159,7 +155,7 @@ export async function adminUserCreate(ctx: Ctx): Promise<void> {
  * meanwhile. The last admin always stays.
  */
 export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
-  const me = await requireAdmin(ctx);
+  const me = ctx.user;
   if (id === me.id) {
     ctx.flash('You can’t delete the login you’re signed in with.', 'error');
     ctx.redirect('/admin/users');
@@ -218,7 +214,6 @@ export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
 
 /** Give a DM who's forgotten their password a new one. It signs them out everywhere until they use it. */
 export async function adminUserPassword(ctx: Ctx, id: number): Promise<void> {
-  await requireAdmin(ctx);
   const dm = (await ctx.db.one<User>("SELECT id, username, role FROM users WHERE id = ? AND role = 'dm'", [id])) ?? (await ctx.abort(404, 'No such DM.'));
   const password = ctx.postedString('password');
   if (byteLength(password) < STAFF_PASSWORD_MIN) {
@@ -235,7 +230,6 @@ export async function adminUserPassword(ctx: Ctx, id: number): Promise<void> {
  * went to the oldest DM, and lets a DM be deleted without losing their party.
  */
 export async function adminCampaignOwner(ctx: Ctx, campaignId: number): Promise<void> {
-  await requireAdmin(ctx);
   const ownerId = ctx.postInt('owner_user_id');
   const db = ctx.db;
   const moved = await orBack(ctx, '/admin/users', () =>
@@ -263,7 +257,6 @@ export async function adminCampaignOwner(ctx: Ctx, campaignId: number): Promise<
 
 /** The account log, newest first, one page at a time; "Show older" asks for just the next rows. */
 export async function adminLog(ctx: Ctx): Promise<void> {
-  await requireAdmin(ctx);
   let sql = 'SELECT * FROM user_log';
   const params: number[] = [];
   const before = Math.max(0, ctx.getInt('before'));
@@ -285,7 +278,6 @@ export async function adminLog(ctx: Ctx): Promise<void> {
  * one, a DM can make it here. After that this page is closed.
  */
 export async function adminAccountForm(ctx: Ctx): Promise<void> {
-  await requireDm(ctx, false);
   if (await adminExists(ctx)) {
     ctx.redirect('/dm');
   }
@@ -293,7 +285,7 @@ export async function adminAccountForm(ctx: Ctx): Promise<void> {
 }
 
 export async function adminAccountSubmit(ctx: Ctx): Promise<void> {
-  const dm = await requireDm(ctx, false);
+  const dm = ctx.user;
   const username = ctx.postStr('username', 50);
   const password = ctx.postedString('password');
   if (username === '' || byteLength(password) < STAFF_PASSWORD_MIN) {

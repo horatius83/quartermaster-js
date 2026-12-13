@@ -1,6 +1,5 @@
 // Loot: the DM's hauls and loot box, and the player's claims. See repo/loot.ts for how a haul goes.
 
-import { requireDm, requirePlayer } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { formList } from '../http/form.js';
 import { UserError } from '../lib/errors.js';
@@ -128,7 +127,6 @@ const lootPath = (id: number) => `/dm/loot/${id}`;
 // ---- DM: the list and the loot box ------------------------------------------------------------------------------------
 
 export async function dmLootIndex(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const old = ctx.takeOldInput();
   const view = lootIndexView(ctx, {
     waiting: await lootList(ctx, ['draft', 'open']),
@@ -149,7 +147,6 @@ export async function dmLootIndex(ctx: Ctx): Promise<void> {
 }
 
 export async function dmLootCreate(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const name = ctx.postStr('name', 100);
   if (name === '') {
     ctx.backWithError('/dm/loot', 'Give the haul a name, like “The ogre’s chest”.', ['name', 'coin']);
@@ -164,7 +161,6 @@ const SALE_FIELDS = ['sell', 'price', 'mode', 'share', 'one', 'amount[key]'];
 
 /** Sell ticked loot box stacks, sharing the proceeds evenly, to one character, or in amounts the DM chose. */
 export async function dmLootBoxSell(ctx: Ctx): Promise<void> {
-  await requireDm(ctx);
   const ids = postedIds(ctx, 'sell');
   const mode = ctx.postStr('mode', 10);
   const priceText = ctx.postStr('price', 40);
@@ -196,13 +192,11 @@ export async function dmLootBoxSell(ctx: Ctx): Promise<void> {
 }
 
 export async function dmLootBoxGive(ctx: Ctx, rowId: number): Promise<void> {
-  await requireDm(ctx);
   const [qty, name, to] = await orBack(ctx, '/dm/loot', () => lootBoxToPack(ctx, rowId, ctx.postInt('to')));
   back(ctx, '/dm/loot', `Gave ${qty} × ${name} to ${to}.`);
 }
 
 export async function dmLootBoxDelete(ctx: Ctx, rowId: number): Promise<void> {
-  await requireDm(ctx);
   const name = await orBack(ctx, '/dm/loot', () => removeFromLootBox(ctx, rowId));
   back(ctx, '/dm/loot', `Threw the ${name} out of the loot box.`);
 }
@@ -210,7 +204,6 @@ export async function dmLootBoxDelete(ctx: Ctx, rowId: number): Promise<void> {
 // ---- DM: one haul -------------------------------------------------------------------------------------------------------
 
 export async function dmLoot(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const loot = await lootOr404(ctx, id);
   const old = ctx.takeOldInput();
   const view = lootView(ctx, {
@@ -231,7 +224,6 @@ export async function dmLoot(ctx: Ctx, id: number): Promise<void> {
 
 /** Rename a draft haul or change its coin. */
 export async function dmLootUpdate(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const loot = await lootOr404(ctx, id);
   const name = ctx.postStr('name', 100) || loot.name;
   const coin = postedCoin(ctx) ?? ctx.backWithError(lootPath(id), COIN_HELP, ['name', 'coin']);
@@ -241,7 +233,6 @@ export async function dmLootUpdate(ctx: Ctx, id: number): Promise<void> {
 
 /** Add an item to a haul, from the give form (an htmx form: its redirect reloads the page). */
 export async function dmLootAdd(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const current = await lootOr404(ctx, id);
   // Before postedGive(), which adds a new name to the catalog: a refused add shouldn't leave a catalog item behind.
   if (current.status === 'done') {
@@ -253,7 +244,6 @@ export async function dmLootAdd(ctx: Ctx, id: number): Promise<void> {
 }
 
 export async function dmLootDelete(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   await lootOr404(ctx, id);
   const name = await orBack(ctx, lootPath(id), () => deleteLoot(ctx, id));
   back(ctx, '/dm/loot', `Threw away ${name}.`);
@@ -261,7 +251,6 @@ export async function dmLootDelete(ctx: Ctx, id: number): Promise<void> {
 
 /** Give a whole draft haul to one character. */
 export async function dmLootGiveAll(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   await lootOr404(ctx, id);
   const [loot, char] = await orBack(ctx, lootPath(id), () => giveAllLoot(ctx, id, ctx.postInt('to')));
   back(ctx, lootPath(id), `Gave all of ${loot.name} to ${char.name}.`);
@@ -269,7 +258,6 @@ export async function dmLootGiveAll(ctx: Ctx, id: number): Promise<void> {
 
 /** Share out a draft haul's coin and open its items to the party. */
 export async function dmLootShare(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   await lootOr404(ctx, id);
   const [loot, detail] = await orBack(ctx, lootPath(id), () => shareOutLoot(ctx, id, postedIds(ctx, 'share')));
   const coin = detail === PARTY_PURSE_DETAIL ? 'Put the coin in the party purse.' : detail !== '' ? `Shared the coin: ${detail}.` : '';
@@ -278,7 +266,6 @@ export async function dmLootShare(ctx: Ctx, id: number): Promise<void> {
 
 /** Give everyone what they claimed of the stacks that aren't contested, and with box=1 put the rest in the loot box. */
 export async function dmLootSettle(ctx: Ctx, id: number): Promise<void> {
-  await requireDm(ctx);
   const loot = await lootOr404(ctx, id);
   const { given, boxed, done } = await orBack(ctx, lootPath(id), () => settleLoot(ctx, id, ctx.postInt('box') === 1));
   const parts = [given ? `Gave out ${given === 1 ? '1 item' : `${given} items`}` : '', boxed ? `put ${boxed === 1 ? '1 item' : `${boxed} items`} in the loot box` : ''].filter(
@@ -301,7 +288,6 @@ const sharesText = (r: LineGiven) => r.given.map((g) => `${g.name} ${g.quantity}
 
 /** Give a stack to one character (to=12), or as many of it to each as the DM wrote (give[12]=2). */
 export async function dmLootLineGive(ctx: Ctx, lineId: number): Promise<void> {
-  await requireDm(ctx);
   const [line, path] = await lineAndPath(ctx, lineId);
   let split: LineSplit = { mode: 'one', id: ctx.postInt('to') };
   let keep: string[] = [];
@@ -325,7 +311,6 @@ export async function dmLootLineGive(ctx: Ctx, lineId: number): Promise<void> {
 
 /** Roll between the claimants of a contested stack. */
 export async function dmLootLineRoll(ctx: Ctx, lineId: number): Promise<void> {
-  await requireDm(ctx);
   const [line, path] = await lineAndPath(ctx, lineId);
   const r = await orBack(ctx, path, () => giveLootLine(ctx, Number(line.loot_id), lineId, { mode: 'roll' }));
   const only = r.given.length === 1 ? r.given[0]! : null;
@@ -333,14 +318,12 @@ export async function dmLootLineRoll(ctx: Ctx, lineId: number): Promise<void> {
 }
 
 export async function dmLootLineBox(ctx: Ctx, lineId: number): Promise<void> {
-  await requireDm(ctx);
   const [line, path] = await lineAndPath(ctx, lineId);
   const [name, done] = await orBack(ctx, path, () => boxLootLine(ctx, Number(line.loot_id), lineId));
   back(ctx, path, `Put the ${name} in the loot box.${allDone(done)}`);
 }
 
 export async function dmLootLineDelete(ctx: Ctx, lineId: number): Promise<void> {
-  await requireDm(ctx);
   const [line, path] = await lineAndPath(ctx, lineId);
   const name = await orBack(ctx, path, () => removeLootLine(ctx, Number(line.loot_id), lineId));
   back(ctx, path, `Took the ${name} out of the haul.`);
@@ -349,7 +332,7 @@ export async function dmLootLineDelete(ctx: Ctx, lineId: number): Promise<void> 
 // ---- Player ---------------------------------------------------------------------------------------------------------
 
 export async function playerLoot(ctx: Ctx): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   // The player's own campaign, not a DM's current one: campaignId() follows the signed-in player's character.
   const open = await lootList(ctx, ['open']);
   const lines = await lootLines(
@@ -368,7 +351,7 @@ const CHOICES: Record<string, ClaimChoice | null> = { claim: 'claim', pass: 'pas
 
 /** Claim a stack or some of it, pass it to the loot box, or take back either. */
 export async function playerLootClaim(ctx: Ctx, lineId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const key = ctx.postStr('choice', 10);
   if (!Object.hasOwn(CHOICES, key)) {
     back(ctx, '/loot', 'Pick whether you want it.', 'error');

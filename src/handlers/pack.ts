@@ -1,7 +1,6 @@
 // The player's own pack: using things up, unpacking bundles of ammunition, offering stacks for sale and answering the
 // DM's counter-offers, handing things to others in the party, and the party stash.
 
-import { requirePlayer } from '../auth/guards.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
@@ -43,7 +42,7 @@ async function otherPlayers(ctx: Ctx, charId: number) {
 }
 
 export async function playerPack(ctx: Ctx): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const charId = Number(char.id);
   const orderIds = await ctx.db.all<{ id: number }>(
     `SELECT c.id FROM carts c WHERE c.character_id = ? AND c.status IN ('submitted','approved','declined')
@@ -109,7 +108,7 @@ async function packRowFragment(ctx: Ctx, char: Character, row: StackRow): Promis
 
 /** − or + on a stack: use some, or put some back. A stack used up stays on the page at 0, so some can still go back. */
 export async function packQty(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
   const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
   const left = await orBack(ctx, () => stepPack(ctx, row, delta, true));
@@ -118,7 +117,7 @@ export async function packQty(ctx: Ctx, rowId: number): Promise<void> {
 
 /** + on a stack that − used up: its row is gone from the pack, so the item and notes say what to put back. */
 export async function packPutBack(ctx: Ctx): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const qty = ctx.postDelta() ?? 0;
   if (qty < 1) {
     ctx.htmxFail('Put back a whole number of them.');
@@ -135,7 +134,7 @@ export async function packPutBack(ctx: Ctx): Promise<void> {
 
 /** Open bundles, such as "Arrows (20)", that were put in the pack before bundles went in as their pieces. */
 export async function packUnpack(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
   const { name, qty, bundle } = await orBack(ctx, () => unpackBundle(ctx, row));
   backToPack(ctx, `Unpacked ${bundle}: ${qty} × ${name} to use one at a time.`);
@@ -143,7 +142,7 @@ export async function packUnpack(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Put some of a pack stack in the party stash, for anyone in the party to take. Items on offer to sell stay. */
 export async function packToParty(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   if (!(await sharesPurse(ctx))) {
     backToPack(ctx, 'Your party doesn’t share a stash.', 'error');
   }
@@ -154,7 +153,7 @@ export async function packToParty(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Hand some of a pack stack to another player in the party. Items on offer to sell stay. */
 export async function packGive(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
   const to = await characterById(ctx, ctx.postInt('to'));
   if (!to || to.user_id == null) {
@@ -169,7 +168,7 @@ export async function packGive(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Take some of a party stash stack into the pack. */
 export async function packTakeFromParty(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   if (!(await sharesPurse(ctx))) {
     backToPack(ctx, 'Your party doesn’t share a stash.', 'error');
   }
@@ -189,7 +188,7 @@ async function playerSale(ctx: Ctx, char: Character, saleId: number): Promise<Sa
 
 /** Offer some of a stack in the pack to the DM, at a price for the lot. */
 export async function packSell(ctx: Ctx, rowId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
   const qty = ctx.postInt('quantity', 1);
   const price = parsePrice(ctx.postStr('price', 40));
@@ -223,7 +222,7 @@ export async function packSell(ctx: Ctx, rowId: number): Promise<void> {
 
 /** Take back an offer the DM hasn't answered yet. */
 export async function packSaleWithdraw(ctx: Ctx, saleId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
   const { changes } = await ctx.db.run("DELETE FROM sales WHERE id = ? AND status = 'pending'", [saleId]);
   if (!changes) {
@@ -234,7 +233,7 @@ export async function packSaleWithdraw(ctx: Ctx, saleId: number): Promise<void> 
 
 /** Take the DM's counter-offer: the sale goes through at their price. */
 export async function packSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
   await orBack(
     ctx,
@@ -246,7 +245,7 @@ export async function packSaleAccept(ctx: Ctx, saleId: number): Promise<void> {
 
 /** Turn down the DM's counter-offer; the items stay in the pack. */
 export async function packSaleDecline(ctx: Ctx, saleId: number): Promise<void> {
-  const char = await requirePlayer(ctx);
+  const char = ctx.character;
   const sale = await playerSale(ctx, char, saleId);
   const { changes } = await ctx.db.run("UPDATE sales SET status = 'declined', decided_at = ? WHERE id = ? AND status = 'countered'", [now(), saleId]);
   if (!changes) {
