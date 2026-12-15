@@ -8,7 +8,7 @@ import { addCharacter, characterById, charactersElsewhere, charactersWithLoad, d
 import { acceptJoinRequest, declineJoinRequest, joinCode, joinRequestElsewhere, newJoinCode, pendingJoinRequests } from '../repo/joins.js';
 import { UserError } from '../lib/errors.js';
 import { sharesPurse } from '../repo/purse.js';
-import { createLogin, deleteLogin, loginById, setPassword, usernameTaken } from '../repo/users.js';
+import { createLogin, deletePlayerLoginIfUnused, isPlayerUsername, loginById, setPassword, usernameTaken } from '../repo/users.js';
 import { partyRow, partyView } from '../views/dm/party.js';
 
 export { PLAYER_PASSWORD_MIN };
@@ -42,7 +42,7 @@ export async function dmPartyCreate(ctx: Ctx): Promise<void> {
   const taken = async () =>
     ctx.backWithError(
       '/dm/party',
-      (await ctx.db.val("SELECT 1 FROM users WHERE username = ? AND role = 'player'", [username]))
+      (await isPlayerUsername(ctx, username))
         ? `“${username}” already has a login. Give them this campaign’s join code, and accept their request when it comes.`
         : `The username “${username}” is already taken.`,
       keep.filter((k) => k !== 'username'),
@@ -148,15 +148,8 @@ export async function dmPartyDelete(ctx: Ctx, characterId: number): Promise<void
   const campaign = await campaignName(ctx);
   await ctx.db.transaction(async () => {
     await deleteCharacter(ctx, Number(char.id));
-    const login = char.user_id ? await loginById(ctx, Number(char.user_id), { role: 'player', lock: true }) : null;
-    if (login) {
-      const elsewhere = await ctx.db.val(
-        "SELECT 1 FROM characters WHERE user_id = ? UNION ALL SELECT 1 FROM join_requests WHERE user_id = ? AND status = 'pending' LIMIT 1",
-        [login.id, login.id],
-      );
-      if (!elsewhere) {
-        await deleteLogin(ctx, login, `${char.name} left ${campaign}`);
-      }
+    if (char.user_id) {
+      await deletePlayerLoginIfUnused(ctx, Number(char.user_id), `${char.name} left ${campaign}`);
     }
   });
   ctx.toast(`${char.name} has left the party.`);

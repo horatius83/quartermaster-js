@@ -65,6 +65,22 @@ export async function deleteLogin(ctx: Ctx, user: Pick<User, 'id' | 'username' |
   await logUser(ctx, 'delete', Number(user.id), user.username, user.role, detail);
 }
 
+/**
+ * Delete player login `id` and log it with `detail`, unless it still plays a character somewhere or is waiting to hear
+ * about joining a campaign. Returns whether it went. Call inside a transaction, once its character here is gone.
+ */
+export async function deletePlayerLoginIfUnused(ctx: Ctx, id: number, detail: string): Promise<boolean> {
+  const login = await loginById(ctx, id, { role: 'player', lock: true });
+  if (!login) return false;
+  const inUse = await ctx.db.val(
+    "SELECT 1 FROM characters WHERE user_id = ? UNION ALL SELECT 1 FROM join_requests WHERE user_id = ? AND status = 'pending' LIMIT 1",
+    [id, id],
+  );
+  if (inUse) return false;
+  await deleteLogin(ctx, login, detail);
+  return true;
+}
+
 /** Whether the admin login exists yet. Once it does it always will (the last admin can't be deleted), so the session remembers. */
 export async function adminExists(ctx: Ctx): Promise<boolean> {
   if (ctx.session.admin_exists) return true;
@@ -74,6 +90,11 @@ export async function adminExists(ctx: Ctx): Promise<boolean> {
 /** Whether any login already uses `username` (compared the way the unique key compares it). */
 export async function usernameTaken(ctx: Ctx, username: string): Promise<boolean> {
   return Boolean(await ctx.db.val('SELECT id FROM users WHERE username = ?', [username]));
+}
+
+/** Whether `username` is a player's login: one who joins another campaign by asking with its join code. */
+export async function isPlayerUsername(ctx: Ctx, username: string): Promise<boolean> {
+  return Boolean(await ctx.db.val("SELECT 1 FROM users WHERE username = ? AND role = 'player'", [username]));
 }
 
 /**
