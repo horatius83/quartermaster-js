@@ -1,4 +1,4 @@
-import { STAFF_PASSWORD_MIN } from '../auth/passwords.js';
+import { STAFF_PASSWORD_MIN, passwordMin } from '../auth/passwords.js';
 import type { Ctx } from '../http/context.js';
 import { attr, html, join, type Html } from '../lib/html.js';
 import { numberFormat } from '../lib/money.js';
@@ -127,10 +127,13 @@ function userRow(ctx: Ctx, u: UserRow, me: number, runs: string[]): Html {
   if (u.role === 'dm') {
     playsIn = runs.length ? runs.join(', ') : html`<span class="muted">No campaigns yet</span>`;
   } else if (u.role === 'player') {
-    playsIn =
-      u.character_name !== null
-        ? html`${u.character_name} <span class="muted small">in ${u.campaign_name}${u.dm_name !== null ? ` (DM ${u.dm_name})` : ''}</span>`
-        : html`<span class="muted">No character</span>`;
+    playsIn = u.characters.length
+      ? join(
+          u.characters.map(
+            (c) => html`<div>${c.name} <span class="muted small">in ${c.campaign_name}${c.dm_name !== null ? ` (DM ${c.dm_name})` : ''}</span></div>`,
+          ),
+        )
+      : html`<span class="muted">No character</span>`;
   } else {
     playsIn = html`<span class="muted">—</span>`;
   }
@@ -138,7 +141,13 @@ function userRow(ctx: Ctx, u: UserRow, me: number, runs: string[]): Html {
     u.role === 'dm'
       ? `Delete ${u.username}? This only works once their campaigns have no characters or stores; their empty campaigns go too.`
       : u.role === 'player'
-        ? `Delete ${u.username}? ${u.character_name !== null ? `${u.character_name} stays in the party without a login.` : ''}`.trim()
+        ? `Delete ${u.username}? ${
+            u.characters.length === 1
+              ? `${u.characters[0]!.name} stays in the party without a login.`
+              : u.characters.length > 1
+                ? 'Their characters stay in their parties without a login.'
+                : ''
+          }`.trim()
         : `Delete the admin login ${u.username}?`;
   return html`<tr id="user-${id}">
             <td><span class="item-name">${u.username}</span>${isMe ? html` <span class="muted small">(you)</span>` : ''}</td>
@@ -147,11 +156,11 @@ function userRow(ctx: Ctx, u: UserRow, me: number, runs: string[]): Html {
             <td class="nowrap muted">${u.created_at.slice(0, 10)}</td>
             <td class="right nowrap">
               ${
-                u.role === 'dm'
+                u.role === 'dm' || u.role === 'player'
                   ? html`<form class="move-form" method="post" action="${ctx.url(`/admin/users/${id}/password`)}" style="display:inline-flex">
                   ${ctx.csrfField()}
                   <label class="visually-hidden" for="pw-${id}">New password for ${u.username}</label>
-                  <input class="input-sm" style="width:140px" id="pw-${id}" name="password" type="text" placeholder="new password" required minlength="${STAFF_PASSWORD_MIN}" autocomplete="off">
+                  <input class="input-sm" style="width:140px" id="pw-${id}" name="password" type="text" placeholder="new password" required minlength="${passwordMin(u.role)}" autocomplete="off">
                   <button class="btn" type="submit">Reset password</button>
                 </form>`
                   : ''

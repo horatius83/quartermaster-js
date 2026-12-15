@@ -1,6 +1,6 @@
 import { test, expect, signInAsDm } from './fixtures.js';
 
-test('adding a character with a taken username keeps the rest of the form', async ({ page }) => {
+test('adding a character with a player’s username points to the join code, and keeps the rest of the form', async ({ page }) => {
   await signInAsDm(page);
   await page.goto('/dm/party');
   await page.getByLabel('Character name').fill('Ilse Varn');
@@ -10,7 +10,8 @@ test('adding a character with a taken username keeps the rest of the form', asyn
   await page.getByLabel('Temporary password').fill('secret99');
   await page.getByRole('button', { name: 'Add to party' }).click();
 
-  await expect(page.getByText('The username “bryn” is already taken.')).toBeVisible();
+  // bryn has a login already, so joins this campaign by asking with its join code.
+  await expect(page.getByText('“bryn” already has a login. Give them this campaign’s join code, and accept their request when it comes.')).toBeVisible();
   await expect(page.getByLabel('Character name')).toHaveValue('Ilse Varn');
   await expect(page.getByLabel('Class & level')).toHaveValue('Wizard 3');
   await expect(page.getByLabel('Carry (lb)')).toHaveValue('90');

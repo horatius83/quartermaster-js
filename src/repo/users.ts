@@ -65,6 +65,22 @@ export async function deleteLogin(ctx: Ctx, user: Pick<User, 'id' | 'username' |
   await logUser(ctx, 'delete', Number(user.id), user.username, user.role, detail);
 }
 
+/**
+ * Delete player login `id` and log it with `detail`, unless it still plays a character somewhere or is waiting to hear
+ * about joining a campaign. Returns whether it went. Call inside a transaction, once its character here is gone.
+ */
+export async function deletePlayerLoginIfUnused(ctx: Ctx, id: number, detail: string): Promise<boolean> {
+  const login = await loginById(ctx, id, { role: 'player', lock: true });
+  if (!login) return false;
+  const inUse = await ctx.db.val(
+    "SELECT 1 FROM characters WHERE user_id = ? UNION ALL SELECT 1 FROM join_requests WHERE user_id = ? AND status = 'pending' LIMIT 1",
+    [id, id],
+  );
+  if (inUse) return false;
+  await deleteLogin(ctx, login, detail);
+  return true;
+}
+
 /** Whether the admin login exists yet. Once it does it always will (the last admin can't be deleted), so the session remembers. */
 export async function adminExists(ctx: Ctx): Promise<boolean> {
   if (ctx.session.admin_exists) return true;
@@ -74,6 +90,11 @@ export async function adminExists(ctx: Ctx): Promise<boolean> {
 /** Whether any login already uses `username` (compared the way the unique key compares it). */
 export async function usernameTaken(ctx: Ctx, username: string): Promise<boolean> {
   return Boolean(await ctx.db.val('SELECT id FROM users WHERE username = ?', [username]));
+}
+
+/** Whether `username` is a player's login: one who joins another campaign by asking with its join code. */
+export async function isPlayerUsername(ctx: Ctx, username: string): Promise<boolean> {
+  return Boolean(await ctx.db.val("SELECT 1 FROM users WHERE username = ? AND role = 'player'", [username]));
 }
 
 /**
@@ -117,9 +138,8 @@ export interface UserRow {
   username: string;
   role: Role;
   created_at: string;
-  character_name: string | null;
-  campaign_name: string | null;
-  dm_name: string | null;
+  /** A player's characters, one in each campaign they play in, by campaign name. */
+  characters: { name: string; campaign_name: string; dm_name: string | null }[];
 }
 
 export interface UserLogRow {
@@ -143,17 +163,25 @@ export async function installCounts(ctx: Ctx): Promise<InstallCounts> {
   ))!;
 }
 
-/** Every login, admins then DMs then players, each with the character and campaign a player has. */
-export function loginList(ctx: Ctx): Promise<UserRow[]> {
-  return ctx.db.all<UserRow>(
-    `SELECT u.id, u.username, u.role, u.created_at,
-            ch.name AS character_name, cp.name AS campaign_name, owner.username AS dm_name
-       FROM users u
-       LEFT JOIN characters ch ON ch.user_id = u.id
-       LEFT JOIN campaigns cp ON cp.id = ch.campaign_id
-       LEFT JOIN users owner ON owner.id = cp.owner_user_id
-      ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'dm' THEN 1 ELSE 2 END, u.username`,
+/** Every login, admins then DMs then players, each player with the characters they play and where. */
+export async function loginList(ctx: Ctx): Promise<UserRow[]> {
+  const users = await ctx.db.all<Omit<UserRow, 'characters'>>(
+    `SELECT id, username, role, created_at FROM users
+      ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'dm' THEN 1 ELSE 2 END, username`,
   );
+  const characters = await ctx.db.all<{ user_id: number; name: string; campaign_name: string; dm_name: string | null }>(
+    `SELECT ch.user_id, ch.name, cp.name AS campaign_name, owner.username AS dm_name
+       FROM characters ch
+       JOIN campaigns cp ON cp.id = ch.campaign_id
+       LEFT JOIN users owner ON owner.id = cp.owner_user_id
+      WHERE ch.user_id IS NOT NULL
+      ORDER BY cp.name, cp.id`,
+  );
+  const byUser = new Map<number, UserRow['characters']>();
+  for (const { user_id, ...c } of characters) {
+    byUser.set(Number(user_id), [...(byUser.get(Number(user_id)) ?? []), c]);
+  }
+  return users.map((u) => ({ ...u, characters: byUser.get(Number(u.id)) ?? [] }));
 }
 
 /** Up to `limit` account log entries, newest first, older than the entry `before` if given. */
@@ -197,12 +225,12 @@ export async function deleteLoginIfFree(ctx: Ctx, id: number): Promise<User> {
       detail = 'Empty campaigns deleted too: ' + campaigns.map((c) => c.name).join(', ');
     }
   } else {
-    const char = await ctx.db.one<{ name: string; campaign_name: string }>(
-      'SELECT ch.name, cp.name AS campaign_name FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.user_id = ?',
+    const chars = await ctx.db.all<{ name: string; campaign_name: string }>(
+      'SELECT ch.name, cp.name AS campaign_name FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.user_id = ? ORDER BY cp.name, cp.id',
       [id],
     );
-    if (char) {
-      detail = `${char.name} stays in ${char.campaign_name} without a login`;
+    if (chars.length) {
+      detail = chars.map((c) => `${c.name} stays in ${c.campaign_name}`).join(', ') + ' without a login';
     }
   }
   await deleteLogin(ctx, user, detail);

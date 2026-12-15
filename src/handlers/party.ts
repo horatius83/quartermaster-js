@@ -1,22 +1,31 @@
 import type { Ctx } from '../http/context.js';
+import { PLAYER_PASSWORD_MIN } from '../auth/passwords.js';
 import { DbError } from '../db/index.js';
 import { html } from '../lib/html.js';
 import { byteLength } from '../lib/text.js';
 import { campaignId, currentCampaign } from '../repo/campaigns.js';
-import { addCharacter, characterById, charactersWithLoad, deleteCharacter, linkLogin } from '../repo/characters.js';
+import { addCharacter, characterById, charactersElsewhere, charactersWithLoad, deleteCharacter, linkLogin } from '../repo/characters.js';
+import { acceptJoinRequest, declineJoinRequest, joinCode, joinRequestElsewhere, newJoinCode, pendingJoinRequests } from '../repo/joins.js';
+import { UserError } from '../lib/errors.js';
 import { sharesPurse } from '../repo/purse.js';
-import { createLogin, deleteLogin, loginById, setPassword, usernameTaken } from '../repo/users.js';
+import { createLogin, deletePlayerLoginIfUnused, isPlayerUsername, loginById, setPassword, usernameTaken } from '../repo/users.js';
 import { partyRow, partyView } from '../views/dm/party.js';
 
-/** Players' passwords are set by their DM, and can be shorter than staff ones. */
-export const PLAYER_PASSWORD_MIN = 6;
+export { PLAYER_PASSWORD_MIN };
 
 async function campaignName(ctx: Ctx): Promise<string> {
   return (await currentCampaign(ctx))?.name ?? '';
 }
 
 export async function dmParty(ctx: Ctx): Promise<void> {
-  const view = partyView(ctx, { characters: await charactersWithLoad(ctx), shared: await sharesPurse(ctx), old: ctx.takeOldInput() });
+  const campaign = (await currentCampaign(ctx))!;
+  const view = partyView(ctx, {
+    characters: await charactersWithLoad(ctx),
+    shared: await sharesPurse(ctx),
+    old: ctx.takeOldInput(),
+    joinCode: await joinCode(ctx, campaign),
+    joins: await pendingJoinRequests(ctx),
+  });
   await ctx.page(view, 'Party & logins', 'party');
 }
 
@@ -29,10 +38,13 @@ export async function dmPartyCreate(ctx: Ctx): Promise<void> {
 
   // What a failed submit brings back. Never the password; a taken username is left out where it's the problem.
   const keep = ['name', 'class_label', 'carry_capacity', 'username'];
-  const taken = () =>
+  // A player who has a login already, from another campaign, joins this one by asking with its join code.
+  const taken = async () =>
     ctx.backWithError(
       '/dm/party',
-      `The username “${username}” is already taken.`,
+      (await isPlayerUsername(ctx, username))
+        ? `“${username}” already has a login. Give them this campaign’s join code, and accept their request when it comes.`
+        : `The username “${username}” is already taken.`,
       keep.filter((k) => k !== 'username'),
     );
 
@@ -45,7 +57,7 @@ export async function dmPartyCreate(ctx: Ctx): Promise<void> {
   // A quick check saves hashing a password for a name we already know is taken; the unique key below still has the
   // final say when two submits race for the same username.
   if (username !== '' && (await usernameTaken(ctx, username))) {
-    taken();
+    await taken();
   }
 
   const campaign = await campaignName(ctx);
@@ -62,7 +74,7 @@ export async function dmPartyCreate(ctx: Ctx): Promise<void> {
     if (!(e instanceof DbError) || username === '' || !(await usernameTaken(ctx, username))) {
       throw e;
     }
-    taken();
+    await taken();
   }
 
   ctx.flash(`${name} has joined the party.`);
@@ -86,6 +98,10 @@ export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<vo
     const login =
       (await loginById(ctx, Number(char.user_id))) ??
       ctx.htmxFail(`${char.name}’s login was just deleted. Reload the page to give them a new one.`);
+    // A login that also plays in another DM's campaign isn't this DM's alone to lock out.
+    if ((await charactersElsewhere(ctx, Number(login.id), ctx.user.id)) > 0) {
+      ctx.htmxFail(`${login.username} also plays in another DM’s campaign, so only they or the admin can change their password.`);
+    }
     await ctx.db.transaction(() => setPassword(ctx, login, password, `Reset by their DM, for ${char.name}`));
     ctx.toast(`Password updated for ${char.name}.`);
   } else {
@@ -123,17 +139,69 @@ export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<vo
   ctx.fragment(partyRow(ctx, row, await sharesPurse(ctx)));
 }
 
-/** Remove a character, their pack going with them. Their login goes too; the account log keeps a note. */
+/**
+ * Remove a character, their pack going with them. Their login goes too, with a note in the account log, unless it still
+ * plays in another campaign or is waiting to hear about joining one.
+ */
 export async function dmPartyDelete(ctx: Ctx, characterId: number): Promise<void> {
   const char = (await characterById(ctx, characterId)) ?? (await ctx.abort(404, 'No such character.'));
   const campaign = await campaignName(ctx);
   await ctx.db.transaction(async () => {
     await deleteCharacter(ctx, Number(char.id));
-    const login = char.user_id ? await loginById(ctx, Number(char.user_id), { role: 'player' }) : null;
-    if (login) {
-      await deleteLogin(ctx, login, `${char.name} left ${campaign}`);
+    if (char.user_id) {
+      await deletePlayerLoginIfUnused(ctx, Number(char.user_id), `${char.name} left ${campaign}`);
     }
   });
   ctx.toast(`${char.name} has left the party.`);
   ctx.fragment(html``);
+}
+
+/** A new join code, so the old one stops working. */
+export async function dmPartyJoinCode(ctx: Ctx): Promise<void> {
+  await newJoinCode(ctx, await campaignId(ctx));
+  ctx.flash('New join code made. The old one no longer works; requests already sent stay.');
+  ctx.redirect('/dm/party');
+}
+
+/** Why a request to join can't be answered from here: it's in another of the DM's campaigns, or it's gone. */
+async function joinGone(ctx: Ctx, id: number): Promise<never> {
+  const elsewhere = await joinRequestElsewhere(ctx, id, ctx.user.id);
+  ctx.flash(
+    elsewhere !== null
+      ? `That request is in ${elsewhere}, but you’ve since switched to ${await campaignName(ctx)}. Switch back to answer it.`
+      : 'That request was withdrawn or already answered.',
+    'error',
+  );
+  ctx.redirect('/dm/party');
+}
+
+/** Let a player in: they join the party as the character they named, or the name the DM gave it. */
+export async function dmJoinAccept(ctx: Ctx, id: number): Promise<void> {
+  const name = ctx.postStr('name', 100);
+  if (name === '') {
+    ctx.flash('Give the character a name.', 'error');
+    ctx.redirect('/dm/party');
+  }
+  const sheet = { name, classLabel: ctx.postStr('class_label', 100), carryCapacity: Math.max(0, ctx.postFloat('carry_capacity', 150)) };
+  let joined: Awaited<ReturnType<typeof acceptJoinRequest>>;
+  try {
+    joined = await ctx.db.transaction(() => acceptJoinRequest(ctx, id, sheet));
+  } catch (e) {
+    if (e instanceof UserError) await joinGone(ctx, id);
+    throw e;
+  }
+  if (joined.joined) {
+    ctx.flash(`${joined.name} (${joined.username}) has joined the party.`);
+  } else {
+    ctx.flash(`${joined.username} is already in the party as ${joined.name}.`, 'error');
+  }
+  ctx.redirect('/dm/party');
+}
+
+export async function dmJoinDecline(ctx: Ctx, id: number): Promise<void> {
+  if (!(await declineJoinRequest(ctx, id))) {
+    await joinGone(ctx, id);
+  }
+  ctx.flash('Request declined. They’ll see that on their Campaigns page.');
+  ctx.redirect('/dm/party');
 }

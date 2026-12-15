@@ -41,6 +41,7 @@ CREATE TABLE campaigns (
   CONSTRAINT fk_campaigns_owner FOREIGN KEY (owner_user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Upgrade 018 swaps the one-character-per-login key below for one character per login in each campaign.
 CREATE TABLE characters (
   id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   campaign_id    INT UNSIGNED NOT NULL,

@@ -15,7 +15,7 @@ function signOut(ctx: Ctx, user: User, cls = 'nav-link nav-button', label?: stri
 }
 
 function dmShell(ctx: Ctx, data: Extract<Shell, { role: 'dm' }>, nav: Nav, content: Html): Html {
-  const { user, campaigns: allCampaigns, campaign: here, carts, sales, requests, claims, hasAdmin } = data;
+  const { user, campaigns: allCampaigns, campaign: here, carts, sales, requests, claims, joins, hasAdmin } = data;
   const picker =
     allCampaigns.length > 1
       ? html`<form class="campaign-switch" hx-post="${ctx.url('/dm/campaigns/switch')}" hx-trigger="change">
@@ -41,7 +41,7 @@ function dmShell(ctx: Ctx, data: Extract<Shell, { role: 'dm' }>, nav: Nav, conte
     ${nav('carts', '/dm/carts', 'Cart review', badge({ id: 'cart-badge', count: carts, inline: true }))}
     ${nav('sales', '/dm/sales', 'Sale offers', badge({ id: 'sale-badge', count: sales, inline: true }))}
     ${nav('requests', '/dm/requests', 'Player requests', badge({ id: 'request-badge', count: requests, inline: true, label: 'requests waiting' }))}
-    ${nav('party', '/dm/party', 'Party & logins')}
+    ${nav('party', '/dm/party', 'Party & logins', badge({ id: 'join-badge', count: joins, inline: true, label: 'players asking to join' }))}
     <div class="nav-rule"></div>
     ${nav('campaigns', '/dm/campaigns', 'Campaigns')}
     ${nav('password', '/account/password', 'Change password')}
@@ -74,7 +74,7 @@ function adminShell(ctx: Ctx, user: User, nav: Nav, content: Html): Html {
 }
 
 function playerShell(ctx: Ctx, data: Extract<Shell, { role: 'player' }>, nav: Nav, content: Html): Html {
-  const { user, me } = data;
+  const { user, me, elsewhere } = data;
   const offers = me ? badge({ id: 'offer-badge', count: me.offers, inline: true, label: 'counter-offers waiting' }) : '';
   const loot = me ? badge({ id: 'loot-badge', count: me.loot, inline: true, label: 'loot to claim' }) : '';
   // A shared purse already pays for everyone's carts, so there's nothing to chip in on.
@@ -87,17 +87,23 @@ function playerShell(ctx: Ctx, data: Extract<Shell, { role: 'player' }>, nav: Na
     <div class="topbar-left">
       <a class="brand" href="${ctx.url('/shop')}">${iconPouch()}<span>Quartermaster</span></a>
       <nav class="topnav" aria-label="Player">
-        ${nav('shop', '/shop', 'Shops')}
+        ${
+          me
+            ? html`${nav('shop', '/shop', 'Shops')}
         ${nav('pack', '/pack', 'My pack', offers)}
         ${pools ? nav('chip-in', '/chip-in', 'Chip in', asking) : ''}
         ${nav('loot', '/loot', 'Loot', loot)}
         ${nav('history', '/history', 'History')}
-        ${nav('requests', '/requests', 'Requests', replies)}
+        ${nav('requests', '/requests', 'Requests', replies)}`
+            : ''
+        }
+        ${nav('campaigns', '/campaigns', 'Campaigns', badge({ id: 'campaigns-badge', count: elsewhere, inline: true, label: 'things waiting in your other campaigns' }))}
       </nav>
     </div>
     <div class="topbar-right">
-      ${me ? html`<span class="muted-light">${me.character.name}</span>
+      ${me ? html`<span class="muted-light">${me.character.name} <span class="small">· ${me.campaign}</span></span>
         ${purse}` : ''}
+      <a class="link-light" href="${ctx.url('/account/password')}">Password</a>
       ${signOut(ctx, user, 'link-light', 'Sign out')}
     </div>
   </header>

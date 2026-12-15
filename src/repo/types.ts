@@ -22,6 +22,8 @@ export interface Campaign {
   ruleset_open: number;
   shared_purse: number;
   purse_cp: number;
+  /** What players type to ask to join; null until the DM first opens Party & logins. */
+  join_code: string | null;
   created_at: string;
 }
 

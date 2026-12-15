@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, signIn, signInAsDm, toasts, ADMIN, DM, type OpenPage } from './fixtures.js';
+import { test, expect, signIn, signInAsDm, toasts, ADMIN, DM, PLAYER_PASSWORD, type OpenPage } from './fixtures.js';
 import { checkSession } from './harness/harness.js';
 
 const signInAsAdmin = (page: Page) => signIn(page, ADMIN.username, ADMIN.password);
@@ -245,7 +245,7 @@ test('the admin resets a DM’s password, which signs the DM out', async ({ page
   await signInAsAdmin(page);
   await page.goto('/admin/users');
   await page.getByLabel('New password for dm').fill('fresh-start');
-  await page.getByRole('button', { name: 'Reset password' }).click();
+  await page.locator('form', { has: page.getByLabel('New password for dm') }).getByRole('button', { name: 'Reset password' }).click();
   await expect(toasts(page)).toContainText('New password set for dm.');
   await page.goto('/admin/log');
   const first = page.locator('table.ledger tbody tr').first();
@@ -259,11 +259,12 @@ test('the admin resets a DM’s password, which signs the DM out', async ({ page
   await expect(dmPage).toHaveURL(/\/dm$/);
 });
 
-test('only DMs have a reset form, and only the admin can use it', async ({ page }) => {
+test('DMs and players have a reset form, admins don’t, and only the admin can use it', async ({ page }) => {
   await signInAsAdmin(page);
   await page.goto('/admin/users');
   await expect(page.getByLabel('New password for dm')).toBeVisible();
-  await expect(page.getByLabel('New password for bryn')).toHaveCount(0);
+  // A player may play for several DMs, so the admin can reset theirs too.
+  await expect(page.getByLabel('New password for bryn')).toBeVisible();
   await expect(page.getByLabel('New password for admin')).toHaveCount(0);
 
   await signInAsDm(page);
@@ -275,8 +276,13 @@ test('only DMs have a reset form, and only the admin can use it', async ({ page 
   expect(text).toContain('Only the admin can do that.');
 });
 
-test('players can’t open the change-password page', async ({ page }) => {
+test('players change their own password, from 6 characters', async ({ page }) => {
   await signIn(page, 'bryn');
-  await page.goto('/account/password');
-  await expect(page.getByText('Ask your DM to change your password.')).toBeVisible();
+  await page.getByRole('link', { name: 'Password' }).click();
+  await expect(page.getByLabel('New password (6+ characters)')).toBeVisible();
+  await changeOwnPassword(page, PLAYER_PASSWORD, 'bryn-new');
+  await expect(toasts(page)).toContainText('Password changed.');
+  await expectSignInFails(page, 'bryn', PLAYER_PASSWORD);
+  await signIn(page, 'bryn', 'bryn-new');
+  await expect(page).toHaveURL(/\/shop(\/\d+)?$/);
 });
