@@ -1,9 +1,10 @@
-// The player's Chip in page: promising coin toward carts others in the party asked for help with, and taking it back.
+// The player's Chip in page: their own carts asking for help, and promising coin toward carts others in the party asked
+// for help with, and taking it back.
 
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { coins, parsePrice } from '../lib/money.js';
-import { cartsAsking, cartsHelped, pledgeTo, takeBackPledge } from '../repo/pools.js';
+import { cartsAsking, cartsHelped, myCartsAsking, pledgeTo, takeBackPledge } from '../repo/pools.js';
 import { sharesPurse, spendableCp } from '../repo/purse.js';
 import { chipInView } from '../views/player/chip-in.js';
 
@@ -13,6 +14,7 @@ export async function chipIn(ctx: Ctx): Promise<void> {
   const view = chipInView(ctx, {
     char,
     coin: await spendableCp(ctx, char),
+    mine: await myCartsAsking(ctx, charId),
     asking: await cartsAsking(ctx, charId),
     helped: await cartsHelped(ctx, charId),
     shared: await sharesPurse(ctx),

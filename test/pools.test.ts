@@ -87,8 +87,43 @@ describe('asking the party', () => {
     expect(page.text).toContain('Flametongue');
     expect(page.text).toContain('at The Rusty Anvil');
     expect(page.text).toContain('<span id="chip-in-badge" class="badge">1<span class="visually-hidden"> carts to chip in on</span></span>');
-    // Not to the one asking.
-    expect((await bryn.get('/chip-in')).text).not.toContain('Flametongue');
+    // The one asking can't chip in on their own cart.
+    expect((await bryn.get('/chip-in')).text).not.toContain(`action="/chip-in/${cart}"`);
+  });
+
+  it('shows the player their own carts asking for help, with a link to the shop and what’s left', async () => {
+    expect((await bryn.get('/chip-in')).text).not.toContain('You’re asking for help');
+    await ask();
+    let page = (await bryn.get('/chip-in')).text;
+    expect(page).toContain('You’re asking for help');
+    expect(page).toContain(`<a href="/shop/${store}">The Rusty Anvil</a>`);
+    expect(page).toContain('Flametongue');
+    expect(page).toContain('<span class="price price-lg">100 gp</span>');
+    expect(page).toContain('Nobody has chipped in yet.');
+    expect(page).toContain('Nobody else is asking for help');
+    expect(page).not.toContain('id="chip-in-badge" class="badge">1');
+
+    await chip(mira, `/chip-in/${cart}`, { amount: '60 gp' });
+    await chip(tor, `/chip-in/${cart}`, { amount: '15 gp' });
+    page = (await bryn.get('/chip-in')).text;
+    expect(page).toContain('after 75 gp promised');
+    expect(page).toContain('<span class="price price-lg">25 gp</span>');
+    expect(page).toMatch(/Mira<\/span>\s*<span class="nowrap">60 gp</);
+    expect(page).toMatch(/Tor<\/span>\s*<span class="nowrap">15 gp</);
+    // Still there while it's with the DM, and gone once they settle it.
+    await submit();
+    expect((await bryn.get('/chip-in')).text).toContain('Waiting on DM');
+    await approve();
+    expect((await bryn.get('/chip-in')).text).not.toContain('You’re asking for help');
+  });
+
+  it('leaves a cart off the player’s own list once they stop asking, or the party shares a purse', async () => {
+    await ask();
+    await ask(0);
+    expect((await bryn.get('/chip-in')).text).not.toContain('You’re asking for help');
+    await ask();
+    await t.conn.run('UPDATE campaigns SET shared_purse = 1');
+    expect((await bryn.get('/chip-in')).text).not.toContain('You’re asking for help');
   });
 
   it('needs something in the cart, and someone to ask', async () => {

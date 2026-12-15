@@ -12,18 +12,21 @@ import { changePurse, lockPurse, MAX_PURSE_CP, sharesPurse, type LockedPurse } f
 import type { Character } from './types.js';
 
 /**
- * Carts c (of characters ch, at stores s) another player in the campaign is asking for help with. One still being filled
- * at a shop that has since closed to its player is left out, as they can't get back to it to send it or stop asking.
- * Takes the campaign's id, then the id of the character looking.
+ * Carts c (of characters ch, at stores s) in the campaign whose players are asking for help with them. One still being
+ * filled at a shop that has since closed to its player is left out, as they can't get back to it to send it or stop
+ * asking. Takes the campaign's id; add a condition on c.character_id.
  */
-const ASKING_SQL = `FROM cart_pools cp
+const POOLED_SQL = `FROM cart_pools cp
        JOIN carts c ON c.id = cp.cart_id
        JOIN characters ch ON ch.id = c.character_id
        JOIN stores s ON s.id = c.store_id
-      WHERE ch.campaign_id = ? AND c.character_id <> ?
+      WHERE ch.campaign_id = ?
         AND (c.status = 'submitted'
              OR (c.status = 'open' AND s.is_open = 1
                  AND (s.restricted = 0 OR EXISTS (SELECT 1 FROM store_access a WHERE a.store_id = s.id AND a.character_id = c.character_id))))`;
+
+/** The carts another player is asking for help with: takes the campaign's id, then the id of the character looking. */
+const ASKING_SQL = POOLED_SQL + ' AND c.character_id <> ?';
 
 const MY_PLEDGE_SQL = 'EXISTS (SELECT 1 FROM cart_pledges p WHERE p.cart_id = c.id AND p.character_id = ?)';
 
@@ -47,6 +50,18 @@ export async function cartsAsking(ctx: Ctx, characterId: number): Promise<CartDe
   );
   const listed = new Set(asking.map((c) => Number(c.id)));
   return details(ctx, [...asking, ...promised.filter((c) => !listed.has(Number(c.id)))]);
+}
+
+/** A character's own carts that they're asking the party to chip in on, the latest asked first. */
+export async function myCartsAsking(ctx: Ctx, characterId: number): Promise<CartDetail[]> {
+  if (await sharesPurse(ctx)) return [];
+  return details(
+    ctx,
+    await ctx.db.all<{ id: number }>(`SELECT c.id ${POOLED_SQL} AND c.character_id = ? ORDER BY cp.created_at DESC, c.id DESC`, [
+      await campaignId(ctx),
+      characterId,
+    ]),
+  );
 }
 
 /** The last settled carts a character promised coin toward, newest first. */

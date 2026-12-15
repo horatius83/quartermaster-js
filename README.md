@@ -46,7 +46,7 @@ New in this app, with no PHP counterpart:
 | Player → Loot: claim an item (as many of a stack as they like) or send it to the loot box, change their mind until the DM hands it out, see rival claims and the loot box | new |
 | DM → Stores: put shelf lines on sale, each with a lower sale price or just featured at its usual one. Carts not sent yet follow the price; carts already sent keep theirs | new |
 | Player → Shops: what's on sale comes first, in a panel of its own above the other wares, with the price it was | new |
-| Player → Chip in: ask the party to help pay for a cart, or promise coin toward someone else's, even at a shop or for an item they can't see themselves. Nothing leaves a purse until the DM approves the cart; then each share goes to the buyer, who pays at their own price. If the cart ends up costing less than was promised, everyone pays proportionally less. Not needed, so hidden, while the party shares a purse | new |
+| Player → Chip in: ask the party to help pay for a cart, and follow each one asked for, with a link to its shop and how much is left to cover; or promise coin toward someone else's, even at a shop or for an item they can't see themselves. Nothing leaves a purse until the DM approves the cart; then each share goes to the buyer, who pays at their own price. If the cart ends up costing less than was promised, everyone pays proportionally less. Not needed, so hidden, while the party shares a purse | new |
 
 ## Stack
 
