@@ -117,9 +117,8 @@ export interface UserRow {
   username: string;
   role: Role;
   created_at: string;
-  character_name: string | null;
-  campaign_name: string | null;
-  dm_name: string | null;
+  /** A player's characters, one in each campaign they play in, by campaign name. */
+  characters: { name: string; campaign_name: string; dm_name: string | null }[];
 }
 
 export interface UserLogRow {
@@ -143,17 +142,25 @@ export async function installCounts(ctx: Ctx): Promise<InstallCounts> {
   ))!;
 }
 
-/** Every login, admins then DMs then players, each with the character and campaign a player has. */
-export function loginList(ctx: Ctx): Promise<UserRow[]> {
-  return ctx.db.all<UserRow>(
-    `SELECT u.id, u.username, u.role, u.created_at,
-            ch.name AS character_name, cp.name AS campaign_name, owner.username AS dm_name
-       FROM users u
-       LEFT JOIN characters ch ON ch.user_id = u.id
-       LEFT JOIN campaigns cp ON cp.id = ch.campaign_id
-       LEFT JOIN users owner ON owner.id = cp.owner_user_id
-      ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'dm' THEN 1 ELSE 2 END, u.username`,
+/** Every login, admins then DMs then players, each player with the characters they play and where. */
+export async function loginList(ctx: Ctx): Promise<UserRow[]> {
+  const users = await ctx.db.all<Omit<UserRow, 'characters'>>(
+    `SELECT id, username, role, created_at FROM users
+      ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'dm' THEN 1 ELSE 2 END, username`,
   );
+  const characters = await ctx.db.all<{ user_id: number; name: string; campaign_name: string; dm_name: string | null }>(
+    `SELECT ch.user_id, ch.name, cp.name AS campaign_name, owner.username AS dm_name
+       FROM characters ch
+       JOIN campaigns cp ON cp.id = ch.campaign_id
+       LEFT JOIN users owner ON owner.id = cp.owner_user_id
+      WHERE ch.user_id IS NOT NULL
+      ORDER BY cp.name, cp.id`,
+  );
+  const byUser = new Map<number, UserRow['characters']>();
+  for (const { user_id, ...c } of characters) {
+    byUser.set(Number(user_id), [...(byUser.get(Number(user_id)) ?? []), c]);
+  }
+  return users.map((u) => ({ ...u, characters: byUser.get(Number(u.id)) ?? [] }));
 }
 
 /** Up to `limit` account log entries, newest first, older than the entry `before` if given. */
@@ -197,12 +204,12 @@ export async function deleteLoginIfFree(ctx: Ctx, id: number): Promise<User> {
       detail = 'Empty campaigns deleted too: ' + campaigns.map((c) => c.name).join(', ');
     }
   } else {
-    const char = await ctx.db.one<{ name: string; campaign_name: string }>(
-      'SELECT ch.name, cp.name AS campaign_name FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.user_id = ?',
+    const chars = await ctx.db.all<{ name: string; campaign_name: string }>(
+      'SELECT ch.name, cp.name AS campaign_name FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.user_id = ? ORDER BY cp.name, cp.id',
       [id],
     );
-    if (char) {
-      detail = `${char.name} stays in ${char.campaign_name} without a login`;
+    if (chars.length) {
+      detail = chars.map((c) => `${c.name} stays in ${c.campaign_name}`).join(', ') + ' without a login';
     }
   }
   await deleteLogin(ctx, user, detail);

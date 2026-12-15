@@ -32,6 +32,7 @@ export const UPGRADES: ReadonlyArray<readonly [name: string, probe: string]> = [
   ['015-loot-quantities', 'SELECT quantity FROM loot_claims LIMIT 1'],
   ['016-on-sale', 'SELECT 1 FROM stock_on_sale LIMIT 1'],
   ['017-pools', 'SELECT 1 FROM cart_pledges LIMIT 1'],
+  ['018-multi-campaign', 'SELECT 1 FROM join_requests LIMIT 1'],
 ];
 
 /** A .sql file's statements: comment lines dropped, split on semicolons. */
@@ -110,7 +111,23 @@ export async function applyUpgrades(conn: Conn, campaignName: string | null = nu
       await conn.val("SELECT RELEASE_LOCK('quartermaster_upgrade')");
     }
   } else {
-    await conn.transaction(run);
+    // Upgrade 018 rebuilds characters, which other tables point at. Dropping the old table with foreign keys on would
+    // delete or empty those rows, and SQLite only lets them be switched off outside a transaction. So they're off while
+    // the upgrades run, and the rebuilt table's keys are checked before it all commits.
+    // Only new breakage stops it: an older database may already hold rows like that, from before foreign keys were on.
+    await conn.run('PRAGMA foreign_keys = OFF');
+    try {
+      await conn.transaction(async () => {
+        const before = (await conn.all('PRAGMA foreign_key_check')).length;
+        await run();
+        const after = (await conn.all('PRAGMA foreign_key_check')).length;
+        if (after > before) {
+          throw new Error(`Upgrading left ${after - before} row(s) pointing at something that isn't there, so it was undone.`);
+        }
+      });
+    } finally {
+      await conn.run('PRAGMA foreign_keys = ON');
+    }
   }
   return applied;
 }
@@ -131,6 +148,28 @@ export async function ensureServiceCategory(conn: Conn): Promise<void> {
     if (Number(await conn.val(missing)) > 0) return;
     await conn.run("INSERT INTO categories (name, slug, sort_order) VALUES ('Service', 'service', 9)");
   });
+}
+
+/**
+ * Upgrade 018 lets a login play a character in each campaign by dropping characters' one-character-per-login key by
+ * its usual name, uq_characters_user. A MySQL database that named it otherwise would keep it, and a player's second
+ * character would then fail to save, so any unique key on user_id alone is dropped here, on every start after 018.
+ * (On SQLite, 018 rebuilds the table, which takes any such key with it.)
+ */
+export async function dropOneCharacterPerLoginKey(conn: Conn): Promise<void> {
+  if (conn.driver !== 'mysql' || !(await probe(conn, UPGRADES.find(([name]) => name === '018-multi-campaign')![1]))) return;
+  const keys = await conn.all<{ name: string }>(
+    `SELECT index_name AS name FROM information_schema.statistics
+      WHERE table_schema = DATABASE() AND table_name = 'characters' AND non_unique = 0
+      GROUP BY index_name HAVING COUNT(*) = 1 AND MAX(column_name) = 'user_id'`,
+  );
+  for (const { name } of keys) {
+    try {
+      await conn.run(`ALTER TABLE characters DROP INDEX \`${name.replaceAll('`', '``')}\``);
+    } catch (e) {
+      if (!alreadyApplied(e)) throw e; // another process starting at once dropped it first
+    }
+  }
 }
 
 /** Where express-session keeps sessions. Not in sql/schema.*.sql, so a database the PHP app also uses is unaffected. */
@@ -169,6 +208,7 @@ export async function openDatabase(config: Config): Promise<Database> {
     } finally {
       if (db instanceof SqliteDatabase) db.allowSchemaEdits(false);
     }
+    await dropOneCharacterPerLoginKey(conn);
     await ensureServiceCategory(conn);
     await conn.run(SESSIONS_TABLE[config.driver]);
     if (config.driver === 'sqlite') {

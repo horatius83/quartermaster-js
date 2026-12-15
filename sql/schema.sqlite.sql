@@ -36,6 +36,7 @@ CREATE TABLE campaigns (
   created_at    TEXT NOT NULL
 );
 
+-- Upgrade 018 swaps the one-character-per-login key below for one character per login in each campaign.
 CREATE TABLE characters (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   campaign_id    INTEGER NOT NULL REFERENCES campaigns(id),

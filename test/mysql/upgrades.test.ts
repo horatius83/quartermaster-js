@@ -127,6 +127,20 @@ describe('upgrading the first version of the database', () => {
   });
 });
 
+describe('the one-character-per-login key', () => {
+  it('goes whatever it was called, so a login can play in several campaigns', async () => {
+    const env = await freshDatabase();
+    const { conn } = await start(env);
+    // As if the database had named it otherwise, so upgrade 018's DROP INDEX uq_characters_user missed it.
+    await conn.run('ALTER TABLE characters ADD UNIQUE KEY user_id (user_id)');
+    const again = (await start(env)).conn;
+    const keys = await again.all<{ name: string }>(
+      "SELECT DISTINCT index_name AS name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'characters' ORDER BY name",
+    );
+    expect(keys.map((k) => k.name).sort()).toEqual(['PRIMARY', 'ix_characters_campaign', 'uq_characters_user_campaign']);
+  });
+});
+
 describe('importing an upgrade by hand', () => {
   // The ones whose comments say it's safe to repeat.
   it.each(['001-inventory-log', '005-item-tags', '008-sales', '010-requests', '014-loot', '016-on-sale'])('%s can be repeated, keeping what’s there', async (name) => {

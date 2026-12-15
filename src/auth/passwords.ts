@@ -4,8 +4,16 @@ import { addressBlock, now } from '../lib/text.js';
 import { logUser } from '../repo/users.js';
 import type { UserWithHash } from '../repo/types.js';
 
-/** Minimum password length for admins and DMs (players' is set by their DM's form). */
+/** Minimum password length for admins and DMs. */
 export const STAFF_PASSWORD_MIN = 8;
+
+/** Players' passwords, often first set by their DM, can be shorter than staff ones. */
+export const PLAYER_PASSWORD_MIN = 6;
+
+/** The shortest password a login with this role may have. */
+export function passwordMin(role: string): number {
+  return role === 'player' ? PLAYER_PASSWORD_MIN : STAFF_PASSWORD_MIN;
+}
 
 /** bcrypt's usual cost, and what existing hashes in the database were made with. */
 const DEFAULT_COST = 10;

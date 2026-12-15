@@ -21,12 +21,9 @@ async function signIn(ctx: Ctx): Promise<User> {
 /** Anyone, signed in or not: signing in, first-run setup. The handler sees no ctx.user. */
 export const anyone: Guard = async () => {};
 
-/** Admins and DMs: the logins that set their own passwords. */
-export const staffOnly: Guard = async (ctx) => {
-  const user = await signIn(ctx);
-  if (user.role !== 'admin' && user.role !== 'dm') {
-    await ctx.abort(403, 'Ask your DM to change your password.');
-  }
+/** Any signed-in login: changing your own password. */
+export const signedIn: Guard = async (ctx) => {
+  await signIn(ctx);
 };
 
 /** The admin manages logins only; it runs no campaigns. */
@@ -57,18 +54,27 @@ export const dmOnly: Guard = async (ctx) => {
   }
 };
 
-/** A player whose login has a character, which becomes ctx.character. Other logins go to their own home page. */
-export const playerOnly: Guard = async (ctx) => {
+/** A player login, with or without a character: their campaigns, and asking to join another. Other logins go home. */
+export const playerLogin: Guard = async (ctx) => {
   const user = await signIn(ctx);
   if (user.role !== 'player') ctx.redirect('/');
-  const char = await playerCharacter(ctx, user);
+};
+
+/**
+ * A player playing a character, which becomes ctx.character: the one in the campaign they picked last. Other logins go
+ * to their own home page, and a player with no character yet to their campaigns, to ask to join one.
+ */
+export const playerOnly: Guard = async (ctx) => {
+  await playerLogin(ctx);
+  const char = await playerCharacter(ctx, ctx.user);
   if (!char) {
-    await ctx.abort(403, 'Your login is not linked to a character yet. Ask your DM.');
+    ctx.flash('You’re not in a campaign yet. Ask your DM for its join code, then ask to join here.');
+    ctx.redirect('/campaigns');
   }
   ctx.character = char!;
 };
 
-/** The signed-in player's character. */
+/** The signed-in player's character in the campaign they're playing. */
 export async function playerCharacter(ctx: Ctx, user: User): Promise<Character | null> {
-  return ctx.remember('character:' + user.id, () => characterOfLogin(ctx, user.id));
+  return ctx.remember('character', () => characterOfLogin(ctx, user.id));
 }

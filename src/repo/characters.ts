@@ -1,5 +1,5 @@
 import type { Ctx } from '../http/context.js';
-import { campaignId } from './campaigns.js';
+import { campaignId, ownerId } from './campaigns.js';
 import type { Character } from './types.js';
 import { now } from '../lib/text.js';
 
@@ -12,6 +12,10 @@ export interface CharacterWithLoad extends Character {
   username: string | null;
   load_weight: number;
   item_count: number;
+  /** How many other campaigns the character's login plays in. */
+  other_campaigns: number;
+  /** How many of those another DM runs (or no DM does), which keeps this DM from resetting the login's password. */
+  other_dm_campaigns: number;
 }
 
 /** All characters with their carried weight and item counts. */
@@ -19,7 +23,10 @@ export async function charactersWithLoad(ctx: Ctx): Promise<CharacterWithLoad[]>
   return ctx.db.all<CharacterWithLoad>(
     `SELECT c.*, u.username,
             COALESCE(SUM(i.weight * inv.quantity), 0) AS load_weight,
-            COALESCE(SUM(inv.quantity), 0) AS item_count
+            COALESCE(SUM(inv.quantity), 0) AS item_count,
+            (SELECT COUNT(*) FROM characters o WHERE o.user_id = c.user_id AND o.id <> c.id) AS other_campaigns,
+            (SELECT COUNT(*) FROM characters o JOIN campaigns oc ON oc.id = o.campaign_id
+              WHERE o.user_id = c.user_id AND (oc.owner_user_id IS NULL OR oc.owner_user_id <> ?)) AS other_dm_campaigns
        FROM characters c
        LEFT JOIN users u ON u.id = c.user_id
        LEFT JOIN inventory inv ON inv.character_id = c.id
@@ -27,7 +34,7 @@ export async function charactersWithLoad(ctx: Ctx): Promise<CharacterWithLoad[]>
       WHERE c.campaign_id = ?
       GROUP BY c.id, c.campaign_id, c.user_id, c.name, c.class_label, c.coin_cp, c.carry_capacity, c.created_at, u.username
       ORDER BY c.name`,
-    [await campaignId(ctx)],
+    [await ownerId(ctx), await campaignId(ctx)],
   );
 }
 
@@ -77,7 +84,40 @@ export async function lockCharacter(ctx: Ctx, id: number): Promise<void> {
   await ctx.db.val('SELECT id FROM characters WHERE id = ?' + ctx.db.forUpdate, [id]);
 }
 
-/** The character a player login plays, or null. */
-export function characterOfLogin(ctx: Ctx, userId: number): Promise<Character | null> {
-  return ctx.db.one<Character>('SELECT * FROM characters WHERE user_id = ?', [userId]);
+/** The character a player login plays in the current campaign, or null. */
+export async function characterOfLogin(ctx: Ctx, userId: number): Promise<Character | null> {
+  return ctx.db.one<Character>('SELECT * FROM characters WHERE user_id = ? AND campaign_id = ?', [userId, await campaignId(ctx)]);
+}
+
+export interface LoginCharacter {
+  id: number;
+  name: string;
+  class_label: string;
+  campaign_id: number;
+  campaign_name: string;
+  owner_user_id: number | null;
+  dm_name: string | null;
+}
+
+/** Every character a login plays, one per campaign, with the campaign and its DM, by campaign name. */
+export function loginCharacters(ctx: Ctx, userId: number): Promise<LoginCharacter[]> {
+  return ctx.db.all<LoginCharacter>(
+    `SELECT ch.id, ch.name, ch.class_label, ch.campaign_id, cp.name AS campaign_name, cp.owner_user_id, dm.username AS dm_name
+       FROM characters ch
+       JOIN campaigns cp ON cp.id = ch.campaign_id
+       LEFT JOIN users dm ON dm.id = cp.owner_user_id
+      WHERE ch.user_id = ?
+      ORDER BY cp.name, cp.id`,
+    [userId],
+  );
+}
+
+/** How many characters a login plays in campaigns other DMs run (or no DM does), which their DM can't vouch for. */
+export async function charactersElsewhere(ctx: Ctx, userId: number, dmId: number): Promise<number> {
+  return Number(
+    await ctx.db.val(
+      'SELECT COUNT(*) FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id WHERE ch.user_id = ? AND (cp.owner_user_id IS NULL OR cp.owner_user_id <> ?)',
+      [userId, dmId],
+    ),
+  );
 }

@@ -1,7 +1,7 @@
 // The admin login manages every login: it adds DMs (and other admins), deletes logins, hands campaigns between DMs, and
 // reads the account log. It runs no campaigns. Players are still added by their DM.
 
-import { STAFF_PASSWORD_MIN } from '../auth/passwords.js';
+import { STAFF_PASSWORD_MIN, passwordMin } from '../auth/passwords.js';
 import type { Ctx } from '../http/context.js';
 import { DbError } from '../db/index.js';
 import { UserError } from '../lib/errors.js';
@@ -135,16 +135,23 @@ export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
   ctx.redirect('/admin/users');
 }
 
-/** Give a DM who's forgotten their password a new one. It signs them out everywhere until they use it. */
+/**
+ * Give a DM or a player who's forgotten their password a new one. It signs them out everywhere until they use it. A
+ * player's DM can do this too, unless the player also plays in another DM's campaign; then it's up to the admin.
+ */
 export async function adminUserPassword(ctx: Ctx, id: number): Promise<void> {
-  const dm = (await loginById(ctx, id, { role: 'dm' })) ?? (await ctx.abort(404, 'No such DM.'));
+  const login = await loginById(ctx, id);
+  if (!login || login.role === 'admin') {
+    await ctx.abort(404, 'No such DM or player.');
+  }
   const password = ctx.postedString('password');
-  if (byteLength(password) < STAFF_PASSWORD_MIN) {
-    ctx.flash(`DM passwords need at least ${STAFF_PASSWORD_MIN} characters.`, 'error');
+  const min = passwordMin(login!.role);
+  if (byteLength(password) < min) {
+    ctx.flash(`${login!.role === 'dm' ? 'DM' : 'Player'} passwords need at least ${min} characters.`, 'error');
     ctx.redirect('/admin/users');
   }
-  await ctx.db.transaction(() => setPassword(ctx, dm, password, 'Reset by the admin'));
-  ctx.flash(`New password set for ${dm.username}. Let them know it.`);
+  await ctx.db.transaction(() => setPassword(ctx, login!, password, 'Reset by the admin'));
+  ctx.flash(`New password set for ${login!.username}. Let them know it.`);
   ctx.redirect('/admin/users');
 }
 

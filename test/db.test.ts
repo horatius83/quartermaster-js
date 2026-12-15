@@ -91,6 +91,22 @@ describe('openDatabase', () => {
     expect(campaigns).toEqual([{ id: 1, name: 'My Campaign', owner_user_id: 1 }]);
     expect((await conn.all('SELECT campaign_id FROM characters ORDER BY id')).map((r) => r.campaign_id)).toEqual([1, 1]);
     expect((await conn.all('SELECT campaign_id FROM stores')).map((r) => r.campaign_id)).toEqual([1]);
+    // Upgrade 018 rebuilt characters without touching what points at them: the history still names Bryn, the id counter
+    // carried over, and foreign keys are back on.
+    expect(await conn.all('SELECT id, user_id, name FROM characters ORDER BY id')).toEqual([
+      { id: 1, user_id: 2, name: 'Bryn' },
+      { id: 2, user_id: null, name: 'Hireling' },
+    ]);
+    expect(await conn.val('SELECT character_id FROM inventory_log')).toBe(1);
+    expect(await conn.val("SELECT seq FROM sqlite_sequence WHERE name = 'characters'")).toBe(2);
+    expect(await conn.val('PRAGMA foreign_keys')).toBe(1);
+    // A login now plays one character in each campaign, not one in all.
+    const add = (campaign: number) =>
+      conn.run("INSERT INTO characters (campaign_id, user_id, name, created_at) VALUES (?, 2, 'Bryn II', '2026-01-01 00:00:00')", [campaign]);
+    await expect(add(1)).rejects.toThrow(/UNIQUE/);
+    await conn.run("INSERT INTO campaigns (name, created_at) VALUES ('Second', '2026-01-01 00:00:00')");
+    await add(2);
+    expect(Number(await conn.val('SELECT COUNT(*) FROM characters WHERE user_id = 2'))).toBe(2);
     // Upgrade 003 widened the role check, so an admin can be added.
     await conn.run("INSERT INTO users (username, password_hash, role, created_at) VALUES ('admin', 'x', 'admin', '2026-01-01 00:00:00')");
     expect(Number(await conn.val("SELECT COUNT(*) FROM users WHERE role = 'admin'"))).toBe(1);
@@ -98,6 +114,19 @@ describe('openDatabase', () => {
     expect(await conn.all("SELECT name, sort_order FROM categories WHERE slug = 'service'")).toEqual([{ name: 'Service', sort_order: 9 }]);
     await ensureServiceCategory(conn);
     expect(Number(await conn.val("SELECT COUNT(*) FROM categories WHERE slug = 'service'"))).toBe(1);
+  });
+
+  it('upgrades a database that already had a row pointing at nothing', async () => {
+    const file = tempFile();
+    await (await open(file)).close();
+    // A character whose login was deleted while foreign keys were off, and an upgrade still to run.
+    const old = new Sqlite(file);
+    old.pragma('foreign_keys = OFF');
+    old.exec("INSERT INTO characters (campaign_id, user_id, name, created_at) VALUES (1, 99, 'Orphan', '2026-01-01 00:00:00'); DROP TABLE cart_pledges");
+    old.close();
+    const conn = (await open(file)).connect();
+    await expect(conn.all('SELECT 1 FROM cart_pledges')).resolves.toEqual([]);
+    expect(await conn.val("SELECT user_id FROM characters WHERE name = 'Orphan'")).toBe(99);
   });
 
   it('names the upgraded campaign from CAMPAIGN_NAME', async () => {

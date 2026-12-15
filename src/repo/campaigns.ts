@@ -77,10 +77,13 @@ export async function currentCampaign(ctx: Ctx): Promise<Campaign | null> {
     return null; // not cached: login may happen later in this request
   }
   if (user.role === 'player') {
+    // A player plays in every campaign they have a character in, and sees the one they last picked (or the first).
     const own = await ctx.db.one<Campaign>(
-      'SELECT cp.* FROM campaigns cp JOIN characters ch ON ch.campaign_id = cp.id WHERE ch.user_id = ?',
-      [user.id],
+      `SELECT cp.* FROM campaigns cp JOIN characters ch ON ch.campaign_id = cp.id
+        WHERE ch.user_id = ? ORDER BY CASE WHEN cp.id = ? THEN 0 ELSE 1 END, cp.name, cp.id LIMIT 1`,
+      [user.id, Number(ctx.session.campaign_id ?? 0)],
     );
+    if (own) ctx.session.campaign_id = Number(own.id);
     ctx.memo.set('campaign', own);
     return own;
   }
@@ -110,10 +113,11 @@ export async function campaignRuleset(ctx: Ctx): Promise<string> {
   return (await currentCampaign(ctx))?.ruleset ?? DEFAULT_RULESET;
 }
 
-/** The DM picks which campaign the other DM screens show. */
+/** The DM picks which campaign the other DM screens show, or a player which of their characters they play. */
 export function switchCampaign(ctx: Ctx, id: number): void {
   ctx.session.campaign_id = id;
   ctx.memo.delete('campaign');
+  ctx.memo.delete('character');
 }
 
 /**

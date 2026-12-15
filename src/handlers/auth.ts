@@ -1,4 +1,5 @@
-import { STAFF_PASSWORD_MIN, checkPassword, hashPassword, needsRehash, wrongPasswordPauseMessage } from '../auth/passwords.js';
+import { STAFF_PASSWORD_MIN, checkPassword, passwordMin, hashPassword, needsRehash, wrongPasswordPauseMessage } from '../auth/passwords.js';
+import { playerCharacter } from '../auth/guards.js';
 import { currentUser, loginUser, logoutUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
 import { byteLength } from '../lib/text.js';
@@ -10,7 +11,11 @@ export async function home(ctx: Ctx): Promise<void> {
   if (await needsSetup(ctx)) ctx.redirect('/setup');
   const user = await currentUser(ctx);
   if (!user) ctx.redirect('/login');
-  ctx.redirect(user.role === 'admin' ? '/admin' : user.role === 'dm' ? '/dm' : '/shop');
+  if (user.role === 'player') {
+    // A player with no character yet (or none left) starts on their campaigns, to ask to join one.
+    ctx.redirect((await playerCharacter(ctx, user)) ? '/shop' : '/campaigns');
+  }
+  ctx.redirect(user.role === 'admin' ? '/admin' : '/dm');
 }
 
 export async function loginForm(ctx: Ctx): Promise<void> {
@@ -78,11 +83,11 @@ export async function setupSubmit(ctx: Ctx): Promise<void> {
   ctx.redirect('/dm/party');
 }
 
-// Admins and DMs change their own password here. Players' passwords are set by their DM, and DMs' can also be reset by
-// the admin.
+// Everyone changes their own password here. The admin can also reset a DM's or a player's, and a DM a player's whose
+// characters are all in that DM's campaigns.
 
 export async function accountPasswordForm(ctx: Ctx): Promise<void> {
-  await ctx.page(passwordView(ctx), 'Change password', 'password');
+  await ctx.page(passwordView(ctx, passwordMin(ctx.user.role), ctx.user.role === 'player'), 'Change password', 'password');
 }
 
 export async function accountPasswordSubmit(ctx: Ctx): Promise<void> {
@@ -105,8 +110,9 @@ export async function accountPasswordSubmit(ctx: Ctx): Promise<void> {
   if (result === 'wrong') {
     ctx.backWithError('/account/password', 'Your current password isn’t right.', []);
   }
-  if (byteLength(next) < STAFF_PASSWORD_MIN) {
-    ctx.backWithError('/account/password', `Your new password needs at least ${STAFF_PASSWORD_MIN} characters.`, []);
+  const min = passwordMin(user.role);
+  if (byteLength(next) < min) {
+    ctx.backWithError('/account/password', `Your new password needs at least ${min} characters.`, []);
   }
   if (next !== confirm) {
     ctx.backWithError('/account/password', 'The two new passwords don’t match.', []);

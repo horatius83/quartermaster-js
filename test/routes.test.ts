@@ -29,14 +29,14 @@ describe('appRouter', () => {
 /** The pages anyone may ask for, signed in or not. */
 const OPEN_TO_ANYONE = ['/', '/login', '/logout', '/setup'];
 
-type Who = 'anyone' | 'admin' | 'dm' | 'staff' | 'player';
+type Who = 'anyone' | 'admin' | 'dm' | 'signedIn' | 'player';
 
 /** Who a path is for, going by where it lives. */
 function meantFor(path: string): Who {
   if (OPEN_TO_ANYONE.includes(path)) return 'anyone';
   if (path === '/admin' || path.startsWith('/admin/')) return 'admin';
   if (path === '/dm' || path.startsWith('/dm/')) return 'dm';
-  if (path.startsWith('/account/')) return 'staff';
+  if (path.startsWith('/account/')) return 'signedIn';
   return 'player';
 }
 
@@ -69,9 +69,17 @@ describe("each route's guard", () => {
 
   const ask = (b: Browser, method: string, path: string) => (method === 'get' ? b.get(path) : b.post(path));
 
-  it('covers the player, DM, admin and staff routes', () => {
+  it('covers the player, DM, admin and any-login routes', () => {
     const whos = new Set(asked.map((a) => a.who));
-    expect([...whos].sort()).toEqual(['admin', 'dm', 'player', 'staff']);
+    expect([...whos].sort()).toEqual(['admin', 'dm', 'player', 'signedIn']);
+  });
+
+  it('lets every login have the routes for any login', async () => {
+    for (const b of [player, dm, admin]) {
+      for (const { path } of asked.filter((a) => a.who === 'signedIn' && a.method === 'get')) {
+        expect([path, (await b.get(path)).status]).toEqual([path, 200]);
+      }
+    }
   });
 
   it('sends a signed-out visitor to sign in from every route but the open ones', async () => {
@@ -81,8 +89,8 @@ describe("each route's guard", () => {
     }
   });
 
-  it("refuses a player the DM's, the admin's and the staff's routes", async () => {
-    for (const { method, path } of asked.filter((a) => a.who !== 'player')) {
+  it("refuses a player the DM's and the admin's routes", async () => {
+    for (const { method, path } of asked.filter((a) => a.who === 'dm' || a.who === 'admin')) {
       const res = await ask(player, method, path);
       expect([method, path, res.status]).toEqual([method, path, 403]);
     }

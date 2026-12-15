@@ -2,7 +2,7 @@
 
 An Express + TypeScript port of [Quartermaster](https://github.com/horatius83/quartermaster), a small web app for running a tabletop RPG's economy: the DM keeps every player's pack and purse, opens shops with their own stock, and approves what players put in their carts.
 
-The PHP app's README describes how the app behaves (money, carts, sales, the party purse, campaigns, logins). This port keeps that behaviour, the same database schema and the same htmx front end, so it can run against the PHP app's existing database.
+The PHP app's README describes how the app behaves (money, carts, sales, the party purse, campaigns, logins). This port keeps that behaviour, the same database schema and the same htmx front end, so it could take over the PHP app's existing database. The PHP app is retired now, and from upgrade 018 (players in several campaigns) the database is this app's alone: the PHP app shouldn't be pointed at it again.
 
 ## Status
 
@@ -18,7 +18,7 @@ The port happened in slices, and every page of the PHP app is ported now:
 | DM → Campaigns: start, rename, switch, delete, set an older campaign's system, share / split the party purse | ported |
 | DM → Party & logins: add characters and NPCs, give a character a login, reset a player's password, remove a character | ported |
 | DM → Create the admin account | ported |
-| Admin: dashboard counts, Users (add, delete, reset a DM's password, hand a campaign to another DM), Account log | ported |
+| Admin: dashboard counts, Users (add, delete, reset a DM's or a player's password, hand a campaign to another DM), Account log | ported |
 | Admin: loading each system's SRD gear and magic items (skipping names the catalog has, tidying old descriptions, moving items an earlier version of the data misfiled), and the catalog's notice while they aren't loaded | ported |
 | DM → Dashboard: the party's cards, the party purse, carts, offers and requests waiting, stores | ported |
 | DM → Player inventories: give items (adding new ones to the catalog), − / +, move to another pack or the party stash, remove, the character sheet, category filters | ported |
@@ -46,13 +46,14 @@ New in this app, with no PHP counterpart:
 | Player → Loot: claim an item (as many of a stack as they like) or send it to the loot box, change their mind until the DM hands it out, see rival claims and the loot box | new |
 | DM → Stores: put shelf lines on sale, each with a lower sale price or just featured at its usual one. Carts not sent yet follow the price; carts already sent keep theirs | new |
 | Player → Shops: what's on sale comes first, in a panel of its own above the other wares, with the price it was | new |
+| Players in several campaigns: one login plays a character in each campaign it's in, and picks which one to play on its Campaigns page; the top bar shows which. A DM still gives a new player a login with their first character. A player with a login already asks to join another campaign with its join code (on the DM's Party & logins, where the DM can make a new one), naming their character and adding a note; that campaign's DM lets them in, renaming the character or setting its class if they like, or declines, which the player sees until they dismiss it. Usernames stay unique; character names needn't be. Players change their own passwords. A DM can reset a player's only while all of that player's characters are in the DM's own campaigns; otherwise the admin does it. Removing a character keeps the login if it plays elsewhere or is waiting to join somewhere | new |
 | Player → Chip in: ask the party to help pay for a cart, and follow each one asked for, with a link to its shop and how much is left to cover; or promise coin toward someone else's, even at a shop or for an item they can't see themselves. Nothing leaves a purse until the DM approves the cart; then each share goes to the buyer, who pays at their own price. If the cart ends up costing less than was promised, everyone pays proportionally less. Not needed, so hidden, while the party shares a purse | new |
 
 ## Stack
 
 - **Express 5** on Node, written in **TypeScript** (compiled to `dist/` with `tsc`).
 - **htmx 2** and the original CSS and fonts, served from `public/assets`, with `app.js` (the few helpers alongside htmx) as an ES module.
-- **Express's own Router**, one per feature area (`src/routes/`): `r.get('/dm/stores/:id', dmOnly, stores.dmStore)` and the like, with a small adapter that hands each handler the request's `Ctx`. Every route names its guard (`src/auth/guards.ts`: `anyone`, `staffOnly`, `adminOnly`, `dmOnly`, `dmWithoutCampaign` or `playerOnly`), which runs before the handler and leaves the signed-in login and a player's character on the `Ctx` as `ctx.user` and `ctx.character`. `test/routes.test.ts` asks every route as each kind of login to check each has the right one.
+- **Express's own Router**, one per feature area (`src/routes/`): `r.get('/dm/stores/:id', dmOnly, stores.dmStore)` and the like, with a small adapter that hands each handler the request's `Ctx`. Every route names its guard (`src/auth/guards.ts`: `anyone`, `signedIn`, `adminOnly`, `dmOnly`, `dmWithoutCampaign`, `playerLogin` or `playerOnly`), which runs before the handler and leaves the signed-in login and a player's character on the `Ctx` as `ctx.user` and `ctx.character` (the one in the campaign the player is playing; `playerLogin` lets in a player with none yet). `test/routes.test.ts` asks every route as each kind of login to check each has the right one.
 - **Views are typed functions**: each returns an `html` tagged template (`src/lib/html.ts`) that escapes every value it interpolates, as the PHP views' `e()` did. Markup from another template passes through untouched; `raw()` is for the few strings built by hand.
 - **MySQL/MariaDB** in production through `mysql2`, **SQLite** locally and in the tests through `better-sqlite3` (a dev dependency).
 - **bcryptjs** for passwords. New hashes are written with PHP's `$2y$` prefix, so PHP's `password_verify()` accepts them and existing PHP hashes keep working here.

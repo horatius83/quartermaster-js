@@ -48,6 +48,7 @@ export async function loginUser(ctx: Ctx, user: { id: number; session_version?: 
   ctx.session.session_version = version;
   ctx.memo.delete('user');
   ctx.memo.delete('campaign');
+  ctx.memo.delete('character');
 }
 
 export async function logoutUser(ctx: Ctx): Promise<void> {
@@ -55,4 +56,5 @@ export async function logoutUser(ctx: Ctx): Promise<void> {
   await regenerate(ctx);
   ctx.memo.set('user', null);
   ctx.memo.delete('campaign');
+  ctx.memo.delete('character');
 }
