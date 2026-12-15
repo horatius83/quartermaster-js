@@ -54,8 +54,14 @@ export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
     cartId,
     Number(cart.shared_purse)
       ? `Approved. The party purse paid ${coins(cart.total_cp)} for ${cart.character_name}’s cart.`
-      : `Approved. ${cart.character_name} paid ${coins(cart.total_cp)}.`,
+      : `Approved. ${cart.character_name} paid ${coins(cart.total_cp)}${chippedInText(cart)}.`,
   );
+}
+
+/** ", 20 gp of it from Mira and 5 gp from Tor", or nothing when nobody chipped in. */
+function chippedInText(cart: CartDetail): string {
+  const from = cart.pledges.filter((p) => p.pays_cp > 0).map((p, i) => `${coins(p.pays_cp)}${i === 0 ? ' of it' : ''} from ${p.name}`);
+  return from.length ? ', ' + [from.slice(0, -1).join(', '), from[from.length - 1]].filter((s) => s !== '').join(' and ') : '';
 }
 
 export async function dmCartDecline(ctx: Ctx, cartId: number): Promise<void> {

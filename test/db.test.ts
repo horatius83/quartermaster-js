@@ -59,6 +59,16 @@ describe('openDatabase', () => {
     expect(Number(await conn.val('SELECT COUNT(*) FROM qm_sessions'))).toBe(0);
   });
 
+  it('runs an upgrade it’s missing even when a later one is already in', async () => {
+    const file = tempFile();
+    await (await open(file)).close();
+    const old = new Sqlite(file);
+    old.exec('DROP TABLE loot_box');
+    old.close();
+    const conn = (await open(file)).connect();
+    await expect(conn.all('SELECT 1 FROM loot_box')).resolves.toEqual([]);
+  });
+
   it('upgrades a database from before campaigns, keeping its data', async () => {
     // The schema from before campaigns, upgrade 001, and a little data.
     const file = tempFile();

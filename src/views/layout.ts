@@ -77,6 +77,9 @@ function playerShell(ctx: Ctx, data: Extract<Shell, { role: 'player' }>, nav: Na
   const { user, me } = data;
   const offers = me ? badge({ id: 'offer-badge', count: me.offers, inline: true, label: 'counter-offers waiting' }) : '';
   const loot = me ? badge({ id: 'loot-badge', count: me.loot, inline: true, label: 'loot to claim' }) : '';
+  // A shared purse already pays for everyone's carts, so there's nothing to chip in on.
+  const pools = me !== null && me.asking !== null;
+  const asking = pools ? badge({ id: 'chip-in-badge', count: me.asking!, inline: true, label: 'carts to chip in on' }) : '';
   const replies = me ? badge({ id: 'reply-badge', count: me.replies, inline: true, label: 'new replies from the DM' }) : '';
   const purse = me ? pursePill({ coin: me.coin, party: me.party }) : '';
   return html`<div class="player-shell">
@@ -86,6 +89,7 @@ function playerShell(ctx: Ctx, data: Extract<Shell, { role: 'player' }>, nav: Na
       <nav class="topnav" aria-label="Player">
         ${nav('shop', '/shop', 'Shops')}
         ${nav('pack', '/pack', 'My pack', offers)}
+        ${pools ? nav('chip-in', '/chip-in', 'Chip in', asking) : ''}
         ${nav('loot', '/loot', 'Loot', loot)}
         ${nav('history', '/history', 'History')}
         ${nav('requests', '/requests', 'Requests', replies)}

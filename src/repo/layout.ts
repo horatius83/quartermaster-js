@@ -7,6 +7,7 @@ import type { Ctx, Flash } from '../http/context.js';
 import { campaignNames, currentCampaign } from './campaigns.js';
 import { counteredSaleCount, openRequestCount, pendingCartCount, pendingSaleCount, unseenReplyCount } from './counts.js';
 import { lootClaimsWaiting, lootUnanswered } from './loot.js';
+import { cartsAskingCount } from './pools.js';
 import { sharesPurse, spendableCp } from './purse.js';
 import type { Campaign, Character, User } from './types.js';
 import { adminExists } from './users.js';
@@ -29,7 +30,16 @@ export type Shell =
       role: 'player';
       user: User;
       /** Null for a player login not linked to a character yet. */
-      me: { character: Character; offers: number; loot: number; replies: number; coin: number; party: boolean } | null;
+      me: {
+        character: Character;
+        offers: number;
+        loot: number;
+        /** Carts asking this player to chip in, or null while the party shares a purse and nobody needs to. */
+        asking: number | null;
+        replies: number;
+        coin: number;
+        party: boolean;
+      } | null;
     };
 
 export interface LayoutData {
@@ -55,6 +65,7 @@ async function shell(ctx: Ctx): Promise<Shell> {
   const character = await playerCharacter(ctx, user);
   if (!character) return { role: 'player', user, me: null };
   const id = Number(character.id);
+  const party = await sharesPurse(ctx);
   return {
     role: 'player',
     user,
@@ -62,9 +73,10 @@ async function shell(ctx: Ctx): Promise<Shell> {
       character,
       offers: await counteredSaleCount(ctx, id),
       loot: await lootUnanswered(ctx, id),
+      asking: party ? null : await cartsAskingCount(ctx, id),
       replies: await unseenReplyCount(ctx, id),
       coin: await spendableCp(ctx, character),
-      party: await sharesPurse(ctx),
+      party,
     },
   };
 }

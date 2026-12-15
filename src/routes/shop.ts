@@ -11,6 +11,7 @@ export function shopRouter(): Router {
     r.post('/shop/:id/add', playerOnly, shop.shopAdd);
     r.post('/shop/:id/submit', playerOnly, shop.shopSubmit);
     r.post('/shop/:id/withdraw', playerOnly, shop.shopWithdraw);
+    r.post('/shop/:id/pool', playerOnly, shop.shopPool);
     r.post('/shop/line/:id', playerOnly, shop.shopLineQty);
   });
 }
