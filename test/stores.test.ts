@@ -376,3 +376,110 @@ describe('the shelves', () => {
     });
   });
 });
+
+describe('stock counts', () => {
+  it('refuses one too big for the shelf, without adding a new item to the catalog', async () => {
+    const store = await makeStore();
+    await dm.get(`/dm/stores/${store}`);
+    const tooMany = { message: 'Stock at most 2,147,483,647 of a thing, or leave the count blank for unlimited.', kind: 'error' };
+    expect(toastsOf(await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Mithral shirt', quantity: '2147483648' }))).toEqual([tooMany]);
+    expect(await t.conn.val("SELECT COUNT(*) FROM items WHERE name = 'Mithral shirt'")).toBe(0);
+
+    await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'Longsword', quantity: '2147483647' });
+    const line = Number(await t.conn.val('SELECT id FROM store_stock'));
+    expect(await t.conn.val('SELECT quantity FROM store_stock')).toBe(2147483647);
+    expect(toastsOf(await hxPost(dm, `/dm/stock/${line}`, { notes: '', price: '15 gp', quantity: '9999999999' }))).toEqual([tooMany]);
+  });
+});
+
+describe('filling shelves at random', () => {
+  let store: number;
+
+  /** What the store stocks, A–Z: name, price and count. */
+  const shelf = () =>
+    t.conn.all<{ name: string; price_cp: number; quantity: number | null }>(
+      'SELECT i.name, st.price_cp, st.quantity FROM store_stock st JOIN items i ON i.id = st.item_id WHERE st.store_id = ? ORDER BY i.name',
+      [store],
+    );
+
+  beforeEach(async () => {
+    // Longsword (weapon, 15 gp) is already in the catalog.
+    for (const [name, cat, price] of [
+      ['Dagger', 1, 200],
+      ['Greataxe', 1, 3000],
+      ['Shortbow', 1, 2500],
+      ['Chain mail', 2, 7500],
+      ['Room at the inn', 9, 50],
+      ['Old Longsword', 1, 1500],
+    ] as const) {
+      await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', ?, ?, 1, ?)", [name, cat, price]);
+    }
+    // Another system's weapon never turns up.
+    await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('3.5e', 'Falchion', 1, 1, 1000)");
+    const bow = Number(await t.conn.val("SELECT id FROM items WHERE name = 'Shortbow'"));
+    await t.conn.run("INSERT INTO item_tags (item_id, tag) VALUES (?, 'ranged')", [bow]);
+    store = await makeStore();
+    await dm.get(`/dm/stores/${store}`);
+  });
+
+  it('shows the form, with the catalog’s tags', async () => {
+    const page = (await dm.get(`/dm/stores/${store}`)).text;
+    expect(page).toContain('Fill at random');
+    expect(page).toContain('<option value="ranged">ranged</option>');
+  });
+
+  it('stocks items of one type within a cost range, at catalog prices, with the count given', async () => {
+    const res = await hxPost(dm, `/dm/stores/${store}/stock/random`, { category_id: '1', min_price: '10 gp', max_price: '25 gp', count: '5', quantity: '2' });
+    expect(toastsOf(res)).toEqual([
+      { message: 'Stocked Longsword, Old Longsword and Shortbow. Only 3 items match that aren’t on the shelf already.', kind: 'warn' },
+    ]);
+    expect(res.text).toMatch(/^<tbody id="stock-body">/);
+    expect(await shelf()).toEqual([
+      { name: 'Longsword', price_cp: 1500, quantity: 2 },
+      { name: 'Old Longsword', price_cp: 1500, quantity: 2 },
+      { name: 'Shortbow', price_cp: 2500, quantity: 2 },
+    ]);
+  });
+
+  it('picks only as many as asked, skips what’s stocked, and says when nothing is left', async () => {
+    let res = await hxPost(dm, `/dm/stores/${store}/stock/random`, { category_id: '1', count: '2' });
+    expect(toastsOf(res)[0]!.kind).toBe('ok');
+    expect(await shelf()).toHaveLength(2);
+    res = await hxPost(dm, `/dm/stores/${store}/stock/random`, { category_id: '1', count: '50' });
+    expect(await shelf()).toHaveLength(5);
+    res = await hxPost(dm, `/dm/stores/${store}/stock/random`, { category_id: '1', count: '1' });
+    expect(toastsOf(res)).toEqual([{ message: 'Nothing in the catalog matches that, apart from what’s already on the shelf.', kind: 'error' }]);
+    expect(res.headers['hx-reswap']).toBe('none');
+  });
+
+  it('leaves services out of “any”, and filters by tag', async () => {
+    await hxPost(dm, `/dm/stores/${store}/stock/random`, { category_id: '', count: '50' });
+    expect((await shelf()).map((r) => r.name)).toEqual(['Chain mail', 'Dagger', 'Greataxe', 'Longsword', 'Old Longsword', 'Shortbow']);
+
+    await t.conn.run('DELETE FROM store_stock');
+    const res = await hxPost(dm, `/dm/stores/${store}/stock/random`, { tag: 'ranged', count: '5' });
+    expect(toastsOf(res)[0]!.message).toBe('Stocked Shortbow. Only one item matches that isn’t on the shelf already.');
+  });
+
+  it('refuses a bad count or cost', async () => {
+    const fail = async (form: Record<string, string>) => toastsOf(await hxPost(dm, `/dm/stores/${store}/stock/random`, form))[0]!.message;
+    expect(await fail({ count: '0' })).toBe('Pick how many items to stock, from 1 to 50.');
+    expect(await fail({ count: '51' })).toBe('Pick how many items to stock, from 1 to 50.');
+    expect(await fail({ count: '3', min_price: 'lots' })).toBe('Write costs like “15 gp”, “5 sp” or “1 gp 5 sp”, or leave them blank.');
+    expect(await fail({ count: '3', min_price: '30 gp', max_price: '2 gp' })).toBe('The lowest cost is more than the highest.');
+    expect(await fail({ count: '3', category_id: '999' })).toBe('That type of item no longer exists. Reload the page and pick another.');
+    expect(await fail({ count: '3', quantity: '9999999999' })).toBe('Stock at most 2,147,483,647 of a thing, or leave the count blank for unlimited.');
+    expect(await shelf()).toEqual([]);
+  });
+
+  it('names the first eight in its toast, and counts the rest', async () => {
+    for (let n = 1; n <= 6; n++) {
+      await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', ?, 1, 1, 100)", [`Club ${n}`]);
+    }
+    const res = await hxPost(dm, `/dm/stores/${store}/stock/random`, { category_id: '1', count: '11' });
+    expect(toastsOf(res)).toEqual([
+      { message: 'Stocked Club 1, Club 2, Club 3, Club 4, Club 5, Club 6, Dagger, Greataxe and 3 more.', kind: 'ok' },
+    ]);
+    expect(await shelf()).toHaveLength(11);
+  });
+});
