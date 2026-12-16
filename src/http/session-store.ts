@@ -13,6 +13,8 @@ declare module 'express-session' {
     /** Form input kept by backWithError() for the page it sends the browser back to. */
     old_input: { path: string; fields: Record<string, string | string[]>; at: number };
     admin_exists: boolean;
+    /** How the player last chose to sort My pack. */
+    pack_sort: 'category' | 'name' | 'weight';
   }
 }
 

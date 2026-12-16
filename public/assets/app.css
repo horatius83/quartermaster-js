@@ -410,6 +410,16 @@ table.ledger { width: 100%; min-width: 720px; border-collapse: collapse; }
 .ledger th:last-child, .ledger td:last-child { padding-right: 18px; }
 .ledger tr:last-child td { border-bottom: 0; }
 .item-name { font-size: 20px; }
+.item-line { display: flex; align-items: center; gap: 2px; }
+.pin-form { display: contents; }
+.pin-btn {
+  flex: none; min-width: 36px; min-height: 44px; margin-left: -8px; padding: 0 4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; cursor: pointer; color: var(--ink-soft); opacity: 0.55;
+}
+.pin-btn:hover, .pin-btn:focus-visible { color: var(--clay-dark); opacity: 1; }
+.pin-btn[aria-pressed="true"] { color: var(--clay); opacity: 1; }
+.pack-sort { align-items: center; }
 .delta { display: inline-block; min-width: 3ch; font-weight: 700; }
 .delta-up { color: var(--moss); }
 .delta-down { color: var(--clay-dark); }

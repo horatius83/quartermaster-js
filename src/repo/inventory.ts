@@ -59,6 +59,77 @@ export function inventoryRows(ctx: Ctx, characterId: number, categorySlug = ''):
   return ctx.db.all<StackRow>(sql, params);
 }
 
+/** The ways My pack can be sorted. Weight is a stack's, heaviest first. */
+export const PACK_SORTS = ['category', 'name', 'weight'] as const;
+export type PackSort = (typeof PACK_SORTS)[number];
+
+/** A stack in a pack, and whether its player pinned it. */
+export type PinnedStackRow = StackRow & { pinned: number };
+
+// Names are compared in JS rather than SQL: SQLite's LOWER() and ordering only know ASCII, so "Élixir" came after "Zither".
+const byName = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+const nameOrder = (a: PinnedStackRow, b: PinnedStackRow) => byName.compare(a.name, b.name) || byName.compare(a.notes, b.notes);
+/** A stack's weight as the pack shows it, to 2 places, so stacks that both read "3 lb" tie however the floats came out. */
+const shownWeight = (r: PinnedStackRow) => Math.round(Number(r.weight) * Number(r.quantity) * 100);
+
+/** A character's pack as My pack lists it: pinned stacks first, each part sorted the same way. */
+export async function packRows(ctx: Ctx, characterId: number, sort: PackSort = 'category'): Promise<PinnedStackRow[]> {
+  const rows = await ctx.db.all<PinnedStackRow & { category_order: number }>(
+    `SELECT inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight, i.price_cp, i.description,
+            cat.name AS category, cat.slug AS category_slug, cat.sort_order AS category_order,
+            CASE WHEN pp.item_id IS NULL THEN 0 ELSE 1 END AS pinned
+       FROM inventory inv
+       JOIN items i ON i.id = inv.item_id
+       JOIN categories cat ON cat.id = i.category_id
+       LEFT JOIN pack_pins pp ON pp.character_id = inv.character_id AND pp.item_id = inv.item_id AND pp.notes = inv.notes
+      WHERE inv.character_id = ?`,
+    [characterId],
+  );
+  const then =
+    sort === 'name'
+      ? nameOrder
+      : sort === 'weight'
+        ? (a: PinnedStackRow, b: PinnedStackRow) => shownWeight(b) - shownWeight(a) || nameOrder(a, b)
+        : (a: PinnedStackRow & { category_order: number }, b: PinnedStackRow & { category_order: number }) =>
+            Number(a.category_order) - Number(b.category_order) || nameOrder(a, b);
+  return rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || then(a, b)).map(({ category_order: _, ...r }) => r);
+}
+
+/** Unpin the item a pack stack holds, as its last one leaves the pack. Call before deleting the stack. */
+export async function unpinStack(ctx: Ctx, rowId: number): Promise<void> {
+  await ctx.db.run(
+    `DELETE FROM pack_pins
+      WHERE EXISTS (SELECT 1 FROM inventory inv
+                     WHERE inv.id = ? AND inv.character_id = pack_pins.character_id AND inv.item_id = pack_pins.item_id
+                       AND inv.notes = pack_pins.notes)`,
+    [rowId],
+  );
+}
+
+
+/** Whether a character pinned an item (with these notes) in their pack. */
+export async function isPinned(ctx: Ctx, characterId: number, itemId: number, notes: string): Promise<boolean> {
+  return (await ctx.db.val('SELECT 1 FROM pack_pins WHERE character_id = ? AND item_id = ? AND notes = ?', [characterId, itemId, notes])) != null;
+}
+
+/**
+ * Pin an item (with these notes) to the top of a character's pack, or unpin it. The pin names the item, not the stack,
+ * so it outlasts the stack: used up and put back, it's still pinned.
+ */
+export async function setPinned(ctx: Ctx, characterId: number, itemId: number, notes: string, pinned: boolean): Promise<void> {
+  if (!pinned) {
+    await ctx.db.run('DELETE FROM pack_pins WHERE character_id = ? AND item_id = ? AND notes = ?', [characterId, itemId, notes]);
+    return;
+  }
+  if (await isPinned(ctx, characterId, itemId, notes)) return;
+  try {
+    await ctx.db.run('INSERT INTO pack_pins (character_id, item_id, notes) VALUES (?, ?, ?)', [characterId, itemId, notes]);
+  } catch (e) {
+    // Pinned twice at once: the other one did it.
+    if (!(e instanceof DbError && e.isDuplicate)) throw e;
+  }
+}
+
 /** One stack in a pack of the current campaign. Another campaign's reads as not found. */
 export async function inventoryRow(ctx: Ctx, rowId: number): Promise<PackRow | null> {
   return ctx.db.one<PackRow>(
@@ -187,11 +258,13 @@ export async function lockedStackQty(ctx: Ctx, table: StackTable, rowId: number)
 
 /**
  * Add `delta` (negative takes) to a stack in `table`, deleting it once it's empty. Returns how many it holds now. Pass
- * `held` when the stack is already locked; otherwise it's locked here. Call inside a transaction.
+ * `held` when the stack is already locked; otherwise it's locked here. Call inside a transaction. A pack stack's pin goes
+ * with its last one, unless `keepPin`: a player who uses up their last one with − may put some back, still pinned.
  */
-export async function stepStack(ctx: Ctx, table: StackTable, rowId: number, delta: number, held: number | null = null): Promise<number> {
+export async function stepStack(ctx: Ctx, table: StackTable, rowId: number, delta: number, held: number | null = null, keepPin = false): Promise<number> {
   const left = (held ?? (await lockedStackQty(ctx, table, rowId))) + delta;
   if (left <= 0) {
+    if (table === 'inventory' && !keepPin) await unpinStack(ctx, rowId);
     await ctx.db.run(`DELETE FROM ${table} WHERE id = ?`, [rowId]);
   } else {
     await ctx.db.run(`UPDATE ${table} SET quantity = ? WHERE id = ?`, [left, rowId]);
@@ -333,7 +406,7 @@ export function stepPack(ctx: Ctx, row: PackRow, delta: number, keepOffered = fa
         throw new UserError(free > 0 ? `You can use up to ${free} × ${row.name}.` : `All your ${row.name} are on offer to sell.`);
       }
     }
-    const left = await stepStack(ctx, 'inventory', id, delta, held);
+    const left = await stepStack(ctx, 'inventory', id, delta, held, keepOffered);
     await logInventory(ctx, Number(row.character_id), 'adjust', { item: row, qty: left - held, notes: row.notes });
     return left;
   });

@@ -4,7 +4,7 @@ import { campaignId } from './campaigns.js';
 import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
 import { now } from '../lib/text.js';
-import { offeredQuantities, OPEN_SALE_STATUSES, stackKey } from './inventory.js';
+import { offeredQuantities, OPEN_SALE_STATUSES, stackKey, unpinStack } from './inventory.js';
 import { logInventory } from './log.js';
 import { changePurse, lockPurse, MAX_PURSE_CP, PURSE_SQL } from './purse.js';
 import type { LoggedItem } from './types.js';
@@ -110,6 +110,7 @@ export function settleSale(ctx: Ctx, saleId: number, byPlayer: boolean, seenPric
     for (const r of rows) {
       const take = Math.min(left, Number(r.quantity));
       if (take === Number(r.quantity)) {
+        await unpinStack(ctx, Number(r.id));
         await db.run('DELETE FROM inventory WHERE id = ?', [r.id]);
       } else {
         await db.run('UPDATE inventory SET quantity = quantity - ? WHERE id = ?', [take, r.id]);

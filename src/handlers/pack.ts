@@ -10,17 +10,22 @@ import { characterById, playerNames } from '../repo/characters.js';
 import {
   carriedWeight,
   inventoryRow,
-  inventoryRows,
+  isPinned,
   offeredQuantities,
+  PACK_SORTS,
+  packRows,
   packToPack,
   packToStash,
   partyStashRow,
   partyStashRows,
   putBackInPack,
+  setPinned,
   stackKey,
   stashToPack,
   stepPack,
   unpackBundle,
+  type PackSort,
+  type PinnedStackRow,
   type StackRow,
 } from '../repo/inventory.js';
 import { MAX_SALE_CP, sharesPurse, spendableCp } from '../repo/purse.js';
@@ -30,7 +35,7 @@ import { carriedTotal } from '../views/partials/pack.js';
 import { packRow, packView, type PackStack } from '../views/player/pack.js';
 
 /** Stacks with how many of each aren't on offer to sell. */
-async function withSellable(ctx: Ctx, charId: number, rows: StackRow[]): Promise<PackStack[]> {
+async function withSellable(ctx: Ctx, charId: number, rows: PinnedStackRow[]): Promise<PackStack[]> {
   const offered = await offeredQuantities(ctx, charId);
   return rows.map((r) => ({ ...r, sellable: Math.max(0, Number(r.quantity) - (offered.get(stackKey(Number(r.item_id), r.notes)) ?? 0)) }));
 }
@@ -40,15 +45,26 @@ async function otherPlayers(ctx: Ctx, charId: number) {
   return (await playerNames(ctx)).filter((c) => Number(c.id) !== charId);
 }
 
+/** How to sort the pack: as ?sort= asks, which is then remembered for the rest of the session, or as last chosen. */
+function packSort(ctx: Ctx): PackSort {
+  const asked = ctx.getStr('sort');
+  if ((PACK_SORTS as readonly string[]).includes(asked)) {
+    ctx.session.pack_sort = asked as PackSort;
+  }
+  return ctx.session.pack_sort ?? 'category';
+}
+
 export async function playerPack(ctx: Ctx): Promise<void> {
   const char = ctx.character;
   const charId = Number(char.id);
   const orders = await recentOrders(ctx, charId);
-  const rows = await withSellable(ctx, charId, await inventoryRows(ctx, charId));
+  const sort = packSort(ctx);
+  const rows = await withSellable(ctx, charId, await packRows(ctx, charId, sort));
   const shared = await sharesPurse(ctx);
   const view = packView(ctx, {
     char,
     rows,
+    sort,
     carried: await carriedWeight(ctx, charId),
     orders,
     offers: await openSalesOf(ctx, charId),
@@ -79,7 +95,8 @@ async function ownStack(ctx: Ctx, char: Character, rowId: number) {
 /** Answer − or + with the row as it is now and the new "Total carried". */
 async function packRowFragment(ctx: Ctx, char: Character, row: StackRow): Promise<never> {
   const charId = Number(char.id);
-  const [stack] = await withSellable(ctx, charId, [row]);
+  const pinned = (await isPinned(ctx, charId, Number(row.item_id), row.notes)) ? 1 : 0;
+  const [stack] = await withSellable(ctx, charId, [{ ...row, pinned }]);
   ctx.fragment(html`${packRow(ctx, stack!, await sharesPurse(ctx), await otherPlayers(ctx, charId))}${carriedTotal(char, await carriedWeight(ctx, charId))}`);
 }
 
@@ -102,11 +119,20 @@ export async function packPutBack(ctx: Ctx): Promise<void> {
   const itemId = ctx.postInt('item_id');
   const notes = ctx.postStr('notes');
   await ctx.orBack('/pack', () => putBackInPack(ctx, char, itemId, notes, qty));
-  const row = (await inventoryRows(ctx, Number(char.id))).find((r) => Number(r.item_id) === itemId && r.notes === notes);
+  const row = (await packRows(ctx, Number(char.id))).find((r) => Number(r.item_id) === itemId && r.notes === notes);
   if (!row) {
     backToPack(ctx, 'That item is no longer in your pack.', 'error');
   }
   await packRowFragment(ctx, char, row);
+}
+
+/** Pin a stack to the top of the pack, or unpin it. */
+export async function packPin(ctx: Ctx, rowId: number): Promise<void> {
+  const char = ctx.character;
+  const row = await ownStack(ctx, char, rowId);
+  const pin = ctx.postInt('pinned') === 1;
+  await setPinned(ctx, Number(char.id), Number(row.item_id), row.notes, pin);
+  backToPack(ctx, pin ? `Pinned ${row.name} to the top of your pack.` : `Unpinned ${row.name}.`);
 }
 
 /** Open bundles, such as "Arrows (20)", that were put in the pack before bundles went in as their pieces. */
