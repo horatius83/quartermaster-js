@@ -11,6 +11,7 @@ export function campaignsRouter(): Router {
     r.post('/dm/campaigns', dmWithoutCampaign, campaigns.dmCampaignCreate);
     r.post('/dm/campaigns/:id/ruleset', dmOnly, campaigns.dmCampaignSetRuleset);
     r.post('/dm/campaigns/:id/purse', dmOnly, campaigns.dmCampaignPurse);
+    r.post('/dm/campaigns/:id/packs', dmOnly, campaigns.dmCampaignPacks);
     r.post('/dm/campaigns/switch', dmOnly, campaigns.dmCampaignSwitch);
     r.post('/dm/campaigns/:id', dmOnly, campaigns.dmCampaignUpdate);
     r.post('/dm/campaigns/:id/delete', dmOnly, campaigns.dmCampaignDelete);

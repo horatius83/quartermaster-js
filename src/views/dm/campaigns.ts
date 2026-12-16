@@ -1,7 +1,7 @@
 import type { Ctx } from '../../http/context.js';
 import { attr, html, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
-import { CAMPAIGN_RULESETS, rulesetLabel } from '../../repo/campaigns.js';
+import { CAMPAIGN_RULESETS, campaignPacksOpen, rulesetLabel } from '../../repo/campaigns.js';
 import { campaignSharesPurse } from '../../repo/purse.js';
 import type { Campaign, CampaignSummary } from '../../repo/types.js';
 import { rulesetOptions } from '../auth.js';
@@ -12,6 +12,7 @@ function campaignRow(ctx: Ctx, c: CampaignSummary, current: Campaign | null, cou
   const isEmpty = Number(c.character_count) === 0 && Number(c.store_count) === 0 && Number(c.stash_count) === 0;
   const shared = campaignSharesPurse(c);
   const characters = Number(c.character_count);
+  const packsOpen = campaignPacksOpen(c);
   const confirmPurse = shared
     ? `Stop sharing ${c.name}’s purse? Its ${coins(Number(c.purse_cp))} is split evenly between the party, and anything in the party stash waits there for you to hand out.`
     : `Share one purse across ${c.name}’s party? Everyone’s coin goes into it, purchases are paid from it and sales paid into it, and players can put items in a party stash.`;
@@ -51,6 +52,17 @@ function campaignRow(ctx: Ctx, c: CampaignSummary, current: Campaign | null, cou
                   <button class="link-btn" type="submit">Stop sharing</button>`
                     : html`<span class="muted">Purses of their own</span>
                   <button class="link-btn" type="submit">Share one purse</button>`
+                }
+              </form>
+              <form class="nowrap small" method="post" action="${ctx.url(`/dm/campaigns/${id}/packs`)}" style="display:flex;flex-direction:column;align-items:flex-start;margin-top:6px">
+                ${ctx.csrfField()}
+                <input type="hidden" name="open" value="${packsOpen ? '0' : '1'}">
+                ${
+                  packsOpen
+                    ? html`<span class="muted">Players see each other’s packs</span>
+                  <button class="link-btn" type="submit">Keep packs private</button>`
+                    : html`<span class="muted">Packs private</span>
+                  <button class="link-btn" type="submit">Let players see each other’s packs</button>`
                 }
               </form>
             </td>
@@ -115,6 +127,7 @@ export function campaignsView(ctx: Ctx, opts: { campaigns: CampaignSummary[]; cu
     </table>
   </div>
   <p class="muted small" style="margin:0">A new campaign’s system can’t be changed. A campaign can be deleted once its characters, stores and party stash are gone, so if you pick the wrong system, start another and delete the empty one.</p>
+  <p class="muted small" style="margin:0">Letting players see each other’s packs adds a Party page to their top bar, listing what each of the other players carries. They can look, not change anything; their coin stays private unless the party shares a purse.</p>
   <p class="muted small" style="margin:0">A shared party purse pools everyone’s coin: carts are paid from it, sales are paid into it, and players can put items from their packs in the party stash for anyone to take. Stopping splits the purse evenly between the party.</p>
 </main>`;
 }

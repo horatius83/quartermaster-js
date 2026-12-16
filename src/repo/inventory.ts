@@ -434,6 +434,30 @@ export function unpackBundle(ctx: Ctx, row: PackRow): Promise<Landed> {
   });
 }
 
+/**
+ * Every pack of the current campaign's players except exceptId's, in one query, by character id. Each pack is in
+ * inventoryRows()'s order.
+ */
+export async function otherPlayersPackRows(ctx: Ctx, exceptId: number): Promise<Map<number, StackRow[]>> {
+  const rows = await ctx.db.all<StackRow & { character_id: number }>(
+    `SELECT inv.character_id, inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight, i.price_cp,
+            i.description, cat.name AS category, cat.slug AS category_slug
+       FROM inventory inv
+       JOIN characters ch ON ch.id = inv.character_id
+       JOIN items i ON i.id = inv.item_id
+       JOIN categories cat ON cat.id = i.category_id
+      WHERE ch.campaign_id = ? AND ch.user_id IS NOT NULL AND ch.id <> ?
+      ORDER BY cat.sort_order, i.name`,
+    [await campaignId(ctx), exceptId],
+  );
+  const packs = new Map<number, StackRow[]>();
+  for (const { character_id, ...row } of rows) {
+    const id = Number(character_id);
+    packs.set(id, [...(packs.get(id) ?? []), row]);
+  }
+  return packs;
+}
+
 /** The current campaign's party stash, with the columns inventoryRows() gives a pack. */
 export async function partyStashRows(ctx: Ctx): Promise<StackRow[]> {
   return ctx.db.all<StackRow>(
