@@ -7,7 +7,7 @@ import { html, join, raw, type Html } from '../../lib/html.js';
 import { coinParts, coins, numberFormat } from '../../lib/money.js';
 import { fmtWeight } from '../../lib/text.js';
 import type { CartDetail } from '../../repo/carts.js';
-import { bundleOf, type PackSort, type PinnedStackRow, type StackRow } from '../../repo/inventory.js';
+import { bundleOf, type PackSort, type PinnedStackRow, type SortDir, type StackRow } from '../../repo/inventory.js';
 import type { SaleRow } from '../../repo/sales.js';
 import type { Character } from '../../repo/types.js';
 import { categoryTag, stepper } from '../partials/common.js';
@@ -19,8 +19,9 @@ export type PackStack = PinnedStackRow & { sellable: number };
 export interface PackView {
   char: Character;
   rows: PackStack[];
-  /** How the pack is sorted; pinned stacks come first whichever it is. */
+  /** How the pack is sorted, and which way; pinned stacks come first whichever it is. */
   sort: PackSort;
+  dir: SortDir;
   carried: number;
   orders: CartDetail[];
   offers: SaleRow[];
@@ -35,7 +36,12 @@ export interface PackView {
 const SALE_LABELS: Record<string, string> = { pending: 'Waiting on DM', countered: 'Counter-offer', sold: 'Sold', rejected: 'Rejected', declined: 'You declined' };
 const ORDER_LABELS: Record<string, string> = { submitted: 'Waiting on DM', approved: 'Approved', declined: 'Declined' };
 
-const SORT_LABELS: Record<PackSort, string> = { name: 'Name', category: 'Category', weight: 'Weight' };
+/** What each way of sorting puts first, for screen readers. */
+const SORT_WORDS: Record<PackSort, Record<SortDir, string>> = {
+  name: { asc: 'A to Z', desc: 'Z to A' },
+  category: { asc: 'in catalog order', desc: 'in reverse catalog order' },
+  weight: { asc: 'lightest first', desc: 'heaviest first' },
+};
 
 /** A push pin (decorative), filled in when pinned. */
 function iconPin(filled: boolean): Html {
@@ -232,14 +238,15 @@ function saleItem(ctx: Ctx, s: SaleRow): Html {
           </li>`;
 }
 
-/** Links that sort the pack, the current way marked. */
-function sortChips(ctx: Ctx, sort: PackSort): Html {
-  const chips = (['name', 'category', 'weight'] as const).map(
-    (s) => html`<a class="chip chip-sm" href="${ctx.url(`/pack?sort=${s}`)}"${s === sort ? raw(' aria-current="true"') : ''}>${SORT_LABELS[s]}</a>`,
-  );
-  return html`<nav class="chips pack-sort" aria-label="Sort your pack"><span class="muted">Sort by</span>
-      ${join(chips, '\n      ')}
-    </nav>`;
+/**
+ * A column heading that sorts the pack by it: descending the first time, then the other way each time it's clicked
+ * again. The column it's sorted by has an arrow pointing the way it goes, and aria-sort.
+ */
+function sortHeader(ctx: Ctx, label: string, col: PackSort, p: PackView): Html {
+  const current = p.sort === col;
+  const next: SortDir = current && p.dir === 'desc' ? 'asc' : 'desc';
+  const arrow = current ? html`<span class="sort-arrow" aria-hidden="true">${p.dir === 'desc' ? '▼' : '▲'}</span>` : '';
+  return html`<th${current ? raw(` aria-sort="${p.dir === 'desc' ? 'descending' : 'ascending'}"`) : ''}><a class="sort-link${current ? ' sorted' : ''}" href="${ctx.url(`/pack?sort=${col}&dir=${next}`)}">${label}${arrow}<span class="visually-hidden">, sort ${SORT_WORDS[col][next]}</span></a></th>`;
 }
 
 export function packView(ctx: Ctx, p: PackView): Html {
@@ -266,10 +273,13 @@ export function packView(ctx: Ctx, p: PackView): Html {
         : ''
     }
 
-    ${rows.length > 1 ? sortChips(ctx, p.sort) : ''}
     <div class="table-wrap">
       <table class="ledger" id="pack" style="min-width:640px">
-        <thead><tr><th>Item</th><th>Category</th><th>Qty</th><th>Weight</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <thead><tr>${
+          rows.length > 1
+            ? html`${sortHeader(ctx, 'Item', 'name', p)}${sortHeader(ctx, 'Category', 'category', p)}<th>Qty</th>${sortHeader(ctx, 'Weight', 'weight', p)}`
+            : html`<th>Item</th><th>Category</th><th>Qty</th><th>Weight</th>`
+        }<th><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
           ${join(rows.map((r) => packRow(ctx, r, shared, p.others)))}
           ${rows.length ? '' : html`<tr><td colspan="5" class="empty">Your pack is empty.</td></tr>`}

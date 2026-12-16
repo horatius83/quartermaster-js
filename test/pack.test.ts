@@ -78,37 +78,62 @@ describe('sorting and pinning', () => {
     abacus = (await t.conn.run('INSERT INTO inventory (character_id, item_id, quantity) VALUES (?, ?, 1)', [bryn, abacusItem])).insertId;
   });
 
-  it('sorts by category, name or weight, and remembers the choice', async () => {
+  it('sorts by category, name or weight, either way, and remembers the choice', async () => {
     expect(await order()).toEqual(['Sling bullet', 'Abacus', 'Ruby']);
+    // A column on its own goes descending.
     expect(await order('/pack?sort=weight')).toEqual(['Sling bullet', 'Ruby', 'Abacus']);
-    const page = await player.get('/pack');
-    expect(page.text).toContain('<a class="chip chip-sm" href="/pack?sort=weight" aria-current="true">Weight</a>');
-    expect(page.text).toContain('<a class="chip chip-sm" href="/pack?sort=name">Name</a>');
     expect(await order()).toEqual(['Sling bullet', 'Ruby', 'Abacus']);
-    expect(await order('/pack?sort=name')).toEqual(['Abacus', 'Ruby', 'Sling bullet']);
+    expect(await order('/pack?sort=weight&dir=asc')).toEqual(['Abacus', 'Ruby', 'Sling bullet']);
+    expect(await order('/pack?sort=name&dir=desc')).toEqual(['Sling bullet', 'Ruby', 'Abacus']);
+    expect(await order('/pack?sort=name&dir=asc')).toEqual(['Abacus', 'Ruby', 'Sling bullet']);
     // Something it doesn't know keeps the last choice.
-    expect(await order('/pack?sort=bogus')).toEqual(['Abacus', 'Ruby', 'Sling bullet']);
-    expect(await order('/pack?sort=category')).toEqual(['Sling bullet', 'Abacus', 'Ruby']);
+    expect(await order('/pack?sort=bogus&dir=desc')).toEqual(['Abacus', 'Ruby', 'Sling bullet']);
+    expect(await order('/pack?sort=category&dir=desc')).toEqual(['Ruby', 'Abacus', 'Sling bullet']);
+    expect(await order('/pack?sort=category&dir=sideways')).toEqual(['Ruby', 'Abacus', 'Sling bullet']);
+    expect(await order('/pack?sort=category&dir=asc')).toEqual(['Sling bullet', 'Abacus', 'Ruby']);
+  });
+
+  it('sorts from the column headings, descending first, then the other way, with an arrow on the sorted one', async () => {
+    let page = (await player.get('/pack')).text;
+    expect(page).toContain(
+      '<th aria-sort="ascending"><a class="sort-link sorted" href="/pack?sort=category&amp;dir=desc">Category<span class="sort-arrow" aria-hidden="true">▲</span><span class="visually-hidden">, sort in reverse catalog order</span></a></th>',
+    );
+    expect(page).toContain('<th><a class="sort-link" href="/pack?sort=name&amp;dir=desc">Item<span class="visually-hidden">, sort Z to A</span></a></th>');
+    expect(page).toContain('<th><a class="sort-link" href="/pack?sort=weight&amp;dir=desc">Weight<span class="visually-hidden">, sort heaviest first</span></a></th>');
+    expect(page).toContain('<th>Qty</th>');
+    page = (await player.get('/pack?sort=weight&dir=desc')).text;
+    expect(page).toContain('<th aria-sort="descending"><a class="sort-link sorted" href="/pack?sort=weight&amp;dir=asc">Weight<span class="sort-arrow" aria-hidden="true">▼</span>');
+    expect(page).toContain('href="/pack?sort=category&amp;dir=desc">Category<span class="visually-hidden">');
+    page = (await player.get('/pack?sort=weight&dir=asc')).text;
+    expect(page).toContain('<th aria-sort="ascending"><a class="sort-link sorted" href="/pack?sort=weight&amp;dir=desc">Weight<span class="sort-arrow" aria-hidden="true">▲</span>');
+  });
+
+  it("doesn't offer to sort a pack of one", async () => {
+    await t.conn.run('DELETE FROM inventory WHERE id IN (?, ?)', [bullets, abacus]);
+    const page = (await player.get('/pack')).text;
+    expect(page).toContain('<thead><tr><th>Item</th><th>Category</th><th>Qty</th><th>Weight</th>');
+    expect(page).not.toContain('sort-link');
   });
 
   it('ties stacks that show the same weight, going by name', async () => {
     // 10 × 0.15 is 1.5000000000000002 as a float, but shows as 1.5 lb, as Ruby does.
     await t.conn.run('UPDATE inventory SET quantity = 10 WHERE id = ?', [bullets]);
-    expect(await order('/pack?sort=weight')).toEqual(['Ruby', 'Sling bullet', 'Abacus']);
+    expect(await order('/pack?sort=weight&dir=desc')).toEqual(['Ruby', 'Sling bullet', 'Abacus']);
+    expect(await order('/pack?sort=weight&dir=asc')).toEqual(['Abacus', 'Ruby', 'Sling bullet']);
   });
 
   it('sorts accented names among the rest', async () => {
     const elixir = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Élixir', 4, 0, 1)")).insertId;
     await t.conn.run('INSERT INTO inventory (character_id, item_id, quantity) VALUES (?, ?, 1)', [bryn, elixir]);
-    expect(await order('/pack?sort=name')).toEqual(['Abacus', 'Élixir', 'Ruby', 'Sling bullet']);
+    expect(await order('/pack?sort=name&dir=asc')).toEqual(['Abacus', 'Élixir', 'Ruby', 'Sling bullet']);
   });
 
   it('keeps pinned stacks at the top, however it is sorted', async () => {
     expect(await pin(stack, 1)).toContain('Pinned Ruby to the top of your pack.');
-    expect(await order('/pack?sort=name')).toEqual(['Ruby', 'Abacus', 'Sling bullet']);
+    expect(await order('/pack?sort=name&dir=asc')).toEqual(['Ruby', 'Abacus', 'Sling bullet']);
     await pin(bullets, 1);
     expect(await order()).toEqual(['Ruby', 'Sling bullet', 'Abacus']);
-    expect(await order('/pack?sort=category')).toEqual(['Sling bullet', 'Ruby', 'Abacus']);
+    expect(await order('/pack?sort=category&dir=asc')).toEqual(['Sling bullet', 'Ruby', 'Abacus']);
     const page = await player.get('/pack');
     expect(page.text).toContain(`<tr id="pack-row-${stack}" class="pinned">`);
     expect(page.text).toContain('aria-pressed="true" aria-label="Pin Ruby to the top"');
@@ -130,7 +155,7 @@ describe('sorting and pinning', () => {
     // A used-up row has no stack left to pin.
     expect(res.text).not.toContain('pin-btn');
     await hxPost(player, '/pack/put-back', { item_id: ruby, notes: 'cut', delta: '1' });
-    expect(await order('/pack?sort=name')).toEqual(['Ruby', 'Abacus', 'Sling bullet']);
+    expect(await order('/pack?sort=name&dir=asc')).toEqual(['Ruby', 'Abacus', 'Sling bullet']);
   });
 
   it('unpins a stack whose last one leaves the pack some other way', async () => {
@@ -148,6 +173,38 @@ describe('sorting and pinning', () => {
     await hxPost(dm, `/dm/sales/${sale}/accept`);
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM inventory WHERE id = ?', [abacus]))).toBe(0);
     expect(await pins()).toEqual([]);
+  });
+
+  it('unpins a stack all given away, or all put in the party stash', async () => {
+    const pins = async () => (await t.conn.all<{ item_id: number }>('SELECT item_id FROM pack_pins')).map((p) => Number(p.item_id));
+    await dm.post('/dm/party', { name: 'Cora', username: 'cora', password: 'adventure' });
+    const cora = Number(await t.conn.val("SELECT id FROM characters WHERE name = 'Cora'"));
+    await pin(stack, 1);
+    await packPost(`/pack/${stack}/give`, { to: String(cora), quantity: '2' });
+    expect(await pins()).toEqual([ruby]);
+    expect(await packPost(`/pack/${stack}/give`, { to: String(cora), quantity: '1' })).toContain('Gave 1 × Ruby to Cora.');
+    expect(await pins()).toEqual([]);
+
+    await t.conn.run('UPDATE campaigns SET shared_purse = 1, purse_cp = 500');
+    await pin(abacus, 1);
+    expect(await packPost(`/pack/${abacus}/stash`, { quantity: '1' })).toContain('Put 1 × Abacus in the party stash.');
+    expect(await pins()).toEqual([]);
+  });
+
+  it("won't pin a stack that's gone", async () => {
+    const gone = stack;
+    await t.conn.run('DELETE FROM inventory WHERE id = ?', [gone]);
+    expect(await pin(gone, 1)).toContain('That item is no longer in your pack.');
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM pack_pins'))).toBe(0);
+  });
+
+  it('remembers a weight sort saved before there were directions as heaviest first', async () => {
+    await order('/pack?sort=weight&dir=asc');
+    const sid = await t.conn.val<string>("SELECT sid FROM qm_sessions WHERE data LIKE '%pack_sort%'");
+    const data = JSON.parse(String(await t.conn.val('SELECT data FROM qm_sessions WHERE sid = ?', [sid])));
+    delete data.pack_dir;
+    await t.conn.run('UPDATE qm_sessions SET data = ? WHERE sid = ?', [JSON.stringify(data), sid]);
+    expect(await order()).toEqual(['Sling bullet', 'Ruby', 'Abacus']);
   });
 
   it("can't pin someone else's stack", async () => {
@@ -381,6 +438,14 @@ describe('bundles of ammunition', () => {
     const page = (await player.get('/pack')).text;
     expect(page).toContain(`action="/pack/${quiver}/unpack"`);
     expect(page).not.toContain('aria-label="Use one Arrows (20)"');
+  });
+
+  it('keeps a pinned bundle pinned once unpacked', async () => {
+    await packPost(`/pack/${quiver}/pin`, { pinned: 1 });
+    await packPost(`/pack/${quiver}/unpack`);
+    const single = Number(await t.conn.val("SELECT id FROM items WHERE name = 'Arrows'"));
+    expect(await t.conn.all('SELECT item_id, notes FROM pack_pins')).toEqual([{ item_id: single, notes: 'silvered' }]);
+    expect((await player.get('/pack')).text).toMatch(/<tr id="pack-row-\d+" class="pinned">\s*<td><div class="item-line">[\s\S]*?Arrows<\/div>/);
   });
 
   it('unpacks the bundles a pack held from before, sharing out their price and weight', async () => {

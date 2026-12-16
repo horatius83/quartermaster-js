@@ -68,6 +68,7 @@
   --ok-bg: #E7E9D3;   --ok-ink: #3E4D1F;
   --warn-bg: #F6E3BF; --warn-ink: #6A4710;
   --err-bg: #F6DCCB;  --err-ink: #7A3A1D;
+  --pin-bg: #EFDCBE;
 
   --hand: 'Patrick Hand', 'Comic Neue', 'Segoe Print', cursive;
   --display: 'Caveat', 'Segoe Print', cursive;
@@ -419,7 +420,17 @@ table.ledger { width: 100%; min-width: 720px; border-collapse: collapse; }
 }
 .pin-btn:hover, .pin-btn:focus-visible { color: var(--clay-dark); opacity: 1; }
 .pin-btn[aria-pressed="true"] { color: var(--clay); opacity: 1; }
-.pack-sort { align-items: center; }
+.sort-link {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -12px 0;
+  color: inherit; text-decoration: underline dotted; text-underline-offset: 4px;
+}
+.sort-link:hover { color: var(--clay-dark); }
+.sort-link.sorted { color: var(--ink); text-decoration: none; }
+.sort-arrow { color: var(--clay); font-size: 12px; }
+/* Pinned stacks: a warmer row with a clay bar down its left, and a firm line where the unpinned ones begin. */
+.ledger tr.pinned td { background: var(--pin-bg); }
+.ledger tr.pinned td:first-child { box-shadow: inset 5px 0 0 var(--clay); }
+.ledger tr.pinned + tr:not(.pinned) td { border-top: 2px solid var(--clay); }
 .delta { display: inline-block; min-width: 3ch; font-weight: 700; }
 .delta-up { color: var(--moss); }
 .delta-down { color: var(--clay-dark); }

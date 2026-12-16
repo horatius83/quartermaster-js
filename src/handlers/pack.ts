@@ -20,11 +20,13 @@ import {
   partyStashRows,
   putBackInPack,
   setPinned,
+  SORT_DIRS,
   stackKey,
   stashToPack,
   stepPack,
   unpackBundle,
   type PackSort,
+  type SortDir,
   type PinnedStackRow,
   type StackRow,
 } from '../repo/inventory.js';
@@ -45,26 +47,34 @@ async function otherPlayers(ctx: Ctx, charId: number) {
   return (await playerNames(ctx)).filter((c) => Number(c.id) !== charId);
 }
 
-/** How to sort the pack: as ?sort= asks, which is then remembered for the rest of the session, or as last chosen. */
-function packSort(ctx: Ctx): PackSort {
+/**
+ * How to sort the pack: as ?sort= and ?dir= ask (a column on its own goes descending), which is then remembered for the
+ * rest of the session, or as last chosen. To begin with, by category in the catalog's order.
+ */
+function packSort(ctx: Ctx): { sort: PackSort; dir: SortDir } {
   const asked = ctx.getStr('sort');
   if ((PACK_SORTS as readonly string[]).includes(asked)) {
+    const dir = ctx.getStr('dir');
     ctx.session.pack_sort = asked as PackSort;
+    ctx.session.pack_dir = (SORT_DIRS as readonly string[]).includes(dir) ? (dir as SortDir) : 'desc';
   }
-  return ctx.session.pack_sort ?? 'category';
+  const sort = ctx.session.pack_sort ?? 'category';
+  // A sort saved before there were directions went the way its column went then: weight heaviest first, the rest ascending.
+  return { sort, dir: ctx.session.pack_dir ?? (sort === 'weight' ? 'desc' : 'asc') };
 }
 
 export async function playerPack(ctx: Ctx): Promise<void> {
   const char = ctx.character;
   const charId = Number(char.id);
   const orders = await recentOrders(ctx, charId);
-  const sort = packSort(ctx);
-  const rows = await withSellable(ctx, charId, await packRows(ctx, charId, sort));
+  const { sort, dir } = packSort(ctx);
+  const rows = await withSellable(ctx, charId, await packRows(ctx, charId, sort, dir));
   const shared = await sharesPurse(ctx);
   const view = packView(ctx, {
     char,
     rows,
     sort,
+    dir,
     carried: await carriedWeight(ctx, charId),
     orders,
     offers: await openSalesOf(ctx, charId),
@@ -131,7 +141,7 @@ export async function packPin(ctx: Ctx, rowId: number): Promise<void> {
   const char = ctx.character;
   const row = await ownStack(ctx, char, rowId);
   const pin = ctx.postInt('pinned') === 1;
-  await setPinned(ctx, Number(char.id), Number(row.item_id), row.notes, pin);
+  await ctx.orBack('/pack', () => setPinned(ctx, row, pin));
   backToPack(ctx, pin ? `Pinned ${row.name} to the top of your pack.` : `Unpinned ${row.name}.`);
 }
 

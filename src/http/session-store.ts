@@ -15,6 +15,8 @@ declare module 'express-session' {
     admin_exists: boolean;
     /** How the player last chose to sort My pack. */
     pack_sort: 'category' | 'name' | 'weight';
+    /** And which way. */
+    pack_dir: 'asc' | 'desc';
   }
 }
 
