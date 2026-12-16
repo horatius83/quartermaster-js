@@ -7,9 +7,9 @@ import { coins, parsePrice } from '../lib/money.js';
 import { namedWithNotes } from '../lib/text.js';
 import { campaignById, campaignId, campaignRuleset, otherCampaigns, ownerId, rulesetLabel } from '../repo/campaigns.js';
 import { partyNames } from '../repo/characters.js';
-import { categories, findOrCreateItem } from '../repo/items.js';
+import { allTags, categories, categoryById, findOrCreateItem } from '../repo/items.js';
 import { scrollLevel, SPELL_SUGGEST_MAX, spellSuggestions } from '../repo/spells.js';
-import { addStockLine, changeStockLine, copyStore, createStore, deleteStockLine, deleteStore, firstStoreId, lockStockPrice, MAX_PRICE_PCT, postedStockNotes, removeFromOpenCarts, saveStore, setStockSale, setStockViewers, setStoreOpen, STOCK_NOTES_MAX, stockLineAt, type StockRow, stockRow, type Store, storeAccessIds, storeById, storePricePcts, storesSummary, storeStockRows } from '../repo/stores.js';
+import { addStockLine, changeStockLine, pickRandom, RANDOM_STOCK_MAX, randomStockCandidates, STOCK_QUANTITY_MAX, copyStore, createStore, deleteStockLine, deleteStore, firstStoreId, lockStockPrice, MAX_PRICE_PCT, postedStockNotes, removeFromOpenCarts, saveStore, setStockSale, setStockViewers, setStoreOpen, STOCK_NOTES_MAX, stockLineAt, type StockCandidate, type StockRow, stockRow, type Store, storeAccessIds, storeById, storePricePcts, storesSummary, storeStockRows } from '../repo/stores.js';
 import type { Campaign } from '../repo/types.js';
 import { stockBody, stockRowView, storesView, storeSwitch } from '../views/dm/stores.js';
 
@@ -34,10 +34,15 @@ function droppedNote(dropped: number): string {
 /** What a price change adds to its toast when it ended the line's sale price. */
 const SALE_PRICE_GONE = ' Its sale price wasn’t lower than that, so it was cleared.';
 
-/** A posted stock count: blank or ∞ is unlimited (null). */
+/** A posted stock count: blank or ∞ is unlimited (null). One too big for the column is refused with a toast. */
 function postedQuantity(ctx: Ctx): number | null {
   const text = ctx.postStr('quantity', 10);
-  return text === '' || text === '∞' ? null : Math.max(0, intval(text));
+  if (text === '' || text === '∞') return null;
+  const qty = Math.max(0, intval(text));
+  if (qty > STOCK_QUANTITY_MAX) {
+    ctx.htmxFail(`Stock at most ${STOCK_QUANTITY_MAX.toLocaleString('en-US')} of a thing, or leave the count blank for unlimited.`);
+  }
+  return qty;
 }
 
 /** The first store, A–Z, or a page saying there are none. */
@@ -56,6 +61,7 @@ export async function dmStoresIndex(ctx: Ctx): Promise<void> {
     elsewhere: [],
     ruleset: await campaignRuleset(ctx),
     categories: [],
+    tags: [],
     old: ctx.takeOldInput(),
   });
   await ctx.page(view, 'Stores', 'stores');
@@ -85,6 +91,7 @@ export async function dmStore(ctx: Ctx, storeId: number): Promise<void> {
     elsewhere: await otherCampaigns(ctx),
     ruleset: await campaignRuleset(ctx),
     categories: await categories(ctx),
+    tags: await allTags(ctx),
     old: ctx.takeOldInput(),
   });
   await ctx.page(view, store.name, 'stores');
@@ -223,9 +230,10 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
   if (priceText !== '' && price === null) {
     ctx.htmxFail(PRICE_FORMAT);
   }
+  // Before the item is looked up: a refused count mustn't leave a new item in the catalog.
+  const qty = postedQuantity(ctx);
   const item = await findOrCreateItem(ctx, name, ctx.postInt('category_id'), ctx.postFloat('weight'), price ?? 0);
   price ??= Number(item.price_cp);
-  const qty = postedQuantity(ctx);
   // The same item with other notes is a shelf line of its own: a level 1 scroll of each spell.
   const notes = postedStockNotes(ctx);
   const label = namedWithNotes(item.name, notes);
@@ -240,6 +248,75 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
     ctx.toast(`Stocked ${label}.`);
   }
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#stock-form' } }));
+  ctx.fragment(stockBody(ctx, await storeStockRows(ctx, storeId), await partyNames(ctx)));
+}
+
+/** How many names a random fill's toast lists before it says "and N more". */
+const TOAST_NAMES_MAX = 8;
+
+/** "Alice, Bob and Cleo"; past `max` names, "Alice, Bob and 3 more". */
+function andList(names: string[], max = TOAST_NAMES_MAX): string {
+  if (names.length > max) {
+    return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
+  }
+  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/** A posted price limit for a random fill: blank is none, else a price (null for one that isn't). */
+function postedPriceLimit(ctx: Ctx, key: string): number | null | undefined {
+  const text = ctx.postStr(key, 40);
+  if (text === '') return undefined;
+  const cp = parsePrice(text, true);
+  return cp === null || cp < 0 ? null : cp;
+}
+
+/**
+ * Stock a handful of catalog items picked at random: of one category (any but services if none), optionally carrying a
+ * tag, priced between the lowest and highest cost given. Items the store already stocks are left out, so filling twice
+ * adds new things. Each goes on the shelf at its catalog price, with the count given (blank for unlimited).
+ */
+export async function dmStockRandom(ctx: Ctx, storeId: number): Promise<void> {
+  await storeOr404(ctx, storeId);
+  const count = ctx.postInt('count', 0);
+  if (count < 1 || count > RANDOM_STOCK_MAX) {
+    ctx.htmxFail(`Pick how many items to stock, from 1 to ${RANDOM_STOCK_MAX}.`);
+  }
+  const minCp = postedPriceLimit(ctx, 'min_price');
+  const maxCp = postedPriceLimit(ctx, 'max_price');
+  if (minCp === null || maxCp === null) {
+    ctx.htmxFail(`Write costs like “15 gp”, “5 sp” or “1 gp 5 sp”, or leave them blank.`);
+  }
+  if (minCp !== undefined && maxCp !== undefined && minCp > maxCp) {
+    ctx.htmxFail('The lowest cost is more than the highest.');
+  }
+  // Blank is any type; an id that names no category (a page from before one was removed) is refused, not read as any.
+  const category = ctx.postStr('category_id', 20) === '' ? null : ((await categoryById(ctx, ctx.postInt('category_id'))) ?? ctx.htmxFail('That type of item no longer exists. Reload the page and pick another.'));
+  const tag = ctx.postStr('tag', 30).toLowerCase();
+  const qty = postedQuantity(ctx);
+
+  const filter = { categoryId: category ? Number(category.id) : null, tag, minCp: minCp ?? null, maxCp: maxCp ?? null };
+  let picked: StockCandidate[];
+  try {
+    picked = await ctx.db.transaction(async () => {
+      const chosen = pickRandom(await randomStockCandidates(ctx, storeId, filter), count);
+      for (const item of chosen) {
+        await addStockLine(ctx, storeId, Number(item.id), '', Number(item.price_cp), qty);
+      }
+      return chosen;
+    });
+  } catch (e) {
+    // Another save stocked one of the picks just now (MySQL reads the shelf without locking it). Nothing was added.
+    if (e instanceof DbError && e.isDuplicate) {
+      ctx.htmxFail('The shelves changed while these were picked, so nothing was added. Try again.');
+    }
+    throw e;
+  }
+  if (picked.length === 0) {
+    ctx.htmxFail('Nothing in the catalog matches that, apart from what’s already on the shelf.');
+  }
+  const names = andList(picked.map((i) => i.name).sort((a, b) => a.localeCompare(b)));
+  const short = picked.length < count ? ` Only ${picked.length === 1 ? 'one item matches that isn’t' : `${picked.length} items match that aren’t`} on the shelf already.` : '';
+  ctx.toast(`Stocked ${names}.${short}`, short ? 'warn' : 'ok');
   ctx.fragment(stockBody(ctx, await storeStockRows(ctx, storeId), await partyNames(ctx)));
 }
 

@@ -14,6 +14,7 @@ export function storesRouter(): Router {
     r.post('/dm/stores/:id/delete', dmOnly, stores.dmStoreDelete);
     r.post('/dm/stores/:id/copy', dmOnly, stores.dmStoreCopy);
     r.post('/dm/stores/:id/stock', dmOnly, stores.dmStockAdd);
+    r.post('/dm/stores/:id/stock/random', dmOnly, stores.dmStockRandom);
     r.get('/dm/stock/spells', dmOnly, stores.dmStockSpells);
     r.post('/dm/stock/:id', dmOnly, stores.dmStockUpdate);
     r.post('/dm/stock/:id/viewers', dmOnly, stores.dmStockViewers);
