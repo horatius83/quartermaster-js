@@ -40,14 +40,13 @@ describe('seeing the party’s packs', () => {
     expect(party.status).toBe(404);
     expect(party.text).toContain('Your DM keeps each pack to its own player in this campaign.');
     const campaigns = (await dm.get('/dm/campaigns')).text;
-    expect(campaigns).toContain('id="packs-switch-1" type="submit" role="switch" aria-checked="false"');
-    expect(campaigns).toContain('Party sees packs <span aria-hidden="true">· Off</span>');
+    expect(campaigns).toContain('<input type="checkbox" id="packs-open-1" name="open" value="1"> Players see each other’s packs</label>');
   });
 
   it('shows the other players’ packs, read-only, once the DM allows it', async () => {
     expect(await openPacks(true)).toContain('Sunken Crown’s players can now see each other’s packs, under Party.');
     expect(await t.conn.val('SELECT packs_open FROM campaigns WHERE id = 1')).toBe(1);
-    expect((await dm.get('/dm/campaigns')).text).toContain('Party sees packs <span aria-hidden="true">· On</span>');
+    expect((await dm.get('/dm/campaigns')).text).toContain('id="packs-open-1" name="open" value="1" checked>');
 
     expect((await bryn.get('/pack')).text).toContain('href="/party"');
     const page = await bryn.get('/party');
@@ -85,20 +84,18 @@ describe('seeing the party’s packs', () => {
     expect(page).not.toContain('Brass Lamp'); // Bryn's own
   });
 
-  it('flips the switch in place for htmx', async () => {
+  it('saves the checkbox in place for htmx', async () => {
     await dm.get('/dm/campaigns');
     let res = await hxPost(dm, '/dm/campaigns/1/packs', { open: '1' });
     expect(res.status).toBe(200);
-    expect(res.text).toContain('aria-checked="true"');
-    expect(res.text).toContain('id="packs-switch-1"');
-    expect(res.text).toContain('<input type="hidden" name="open" value="0">');
+    expect(res.text).toContain('id="packs-open-1" name="open" value="1" checked>');
     expect(res.text).not.toContain('<html');
     expect(toastsOf(res)).toEqual([{ message: 'Sunken Crown’s players can now see each other’s packs, under Party.', kind: 'ok' }]);
     expect(await t.conn.val('SELECT packs_open FROM campaigns WHERE id = 1')).toBe(1);
 
-    res = await hxPost(dm, '/dm/campaigns/1/packs', { open: '0' });
-    expect(res.text).toContain('aria-checked="false"');
-    expect(res.text).toContain('<input type="hidden" name="open" value="1">');
+    // A cleared checkbox sends nothing for open.
+    res = await hxPost(dm, '/dm/campaigns/1/packs', {});
+    expect(res.text).toContain('id="packs-open-1" name="open" value="1">');
     expect(await t.conn.val('SELECT packs_open FROM campaigns WHERE id = 1')).toBe(0);
     // Nothing waits to show as a flash on the next page.
     expect(toasts((await dm.get('/dm/campaigns')).text)).toEqual([]);

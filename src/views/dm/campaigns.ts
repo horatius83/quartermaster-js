@@ -7,21 +7,17 @@ import type { Campaign, CampaignSummary } from '../../repo/types.js';
 import { rulesetOptions } from '../auth.js';
 
 /**
- * The switch that lets a campaign's players see each other's packs, or keeps each pack private. A plain form underneath,
- * so it works without JavaScript; with htmx it flips in place. Its name stays the same and aria-checked says whether it's
- * on, so a screen reader hears "Party sees packs, switch, on"; the On / Off beside the name is for sighted users. The
- * button's id lets htmx give it keyboard focus back after the swap.
+ * The checkbox that lets a campaign's players see each other's packs. With htmx, ticking or clearing it saves straight
+ * away and the form is drawn again, its checkbox keeping keyboard focus by its id. Without JavaScript the form has a
+ * Save button instead.
  */
 export function packsSwitch(ctx: Ctx, campaign: Pick<Campaign, 'id' | 'packs_open'>): Html {
-  const open = campaignPacksOpen(campaign);
   const id = Number(campaign.id);
   const url = ctx.url(`/dm/campaigns/${id}/packs`);
-  return html`<form method="post" action="${url}" hx-post="${url}" hx-target="this" hx-swap="outerHTML" style="margin-top:6px">
+  return html`<form class="small" method="post" action="${url}" hx-post="${url}" hx-trigger="change" hx-target="this" hx-swap="outerHTML">
   ${ctx.csrfField()}
-  <input type="hidden" name="open" value="${open ? '0' : '1'}">
-  <button class="btn switch small nowrap" id="packs-switch-${id}" type="submit" role="switch" aria-checked="${open ? 'true' : 'false'}">
-    Party sees packs <span aria-hidden="true">· ${open ? 'On' : 'Off'}</span>
-  </button>
+  <label class="check" for="packs-open-${id}"><input type="checkbox" id="packs-open-${id}" name="open" value="1"${attr('checked', campaignPacksOpen(campaign))}> Players see each other’s packs</label>
+  <noscript><button class="link-btn" type="submit">Save</button></noscript>
 </form>`;
 }
 
@@ -135,7 +131,7 @@ export function campaignsView(ctx: Ctx, opts: { campaigns: CampaignSummary[]; cu
     </table>
   </div>
   <p class="muted small" style="margin:0">A new campaign’s system can’t be changed. A campaign can be deleted once its characters, stores and party stash are gone, so if you pick the wrong system, start another and delete the empty one.</p>
-  <p class="muted small" style="margin:0">Party sees packs lets players see each other’s packs: it adds a Party page to their top bar, listing what each of the other players carries. They can look, not change anything; their coin stays private unless the party shares a purse.</p>
+  <p class="muted small" style="margin:0">Letting players see each other’s packs adds a Party page to their top bar, listing what each of the other players carries. They can look, not change anything; their coin stays private unless the party shares a purse.</p>
   <p class="muted small" style="margin:0">A shared party purse pools everyone’s coin: carts are paid from it, sales are paid into it, and players can put items from their packs in the party stash for anyone to take. Stopping splits the purse evenly between the party.</p>
 </main>`;
 }
