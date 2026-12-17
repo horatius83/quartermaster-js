@@ -36,7 +36,7 @@ test('a campaign of the same system gets a copy with the shelves, and the store 
 
   // The original is untouched: still here, still open, still stocked, and Bryn's cart still waits.
   await expect(page).toHaveURL(new RegExp(`/dm/stores/${RUSTY_ANVIL}$`));
-  await expect(page.getByRole('switch')).toHaveText('Open to players');
+  await expect(page.getByRole('checkbox', { name: 'Open to players' })).toBeChecked();
   await expect(page.locator('#stock-body')).toContainText('Chain mail');
   await page.goto('/dm/carts');
   await expect(page.locator('article', { hasText: 'Bryn Ashvale' })).toContainText('Shield');
@@ -46,10 +46,10 @@ test('a campaign of the same system gets a copy with the shelves, and the store 
   await switchTo(page, SECOND_CAMPAIGN);
   await page.goto('/dm/stores');
   await storeList(page).getByRole('link', { name: /The Rusty Anvil/ }).click();
-  // /dm/stores opens The Frostgate Market first; wait for the copy's page before using its switch.
+  // /dm/stores opens The Frostgate Market first; wait for the copy's page before using its checkbox.
   await expect(page.locator('#store-h')).toHaveText('The Rusty Anvil');
   await expect(page).not.toHaveURL(new RegExp(`/dm/stores/${RUSTY_ANVIL}$`));
-  await expect(page.getByRole('switch')).toHaveText('Hidden from players');
+  await expect(page.getByRole('checkbox', { name: 'Open to players' })).not.toBeChecked();
   await expect(details(page).getByLabel('Kind of shop')).toHaveValue('Smithy');
   const row = page.locator('#stock-body tr', { hasText: 'Chain mail' });
   await expect(row.locator('input[name="quantity"]')).toHaveValue('1');
@@ -61,10 +61,10 @@ test('a campaign of the same system gets a copy with the shelves, and the store 
   // Once opened, Sela can shop there.
   await page.goto('/dm/stores');
   await storeList(page).getByRole('link', { name: /The Rusty Anvil/ }).click();
-  // /dm/stores opens The Frostgate Market first; wait for the copy's page before using its switch.
+  // /dm/stores opens The Frostgate Market first; wait for the copy's page before using its checkbox.
   await expect(page.locator('#store-h')).toHaveText('The Rusty Anvil');
-  await page.getByRole('switch').click();
-  await expect(page.getByRole('switch')).toHaveText('Open to players');
+  await page.getByRole('checkbox', { name: 'Open to players' }).check();
+  await expect(page.getByRole('checkbox', { name: 'Open to players' })).toBeChecked();
   await signIn(page, 'sela');
   await page.getByRole('link', { name: 'The Rusty Anvil' }).click();
   await expect(page.getByRole('button', { name: 'Add Longsword to cart' })).toBeVisible();
@@ -84,7 +84,7 @@ test('a campaign of another system gets an empty store of the same name', async 
   await expect(toasts(page)).toContainText('Tomb of Ash plays 3.5e, so these shelves can’t go there.');
   // This one stays as it was.
   await expect(page).toHaveURL(new RegExp(`/dm/stores/${RUSTY_ANVIL}$`));
-  await expect(page.getByRole('switch')).toHaveText('Open to players');
+  await expect(page.getByRole('checkbox', { name: 'Open to players' })).toBeChecked();
   await expect(page.locator('#stock-body')).toContainText('Chain mail');
 
   await switchTo(page, 'Tomb of Ash');
@@ -92,6 +92,6 @@ test('a campaign of another system gets an empty store of the same name', async 
   await expect(storeList(page)).toHaveText(/The Rusty Anvil/);
   await expect(details(page).getByLabel('Kind of shop')).toHaveValue('Smithy');
   await expect(page.getByLabel('Shopkeeper’s note to players')).toHaveValue('Steel, mail and plate. Repairs while you wait.');
-  await expect(page.getByRole('switch')).toHaveText('Hidden from players');
+  await expect(page.getByRole('checkbox', { name: 'Open to players' })).not.toBeChecked();
   await expect(page.locator('#stock-body')).toContainText('Empty shelves.');
 });

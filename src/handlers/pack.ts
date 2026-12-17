@@ -6,12 +6,14 @@ import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { recentOrders } from '../repo/carts.js';
-import { characterById, playerNames } from '../repo/characters.js';
+import { campaignPacksOpen, currentCampaign } from '../repo/campaigns.js';
+import { characterById, otherPlayerCharacters, playerNames } from '../repo/characters.js';
 import {
   carriedWeight,
   inventoryRow,
   inventoryRows,
   offeredQuantities,
+  otherPlayersPackRows,
   packToPack,
   packToStash,
   partyStashRow,
@@ -28,6 +30,7 @@ import { declineCounterOffer, offerForSale, openSalesOf, saleDetail, type SaleRo
 import type { Character } from '../repo/types.js';
 import { carriedTotal } from '../views/partials/pack.js';
 import { packRow, packView, type PackStack } from '../views/player/pack.js';
+import { partyView } from '../views/player/party.js';
 
 /** Stacks with how many of each aren't on offer to sell. */
 async function withSellable(ctx: Ctx, charId: number, rows: StackRow[]): Promise<PackStack[]> {
@@ -59,6 +62,20 @@ export async function playerPack(ctx: Ctx): Promise<void> {
     stash: shared ? await partyStashRows(ctx) : [],
   });
   await ctx.page(view, 'My pack', 'pack');
+}
+
+/** The other players' packs, to look at, while the DM lets the party see them. */
+export async function playerParty(ctx: Ctx): Promise<void> {
+  if (!campaignPacksOpen(await currentCampaign(ctx))) {
+    await ctx.abort(404, 'Your DM keeps each pack to its own player in this campaign.');
+  }
+  const me = Number(ctx.character.id);
+  const rows = await otherPlayersPackRows(ctx, me);
+  const packs = (await otherPlayerCharacters(ctx, me)).map((char) => {
+    const pack = rows.get(Number(char.id)) ?? [];
+    return { char, rows: pack, carried: pack.reduce((sum, r) => sum + Number(r.weight) * Number(r.quantity), 0) };
+  });
+  await ctx.page(partyView(packs), 'Party', 'party');
 }
 
 /** Back to the pack with a message, redrawing the whole page. */

@@ -121,3 +121,11 @@ export async function charactersElsewhere(ctx: Ctx, userId: number, dmId: number
     ),
   );
 }
+
+/** The other players' characters in the current campaign (not NPCs), for a player's Party page. */
+export async function otherPlayerCharacters(ctx: Ctx, exceptId: number): Promise<Character[]> {
+  return ctx.db.all<Character>('SELECT * FROM characters WHERE campaign_id = ? AND user_id IS NOT NULL AND id <> ? ORDER BY name, id', [
+    await campaignId(ctx),
+    exceptId,
+  ]);
+}

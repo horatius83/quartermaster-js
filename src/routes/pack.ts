@@ -3,10 +3,11 @@ import { playerOnly } from '../auth/guards.js';
 import * as pack from '../handlers/pack.js';
 import { featureRouter } from '../http/router.js';
 
-/** Player: the pack, and what's in the party stash. */
+/** Player: the pack, what's in the party stash, and the other players' packs while the DM shows them. */
 export function packRouter(): Router {
   return featureRouter((r) => {
     r.get('/pack', playerOnly, pack.playerPack);
+    r.get('/party', playerOnly, pack.playerParty);
     r.post('/pack/put-back', playerOnly, pack.packPutBack);
     r.post('/pack/:id/qty', playerOnly, pack.packQty);
     r.post('/pack/:id/unpack', playerOnly, pack.packUnpack);

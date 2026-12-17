@@ -16,13 +16,15 @@ function oldStr(old: Old, key: string): string {
   return typeof v === 'string' ? v : '';
 }
 
-/** The button that opens a store to players or hides it. */
+/**
+ * The checkbox that opens a store to players or hides it. It sits inside the store's details form, so it saves itself
+ * when ticked or cleared, as the shelves' On sale checkbox does, and is drawn again with its label; its id gives it
+ * keyboard focus back. A cleared checkbox sends no is_open, which hides the store.
+ */
 export function storeSwitch(ctx: Ctx, store: Pick<Store, 'id' | 'is_open'>): Html {
-  const open = Number(store.is_open) === 1;
-  return html`<button class="btn switch" type="button" role="switch" aria-checked="${open ? 'true' : 'false'}"
-  hx-post="${ctx.url(`/dm/stores/${Number(store.id)}/toggle`)}" hx-target="this" hx-swap="outerHTML">
-  ${open ? 'Open to players' : 'Hidden from players'}
-</button>`;
+  const id = Number(store.id);
+  return html`<label class="check" id="store-open-${id}" for="store-open-box-${id}"><input type="checkbox" id="store-open-box-${id}" name="is_open" value="1"${attr('checked', Number(store.is_open) === 1)}
+    hx-post="${ctx.url(`/dm/stores/${id}/toggle`)}" hx-trigger="change" hx-include="this" hx-target="#store-open-${id}" hx-swap="outerHTML"> Open to players</label>`;
 }
 
 /** Whether a shelf line is on sale, and its sale price once it is. */
