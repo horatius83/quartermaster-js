@@ -6,13 +6,21 @@ import { campaignSharesPurse } from '../../repo/purse.js';
 import type { Campaign, CampaignSummary } from '../../repo/types.js';
 import { rulesetOptions } from '../auth.js';
 
+/** The switch that lets a campaign's players see each other's packs, or keeps each pack private. Flips in place. */
+export function packsSwitch(ctx: Ctx, campaign: Pick<Campaign, 'id' | 'name' | 'packs_open'>): Html {
+  const open = campaignPacksOpen(campaign);
+  return html`<button class="btn switch small nowrap" type="button" role="switch" aria-checked="${open ? 'true' : 'false'}"
+  hx-post="${ctx.url(`/dm/campaigns/${Number(campaign.id)}/packs`)}" hx-vals='{"open": "${open ? '0' : '1'}"}' hx-target="this" hx-swap="outerHTML">
+  ${open ? 'Packs shared' : 'Packs private'}
+</button>`;
+}
+
 function campaignRow(ctx: Ctx, c: CampaignSummary, current: Campaign | null, count: number): Html {
   const id = Number(c.id);
   const isCurrent = id === Number(current?.id ?? 0);
   const isEmpty = Number(c.character_count) === 0 && Number(c.store_count) === 0 && Number(c.stash_count) === 0;
   const shared = campaignSharesPurse(c);
   const characters = Number(c.character_count);
-  const packsOpen = campaignPacksOpen(c);
   const confirmPurse = shared
     ? `Stop sharing ${c.name}’s purse? Its ${coins(Number(c.purse_cp))} is split evenly between the party, and anything in the party stash waits there for you to hand out.`
     : `Share one purse across ${c.name}’s party? Everyone’s coin goes into it, purchases are paid from it and sales paid into it, and players can put items in a party stash.`;
@@ -54,17 +62,7 @@ function campaignRow(ctx: Ctx, c: CampaignSummary, current: Campaign | null, cou
                   <button class="link-btn" type="submit">Share one purse</button>`
                 }
               </form>
-              <form class="nowrap small" method="post" action="${ctx.url(`/dm/campaigns/${id}/packs`)}" style="display:flex;flex-direction:column;align-items:flex-start;margin-top:6px">
-                ${ctx.csrfField()}
-                <input type="hidden" name="open" value="${packsOpen ? '0' : '1'}">
-                ${
-                  packsOpen
-                    ? html`<span class="muted">Players see each other’s packs</span>
-                  <button class="link-btn" type="submit">Keep packs private</button>`
-                    : html`<span class="muted">Packs private</span>
-                  <button class="link-btn" type="submit">Let players see each other’s packs</button>`
-                }
-              </form>
+              <div style="margin-top:6px">${packsSwitch(ctx, c)}</div>
             </td>
             <td class="nowrap">${Number(c.store_count)}</td>
             <td class="nowrap muted">${c.created_at.slice(0, 10)}</td>
