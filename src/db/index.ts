@@ -35,7 +35,60 @@ export const UPGRADES: ReadonlyArray<readonly [name: string, probe: string]> = [
   ['018-multi-campaign', 'SELECT 1 FROM join_requests LIMIT 1'],
   ['019-open-packs', 'SELECT packs_open FROM campaigns LIMIT 1'],
   ['020-pack-pins', 'SELECT 1 FROM pack_pins LIMIT 1'],
+  ['021-campaign-items', 'SELECT 1 FROM campaign_items LIMIT 1'],
 ];
+
+/** The bundled SRD items' names for each system, as srdNameKey() in src/repo/spells.ts keys them. */
+function srdNameKeys(): Map<string, Set<string>> {
+  const keys = new Map<string, Set<string>>();
+  const dir = path.join(ROOT_DIR, 'data');
+  for (const file of fs.readdirSync(dir)) {
+    const m = /^srd-(.+?)(-magic)?\.json$/.exec(file);
+    if (!m || m[1]!.endsWith('-spells') || m[1]!.endsWith('-moved')) continue;
+    const data = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { items?: { name: string }[] };
+    const set = keys.get(m[1]!) ?? new Set<string>();
+    for (const item of data.items ?? []) set.add(item.name.replaceAll('’', "'").toLowerCase());
+    keys.set(m[1]!, set);
+  }
+  return keys;
+}
+
+/**
+ * Upgrade 021 makes the catalog every campaign shares a template, and the items a DM makes up their own campaign's.
+ * Items a DM made up before it are in the template, so each one only a single campaign of its system has used goes to
+ * that campaign. SRD items stay in the template, and so does what several campaigns, or none, have used.
+ */
+export async function adoptHomebrew(conn: Conn): Promise<number> {
+  const srd = srdNameKeys();
+  const rows = await conn.all<{ id: number; name: string; ruleset: string; campaign_id: number }>(
+    `SELECT DISTINCT i.id, i.name, i.ruleset, u.campaign_id
+       FROM items i
+       JOIN (SELECT inv.item_id, ch.campaign_id FROM inventory inv JOIN characters ch ON ch.id = inv.character_id
+             UNION SELECT pi.item_id, pi.campaign_id FROM party_items pi
+             UNION SELECT li.item_id, l.campaign_id FROM loot_items li JOIN loot l ON l.id = li.loot_id
+             UNION SELECT lb.item_id, lb.campaign_id FROM loot_box lb
+             UNION SELECT st.item_id, s.campaign_id FROM store_stock st JOIN stores s ON s.id = st.store_id
+             UNION SELECT ci.item_id, s.campaign_id FROM cart_items ci JOIN carts c ON c.id = ci.cart_id JOIN stores s ON s.id = c.store_id
+             UNION SELECT sa.item_id, ch.campaign_id FROM sales sa JOIN characters ch ON ch.id = sa.character_id
+             UNION SELECT lg.item_id, lg.campaign_id FROM inventory_log lg WHERE lg.item_id IS NOT NULL) u ON u.item_id = i.id
+       JOIN campaigns cp ON cp.id = u.campaign_id AND cp.ruleset = i.ruleset
+      WHERE i.owner_campaign_id = 0`,
+  );
+  const campaignsOf = new Map<number, Set<number>>();
+  for (const r of rows) {
+    if (srd.get(r.ruleset)?.has(r.name.replaceAll('’', "'").toLowerCase())) continue;
+    const set = campaignsOf.get(Number(r.id)) ?? new Set<number>();
+    set.add(Number(r.campaign_id));
+    campaignsOf.set(Number(r.id), set);
+  }
+  let adopted = 0;
+  for (const [id, campaigns] of campaignsOf) {
+    if (campaigns.size !== 1) continue;
+    await conn.run('UPDATE items SET owner_campaign_id = ? WHERE id = ?', [[...campaigns][0]!, id]);
+    adopted++;
+  }
+  return adopted;
+}
 
 /** A .sql file's statements: comment lines dropped, split on semicolons. */
 export function sqlStatements(sql: string): string[] {
@@ -99,6 +152,9 @@ export async function applyUpgrades(conn: Conn, campaignName: string | null = nu
       // The upgrade names the campaign holding the existing data "My Campaign"; use the name the old config used.
       if (name === '002-campaigns' && campaignName) {
         await conn.run('UPDATE campaigns SET name = ? WHERE id = 1', [[...campaignName].slice(0, 100).join('')]);
+      }
+      if (name === '021-campaign-items') {
+        await adoptHomebrew(conn);
       }
       applied.push(name);
     }
@@ -174,6 +230,29 @@ export async function dropOneCharacterPerLoginKey(conn: Conn): Promise<void> {
   }
 }
 
+/**
+ * Upgrade 021 lets each campaign have its own item of a name the template or another campaign has, by dropping items'
+ * unique key on (ruleset, name) by its usual name, uq_items_ruleset_name. A MySQL database that named it otherwise
+ * would keep it, and a campaign's own item would fail to save, so any unique key on items that is (ruleset, name), or
+ * name alone, is dropped here, on every start after 021. (On SQLite, 021 rebuilds the table, which takes them with it.)
+ */
+export async function dropOldItemNameKeys(conn: Conn): Promise<void> {
+  if (conn.driver !== 'mysql' || !(await probe(conn, UPGRADES.find(([name]) => name === '021-campaign-items')![1]))) return;
+  const keys = await conn.all<{ name: string }>(
+    `SELECT index_name AS name FROM information_schema.statistics
+      WHERE table_schema = DATABASE() AND table_name = 'items' AND non_unique = 0 AND index_name <> 'PRIMARY'
+      GROUP BY index_name
+     HAVING GROUP_CONCAT(column_name ORDER BY seq_in_index) IN ('ruleset,name', 'name')`,
+  );
+  for (const { name } of keys) {
+    try {
+      await conn.run(`ALTER TABLE items DROP INDEX \`${name.replaceAll('`', '``')}\``);
+    } catch (e) {
+      if (!alreadyApplied(e)) throw e; // another process starting at once dropped it first
+    }
+  }
+}
+
 /** Where express-session keeps sessions. Not in sql/schema.*.sql, so a database the PHP app also uses is unaffected. */
 const SESSIONS_TABLE = {
   mysql: `CREATE TABLE IF NOT EXISTS qm_sessions (
@@ -211,6 +290,7 @@ export async function openDatabase(config: Config): Promise<Database> {
       if (db instanceof SqliteDatabase) db.allowSchemaEdits(false);
     }
     await dropOneCharacterPerLoginKey(conn);
+    await dropOldItemNameKeys(conn);
     await ensureServiceCategory(conn);
     await conn.run(SESSIONS_TABLE[config.driver]);
     if (config.driver === 'sqlite') {

@@ -4,6 +4,7 @@ import type { Ctx } from '../http/context.js';
 import { clip, now } from '../lib/text.js';
 import { UserError } from '../lib/errors.js';
 import { campaignInUse } from './campaigns.js';
+import { deleteOwnItems } from './items.js';
 import type { Role, User, UserWithHash } from './types.js';
 
 export type UserLogAction = 'create' | 'delete' | 'password' | 'lockout' | 'move';
@@ -221,6 +222,9 @@ export async function deleteLoginIfFree(ctx: Ctx, id: number): Promise<User> {
       }
     }
     await ctx.db.run('DELETE FROM campaigns WHERE owner_user_id = ?', [id]);
+    for (const c of campaigns) {
+      await deleteOwnItems(ctx, Number(c.id));
+    }
     if (campaigns.length) {
       detail = 'Empty campaigns deleted too: ' + campaigns.map((c) => c.name).join(', ');
     }

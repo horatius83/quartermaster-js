@@ -224,13 +224,13 @@ test.describe('a DM with campaigns in two systems', () => {
 
     await form.getByLabel('New item').fill('longsword');
     await form.getByRole('button', { name: 'Add item' }).click();
-    await expect(toasts(page)).toContainText('“longsword” is already in the catalog for 3.5e.');
+    await expect(toasts(page)).toContainText('“longsword” is already in this campaign’s catalog.');
 
     // Renaming onto a name the system already has is refused too.
     await addItem(page, 'Shortsword');
     await rowOf(page, 'Shortsword').getByLabel('Name').fill('Longsword');
     await rowOf(page, 'Shortsword').getByLabel('Name').blur();
-    await expect(toasts(page)).toContainText('Another 3.5e item is already called “Longsword”.');
+    await expect(toasts(page)).toContainText('This campaign already has an item called “Longsword”.');
 
     // The 5e one is untouched.
     await switchToCampaign(page, 'The Sunken Crown');
@@ -264,7 +264,7 @@ test.describe('a DM with campaigns in two systems', () => {
     await expect(rowOf(page, 'Longsword')).toHaveCount(1);
     await page.locator('#catalog-form').getByLabel('New item').fill('longsword');
     await page.locator('#catalog-form').getByRole('button', { name: 'Add item' }).click();
-    await expect(toasts(page)).toContainText('“longsword” is already in the catalog for Pathfinder 1e.');
+    await expect(toasts(page)).toContainText('“longsword” is already in this campaign’s catalog.');
 
     // 1e and 2e are separate systems.
     await startCampaign(page, 'Age of Ashes', 'Pathfinder 2e');

@@ -1,6 +1,7 @@
 import type { Param } from '../db/types.js';
 import type { Ctx } from '../http/context.js';
 import { campaignId } from './campaigns.js';
+import { campaignValues, ITEM_PRICE } from './items.js';
 import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
 import { now } from '../lib/text.js';
@@ -51,7 +52,7 @@ export function salePrice(sale: Pick<SaleRow, 'sold_cp' | 'offer_cp' | 'asking_c
  */
 async function saleList(ctx: Ctx, where: string, params: Param[] = [], order = 'sa.created_at', limit = 0): Promise<SaleRow[]> {
   const sales = await ctx.db.all<SaleRow>(
-    `SELECT sa.*, ch.name AS character_name, ${PURSE_SQL} AS coin_cp, cp.shared_purse, i.name, i.price_cp AS list_price_cp,
+    `SELECT sa.*, ch.name AS character_name, ${PURSE_SQL} AS coin_cp, cp.shared_purse, i.name, ${ITEM_PRICE} AS list_price_cp,
             cat.name AS category, cat.slug AS category_slug,
             (SELECT COALESCE(SUM(inv.quantity), 0) FROM inventory inv
               WHERE inv.character_id = sa.character_id AND inv.item_id = sa.item_id AND inv.notes = sa.notes) AS held
@@ -59,6 +60,7 @@ async function saleList(ctx: Ctx, where: string, params: Param[] = [], order = '
        JOIN characters ch ON ch.id = sa.character_id
        JOIN campaigns cp ON cp.id = ch.campaign_id
        JOIN items i ON i.id = sa.item_id
+       ${campaignValues('ch.campaign_id')}
        JOIN categories cat ON cat.id = i.category_id
       WHERE ch.campaign_id = ? AND ${where} ORDER BY ${order}, sa.id${limit ? ' LIMIT ' + Math.trunc(limit) : ''}`,
     [await campaignId(ctx), ...params],

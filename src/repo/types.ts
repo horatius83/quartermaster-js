@@ -55,6 +55,8 @@ export interface Category {
 export interface Item {
   id: number;
   ruleset: string;
+  /** The campaign whose own item this is, or 0 for the template its system's campaigns share. */
+  owner_campaign_id: number;
   name: string;
   category_id: number;
   weight: number;

@@ -139,7 +139,7 @@ export async function srdMisfiledItems(ctx: Ctx, ruleset: string, set: SrdSet): 
   const slugs = [...new Set([...moved.values()].map((m) => m.category))];
   const items = await ctx.db.all<Omit<MisfiledItem, 'tags' | 'to_slug'>>(
     `SELECT i.id, i.name, i.weight, i.description, c.slug FROM items i JOIN categories c ON c.id = i.category_id
-      WHERE i.ruleset = ? AND c.slug IN (${slugs.map(() => '?').join(',')})`,
+      WHERE i.ruleset = ? AND i.owner_campaign_id = 0 AND c.slug IN (${slugs.map(() => '?').join(',')})`,
     [ruleset, ...slugs],
   );
   const candidates = items.filter((item) => {
@@ -191,9 +191,12 @@ async function refileSrdItems(ctx: Ctx, ruleset: string, set: SrdSet, rows: SrdI
   return refiled;
 }
 
-/** The name keys a system's catalog already has, to compare SRD rows against. */
+/**
+ * The name keys a system's template already has, to compare SRD rows against. A campaign's own item of the same name
+ * doesn't count: the SRD item goes in the template, and that campaign keeps seeing its own.
+ */
 export async function srdTakenKeys(ctx: Ctx, ruleset: string): Promise<Set<string>> {
-  const rows = await ctx.db.all<{ name: string }>('SELECT name FROM items WHERE ruleset = ?', [ruleset]);
+  const rows = await ctx.db.all<{ name: string }>('SELECT name FROM items WHERE ruleset = ? AND owner_campaign_id = 0', [ruleset]);
   return new Set(rows.map((r) => srdNameKey(r.name)));
 }
 
@@ -238,7 +241,7 @@ export async function importSrd(ctx: Ctx, ruleset: string, set: SrdSet = 'gear')
         id = Number((await createItem(ctx, ruleset, name, categoryIds.get(slug)!, weight, parsePrice(price) ?? 0, description)).id);
       } catch (e) {
         // The database's own rules call it taken after all (an accented spelling, or someone adding it just now).
-        if (!(e instanceof DbError) || !(await itemByName(ctx, name, ruleset))) {
+        if (!(e instanceof DbError) || !(await itemByName(ctx, name, ruleset, 0))) {
           throw e;
         }
         continue;

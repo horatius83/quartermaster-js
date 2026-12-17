@@ -8,7 +8,7 @@ import { UserError } from '../lib/errors.js';
 import { stockRowFor } from './stores.js';
 import { coins } from '../lib/money.js';
 import { addToInventory, asLanded } from './inventory.js';
-import { SERVICE_SLUG } from './items.js';
+import { campaignValues, ITEM_WEIGHT, SERVICE_SLUG } from './items.js';
 import { logInventory } from './log.js';
 import { collectPledges } from './pools.js';
 
@@ -82,11 +82,12 @@ export async function cartDetail(ctx: Ctx, cartId: number): Promise<CartDetail |
     return null;
   }
   const lines = await ctx.db.all<CartLine>(
-    `SELECT ci.id, ci.item_id, ci.notes, ci.quantity, ci.unit_price_cp, ci.list_price_cp, i.name, i.weight,
+    `SELECT ci.id, ci.item_id, ci.notes, ci.quantity, ci.unit_price_cp, ci.list_price_cp, i.name, ${ITEM_WEIGHT} AS weight,
             cat.name AS category, cat.slug AS category_slug,
             st.quantity AS stock_left
        FROM cart_items ci
        JOIN items i ON i.id = ci.item_id
+       ${campaignValues('(SELECT s.campaign_id FROM carts c2 JOIN stores s ON s.id = c2.store_id WHERE c2.id = ci.cart_id)')}
        JOIN categories cat ON cat.id = i.category_id
        LEFT JOIN store_stock st ON st.store_id = ? AND st.item_id = ci.item_id AND st.notes = ci.notes
       WHERE ci.cart_id = ?

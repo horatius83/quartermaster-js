@@ -1,5 +1,6 @@
 import type { Ctx } from '../http/context.js';
 import { campaignId, ownerId } from './campaigns.js';
+import { campaignValues, ITEM_WEIGHT } from './items.js';
 import type { Character } from './types.js';
 import { now } from '../lib/text.js';
 
@@ -22,7 +23,7 @@ export interface CharacterWithLoad extends Character {
 export async function charactersWithLoad(ctx: Ctx): Promise<CharacterWithLoad[]> {
   return ctx.db.all<CharacterWithLoad>(
     `SELECT c.*, u.username,
-            COALESCE(SUM(i.weight * inv.quantity), 0) AS load_weight,
+            COALESCE(SUM(${ITEM_WEIGHT} * inv.quantity), 0) AS load_weight,
             COALESCE(SUM(inv.quantity), 0) AS item_count,
             (SELECT COUNT(*) FROM characters o WHERE o.user_id = c.user_id AND o.id <> c.id) AS other_campaigns,
             (SELECT COUNT(*) FROM characters o JOIN campaigns oc ON oc.id = o.campaign_id
@@ -31,6 +32,7 @@ export async function charactersWithLoad(ctx: Ctx): Promise<CharacterWithLoad[]>
        LEFT JOIN users u ON u.id = c.user_id
        LEFT JOIN inventory inv ON inv.character_id = c.id
        LEFT JOIN items i ON i.id = inv.item_id
+       ${campaignValues('c.campaign_id')}
       WHERE c.campaign_id = ?
       GROUP BY c.id, c.campaign_id, c.user_id, c.name, c.class_label, c.coin_cp, c.carry_capacity, c.created_at, u.username
       ORDER BY c.name`,

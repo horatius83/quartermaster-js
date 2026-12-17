@@ -679,10 +679,12 @@ describe('the loot box', () => {
   });
 
   it('keeps looted items in the catalog while they wait, and lets them go once handed out', async () => {
+    // Only the campaign's own items can be deleted: the template's stay for every campaign.
+    await t.conn.run('UPDATE items SET owner_campaign_id = 1 WHERE id = ?', [potion]);
     await dm.get('/dm/catalog');
     let res = await hxPost(dm, `/dm/catalog/${potion}/delete`);
     expect(JSON.parse(res.headers['hx-trigger']!)['qm-toast'].items[0].message).toContain('loot still to hand out or the loot box');
-    const tooth = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Ogre tooth', 8, 0, 20)")).insertId;
+    const tooth = (await t.conn.run("INSERT INTO items (ruleset, owner_campaign_id, name, category_id, weight, price_cp) VALUES ('5e', 1, 'Ogre tooth', 8, 0, 20)")).insertId;
     const id = await haul('Ogre chest', 0, [[tooth, 1]], 'open');
     res = await hxPost(dm, `/dm/catalog/${tooth}/delete`);
     expect(JSON.parse(res.headers['hx-trigger']!)['qm-toast'].items[0].kind).toBe('error'); // still to hand out

@@ -206,18 +206,26 @@ test('the DM can accept the asking price after countering, and a counter-offer m
 });
 
 test('an item whose offers are all settled can still be deleted from the catalog', async ({ page }) => {
+  // Only the campaign's own items can be deleted, so the DM gives Bryn one first; the SRD's stay for every campaign.
+  await signInAsDm(page);
+  await page.goto(`/dm/inventory/${BRYN}`);
+  const give = page.locator('#give-form');
+  await give.getByLabel('Item', { exact: true }).fill('Light crossbow of Ash');
+  await give.getByRole('button', { name: 'Add to pack' }).click();
+  await expect(toasts(page)).toContainText('Gave 1 × Light crossbow of Ash to Bryn Ashvale.');
+
   await signIn(page, 'bryn');
-  await offer(page, 'Light crossbow', 1, '20 gp');
+  await offer(page, 'Light crossbow of Ash', 1, '20 gp');
 
   await signInAsDm(page);
   await page.goto('/dm/sales');
   await saleCard(page).getByRole('button', { name: 'Reject' }).click();
   await expect(saleCard(page).locator('.status')).toHaveText('Rejected');
   await page.goto(`/dm/inventory/${BRYN}`);
-  await page.locator('tbody tr', { hasText: 'Light crossbow' }).getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(page.locator('tbody tr', { hasText: 'Light crossbow' })).toHaveCount(0);
+  await page.locator('tbody tr', { hasText: 'Light crossbow of Ash' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.locator('tbody tr', { hasText: 'Light crossbow of Ash' })).toHaveCount(0);
 
-  await page.goto('/dm/catalog?q=Light+crossbow');
+  await page.goto('/dm/catalog?q=Light+crossbow+of+Ash');
   await page.locator('#catalog-body tr').first().getByRole('button', { name: 'Delete' }).click();
-  await expect(toasts(page)).toContainText('Deleted Light crossbow.');
+  await expect(toasts(page)).toContainText('Deleted Light crossbow of Ash.');
 });

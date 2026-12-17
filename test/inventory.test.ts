@@ -333,7 +333,7 @@ describe('catalog suggestions on the give form', () => {
     let res = await dm.get('/dm/catalog/details?item=rope%2C%20hempen%20(50%20feet)&for=give-item');
     expect(res.text).toContain('<textarea id="give-item-description" rows="3" readonly placeholder="The catalog has no description of Rope, hempen (50 feet)." data-found="1" data-name="Rope, hempen (50 feet)" data-price="1 gp" data-weight="10" data-category-id="5">Sturdy.</textarea>');
     res = await dm.get('/dm/catalog/details?item=Moonstone&for=give-item');
-    expect(res.text).toContain('placeholder="Not in the catalog yet. Adding it puts it in the catalog too, with this category, weight and value." data-found="0"');
+    expect(res.text).toContain('placeholder="Not in the catalog yet. Adding it puts it in this campaign’s catalog too, with this category, weight and value." data-found="0"');
     res = await dm.get('/dm/catalog/details?item=&for=%3Cscript%3E');
     expect(res.text).toContain('id="script-description"');
     expect(res.text).toContain('placeholder="Pick an item to read its description."');

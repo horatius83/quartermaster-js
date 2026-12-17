@@ -141,6 +141,20 @@ describe('the one-character-per-login key', () => {
   });
 });
 
+describe('the old one-name-per-system key on items', () => {
+  it('goes whatever it was called, so each campaign can have its own item of a name', async () => {
+    const env = await freshDatabase();
+    const { conn } = await start(env);
+    // As if the database had named it otherwise, so upgrade 021's DROP INDEX uq_items_ruleset_name missed it.
+    await conn.run('ALTER TABLE items ADD UNIQUE KEY ruleset (ruleset, name)');
+    const again = (await start(env)).conn;
+    const keys = await again.all<{ name: string }>(
+      "SELECT DISTINCT index_name AS name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'items' AND non_unique = 0 ORDER BY name",
+    );
+    expect(keys.map((k) => k.name).sort()).toEqual(['PRIMARY', 'uq_items_ruleset_owner_name']);
+  });
+});
+
 describe('importing an upgrade by hand', () => {
   // The ones whose comments say it's safe to repeat.
   it.each(['001-inventory-log', '005-item-tags', '008-sales', '010-requests', '014-loot', '016-on-sale', '020-pack-pins'])('%s can be repeated, keeping what’s there', async (name) => {
