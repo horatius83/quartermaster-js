@@ -59,6 +59,90 @@ export function inventoryRows(ctx: Ctx, characterId: number, categorySlug = ''):
   return ctx.db.all<StackRow>(sql, params);
 }
 
+/** The columns My pack can be sorted by: the item's name, its category, or the stack's weight. */
+export const PACK_SORTS = ['category', 'name', 'weight'] as const;
+export type PackSort = (typeof PACK_SORTS)[number];
+/** Which way: ascending is A to Z, the catalog's category order, and lightest first; descending the other way. */
+export const SORT_DIRS = ['asc', 'desc'] as const;
+export type SortDir = (typeof SORT_DIRS)[number];
+
+/** A stack in a pack, and whether its player pinned it. */
+export type PinnedStackRow = StackRow & { pinned: number };
+type SortableRow = PinnedStackRow & { category_order: number };
+
+// Names are compared in JS rather than SQL: SQLite's LOWER() and ordering only know ASCII, so "Élixir" came after "Zither".
+const byName = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+const nameOrder = (a: SortableRow, b: SortableRow) => byName.compare(a.name, b.name) || byName.compare(a.notes, b.notes);
+/** A stack's weight as the pack shows it, to 2 places, so stacks that both read "3 lb" tie however the floats came out. */
+const shownWeight = (r: SortableRow) => Math.round(Number(r.weight) * Number(r.quantity) * 100);
+/** Each column's ascending order, before the name, which breaks ties A to Z whichever way the column goes. */
+const COLUMN_ORDER: Record<PackSort, (a: SortableRow, b: SortableRow) => number> = {
+  name: nameOrder,
+  category: (a, b) => Number(a.category_order) - Number(b.category_order),
+  weight: (a, b) => shownWeight(a) - shownWeight(b),
+};
+
+/** A character's pack as My pack lists it: pinned stacks first, each part sorted the same way. */
+export async function packRows(ctx: Ctx, characterId: number, sort: PackSort = 'category', dir: SortDir = 'asc'): Promise<PinnedStackRow[]> {
+  const rows = await ctx.db.all<SortableRow>(
+    `SELECT inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight, i.price_cp, i.description,
+            cat.name AS category, cat.slug AS category_slug, cat.sort_order AS category_order,
+            CASE WHEN pp.item_id IS NULL THEN 0 ELSE 1 END AS pinned
+       FROM inventory inv
+       JOIN items i ON i.id = inv.item_id
+       JOIN categories cat ON cat.id = i.category_id
+       LEFT JOIN pack_pins pp ON pp.character_id = inv.character_id AND pp.item_id = inv.item_id AND pp.notes = inv.notes
+      WHERE inv.character_id = ?`,
+    [characterId],
+  );
+  const sign = dir === 'desc' ? -1 : 1;
+  const column = COLUMN_ORDER[sort];
+  return rows
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || sign * column(a, b) || nameOrder(a, b))
+    .map(({ category_order: _, ...r }) => r);
+}
+
+/** Unpin the item a pack stack holds, as its last one leaves the pack. Call before deleting the stack. */
+export async function unpinStack(ctx: Ctx, rowId: number): Promise<void> {
+  await ctx.db.run(
+    `DELETE FROM pack_pins
+      WHERE EXISTS (SELECT 1 FROM inventory inv
+                     WHERE inv.id = ? AND inv.character_id = pack_pins.character_id AND inv.item_id = pack_pins.item_id
+                       AND inv.notes = pack_pins.notes)`,
+    [rowId],
+  );
+}
+
+
+/** Whether a character pinned an item (with these notes) in their pack. */
+export async function isPinned(ctx: Ctx, characterId: number, itemId: number, notes: string): Promise<boolean> {
+  return (await ctx.db.val('SELECT 1 FROM pack_pins WHERE character_id = ? AND item_id = ? AND notes = ?', [characterId, itemId, notes])) != null;
+}
+
+/** Pin an item (with these notes) in a character's pack, if it isn't already. Call inside a transaction holding lockPack(). */
+async function addPin(ctx: Ctx, characterId: number, itemId: number, notes: string): Promise<void> {
+  if (await isPinned(ctx, characterId, itemId, notes)) return;
+  await ctx.db.run('INSERT INTO pack_pins (character_id, item_id, notes) VALUES (?, ?, ?)', [characterId, itemId, notes]);
+}
+
+/**
+ * Pin a pack stack (from inventoryRow()) to the top of its pack, or unpin it. The pin names the item and notes, not the
+ * stack, so it outlasts the stack: used up and put back, it's still pinned. Under the pack's lock, so it can't pin a
+ * stack whose last one is leaving at the same time, and leave a pin with nothing to show it on.
+ */
+export function setPinned(ctx: Ctx, row: PackRow, pinned: boolean): Promise<void> {
+  const charId = Number(row.character_id);
+  return ctx.db.transaction(async () => {
+    await lockPack(ctx, Number(row.campaign_id), charId);
+    if (!pinned) {
+      await ctx.db.run('DELETE FROM pack_pins WHERE character_id = ? AND item_id = ? AND notes = ?', [charId, Number(row.item_id), row.notes]);
+      return;
+    }
+    await lockedStackQty(ctx, 'inventory', Number(row.id));
+    await addPin(ctx, charId, Number(row.item_id), row.notes);
+  });
+}
+
 /** One stack in a pack of the current campaign. Another campaign's reads as not found. */
 export async function inventoryRow(ctx: Ctx, rowId: number): Promise<PackRow | null> {
   return ctx.db.one<PackRow>(
@@ -187,11 +271,13 @@ export async function lockedStackQty(ctx: Ctx, table: StackTable, rowId: number)
 
 /**
  * Add `delta` (negative takes) to a stack in `table`, deleting it once it's empty. Returns how many it holds now. Pass
- * `held` when the stack is already locked; otherwise it's locked here. Call inside a transaction.
+ * `held` when the stack is already locked; otherwise it's locked here. Call inside a transaction. A pack stack's pin goes
+ * with its last one, unless `keepPin`: a player who uses up their last one with − may put some back, still pinned.
  */
-export async function stepStack(ctx: Ctx, table: StackTable, rowId: number, delta: number, held: number | null = null): Promise<number> {
+export async function stepStack(ctx: Ctx, table: StackTable, rowId: number, delta: number, held: number | null = null, keepPin = false): Promise<number> {
   const left = (held ?? (await lockedStackQty(ctx, table, rowId))) + delta;
   if (left <= 0) {
+    if (table === 'inventory' && !keepPin) await unpinStack(ctx, rowId);
     await ctx.db.run(`DELETE FROM ${table} WHERE id = ?`, [rowId]);
   } else {
     await ctx.db.run(`UPDATE ${table} SET quantity = ? WHERE id = ?`, [left, rowId]);
@@ -333,7 +419,7 @@ export function stepPack(ctx: Ctx, row: PackRow, delta: number, keepOffered = fa
         throw new UserError(free > 0 ? `You can use up to ${free} × ${row.name}.` : `All your ${row.name} are on offer to sell.`);
       }
     }
-    const left = await stepStack(ctx, 'inventory', id, delta, held);
+    const left = await stepStack(ctx, 'inventory', id, delta, held, keepOffered);
     await logInventory(ctx, Number(row.character_id), 'adjust', { item: row, qty: left - held, notes: row.notes });
     return left;
   });
@@ -423,11 +509,14 @@ export function unpackBundle(ctx: Ctx, row: PackRow): Promise<Landed> {
   return ctx.db.transaction(async () => {
     // Only locking reads until notOffered() has run (see there).
     await lockPack(ctx, Number(row.campaign_id), charId);
+    const pinned = await isPinned(ctx, charId, Number(row.item_id), row.notes);
     const bundles = await takeFromStack(ctx, 'inventory', Number(row.id), null, await notOffered(ctx, row));
     const landed = await addToInventory(ctx, charId, Number(row.item_id), bundles, row.notes);
     if (!landed.bundle) {
       throw new UserError(`${bundleOf(row)!.single} is a service in the catalog, so the ${row.name} can’t be unpacked.`);
     }
+    // A pinned bundle's pieces stay pinned.
+    if (pinned) await addPin(ctx, charId, landed.item_id, row.notes);
     await logInventory(ctx, charId, 'unpack', { item: row, qty: -bundles, notes: row.notes, detail: `Into ${landed.qty} × ${landed.name}` });
     await logInventory(ctx, charId, 'unpack', { item: landed, qty: landed.qty, notes: row.notes, detail: 'From ' + landed.bundle });
     return landed;

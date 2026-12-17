@@ -96,6 +96,7 @@ describe('setting an older campaign’s system', () => {
     await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Unused', 1, 1, 1)");
     await t.conn.run("INSERT INTO item_tags (item_id, tag) VALUES (?, 'gear')", [rope]);
     await t.conn.run('INSERT INTO inventory (character_id, item_id, quantity) VALUES (?, ?, 2)', [charId, rope]);
+    await t.conn.run('INSERT INTO pack_pins (character_id, item_id) VALUES (?, ?)', [charId, rope]);
 
     expect((await dm.get('/dm/campaigns')).text).toContain('Set your older campaigns’ systems.');
     const res = await dm.post('/dm/campaigns/1/ruleset', { ruleset: '3.5e' });
@@ -105,6 +106,8 @@ describe('setting an older campaign’s system', () => {
     const copy = await t.conn.one("SELECT id, weight, price_cp FROM items WHERE ruleset = '3.5e' AND name = 'Rope'");
     expect(copy).toMatchObject({ weight: 10, price_cp: 100 });
     expect(await t.conn.val('SELECT item_id FROM inventory')).toBe(copy!.id);
+    // Pins follow their items.
+    expect(await t.conn.val('SELECT item_id FROM pack_pins')).toBe(copy!.id);
     expect(await t.conn.val('SELECT tag FROM item_tags WHERE item_id = ?', [copy!.id])).toBe('gear');
     expect(await t.conn.val("SELECT COUNT(*) FROM items WHERE ruleset = '3.5e' AND name = 'Unused'")).toBe(0);
 

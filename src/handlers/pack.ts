@@ -11,18 +11,25 @@ import { characterById, otherPlayerCharacters, playerNames } from '../repo/chara
 import {
   carriedWeight,
   inventoryRow,
-  inventoryRows,
+  isPinned,
   offeredQuantities,
   otherPlayersPackRows,
+  PACK_SORTS,
+  packRows,
   packToPack,
   packToStash,
   partyStashRow,
   partyStashRows,
   putBackInPack,
+  setPinned,
+  SORT_DIRS,
   stackKey,
   stashToPack,
   stepPack,
   unpackBundle,
+  type PackSort,
+  type SortDir,
+  type PinnedStackRow,
   type StackRow,
 } from '../repo/inventory.js';
 import { MAX_SALE_CP, sharesPurse, spendableCp } from '../repo/purse.js';
@@ -33,7 +40,7 @@ import { packRow, packView, type PackStack } from '../views/player/pack.js';
 import { partyView } from '../views/player/party.js';
 
 /** Stacks with how many of each aren't on offer to sell. */
-async function withSellable(ctx: Ctx, charId: number, rows: StackRow[]): Promise<PackStack[]> {
+async function withSellable(ctx: Ctx, charId: number, rows: PinnedStackRow[]): Promise<PackStack[]> {
   const offered = await offeredQuantities(ctx, charId);
   return rows.map((r) => ({ ...r, sellable: Math.max(0, Number(r.quantity) - (offered.get(stackKey(Number(r.item_id), r.notes)) ?? 0)) }));
 }
@@ -43,15 +50,34 @@ async function otherPlayers(ctx: Ctx, charId: number) {
   return (await playerNames(ctx)).filter((c) => Number(c.id) !== charId);
 }
 
+/**
+ * How to sort the pack: as ?sort= and ?dir= ask (a column on its own goes descending), which is then remembered for the
+ * rest of the session, or as last chosen. To begin with, by category in the catalog's order.
+ */
+function packSort(ctx: Ctx): { sort: PackSort; dir: SortDir } {
+  const asked = ctx.getStr('sort');
+  if ((PACK_SORTS as readonly string[]).includes(asked)) {
+    const dir = ctx.getStr('dir');
+    ctx.session.pack_sort = asked as PackSort;
+    ctx.session.pack_dir = (SORT_DIRS as readonly string[]).includes(dir) ? (dir as SortDir) : 'desc';
+  }
+  const sort = ctx.session.pack_sort ?? 'category';
+  // A sort saved before there were directions went the way its column went then: weight heaviest first, the rest ascending.
+  return { sort, dir: ctx.session.pack_dir ?? (sort === 'weight' ? 'desc' : 'asc') };
+}
+
 export async function playerPack(ctx: Ctx): Promise<void> {
   const char = ctx.character;
   const charId = Number(char.id);
   const orders = await recentOrders(ctx, charId);
-  const rows = await withSellable(ctx, charId, await inventoryRows(ctx, charId));
+  const { sort, dir } = packSort(ctx);
+  const rows = await withSellable(ctx, charId, await packRows(ctx, charId, sort, dir));
   const shared = await sharesPurse(ctx);
   const view = packView(ctx, {
     char,
     rows,
+    sort,
+    dir,
     carried: await carriedWeight(ctx, charId),
     orders,
     offers: await openSalesOf(ctx, charId),
@@ -96,7 +122,8 @@ async function ownStack(ctx: Ctx, char: Character, rowId: number) {
 /** Answer − or + with the row as it is now and the new "Total carried". */
 async function packRowFragment(ctx: Ctx, char: Character, row: StackRow): Promise<never> {
   const charId = Number(char.id);
-  const [stack] = await withSellable(ctx, charId, [row]);
+  const pinned = (await isPinned(ctx, charId, Number(row.item_id), row.notes)) ? 1 : 0;
+  const [stack] = await withSellable(ctx, charId, [{ ...row, pinned }]);
   ctx.fragment(html`${packRow(ctx, stack!, await sharesPurse(ctx), await otherPlayers(ctx, charId))}${carriedTotal(char, await carriedWeight(ctx, charId))}`);
 }
 
@@ -119,11 +146,20 @@ export async function packPutBack(ctx: Ctx): Promise<void> {
   const itemId = ctx.postInt('item_id');
   const notes = ctx.postStr('notes');
   await ctx.orBack('/pack', () => putBackInPack(ctx, char, itemId, notes, qty));
-  const row = (await inventoryRows(ctx, Number(char.id))).find((r) => Number(r.item_id) === itemId && r.notes === notes);
+  const row = (await packRows(ctx, Number(char.id))).find((r) => Number(r.item_id) === itemId && r.notes === notes);
   if (!row) {
     backToPack(ctx, 'That item is no longer in your pack.', 'error');
   }
   await packRowFragment(ctx, char, row);
+}
+
+/** Pin a stack to the top of the pack, or unpin it. */
+export async function packPin(ctx: Ctx, rowId: number): Promise<void> {
+  const char = ctx.character;
+  const row = await ownStack(ctx, char, rowId);
+  const pin = ctx.postInt('pinned') === 1;
+  await ctx.orBack('/pack', () => setPinned(ctx, row, pin));
+  backToPack(ctx, pin ? `Pinned ${row.name} to the top of your pack.` : `Unpinned ${row.name}.`);
 }
 
 /** Open bundles, such as "Arrows (20)", that were put in the pack before bundles went in as their pieces. */

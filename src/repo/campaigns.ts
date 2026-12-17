@@ -161,6 +161,7 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
       }
       const move = [Number(copy.id), Number(item.id), id];
       await db.run('UPDATE inventory SET item_id = ? WHERE item_id = ? AND character_id IN (SELECT id FROM characters WHERE campaign_id = ?)', move);
+      await db.run('UPDATE pack_pins SET item_id = ? WHERE item_id = ? AND character_id IN (SELECT id FROM characters WHERE campaign_id = ?)', move);
       await db.run('UPDATE party_items SET item_id = ? WHERE item_id = ? AND campaign_id = ?', move);
       await db.run('UPDATE loot_items SET item_id = ? WHERE item_id = ? AND loot_id IN (SELECT id FROM loot WHERE campaign_id = ?)', move);
       await db.run('UPDATE loot_box SET item_id = ? WHERE item_id = ? AND campaign_id = ?', move);

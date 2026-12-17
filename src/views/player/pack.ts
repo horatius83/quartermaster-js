@@ -3,22 +3,25 @@
 // the whole page, except − / +, which redraw only their row.
 
 import type { Ctx } from '../../http/context.js';
-import { html, join, type Html } from '../../lib/html.js';
+import { html, join, raw, type Html } from '../../lib/html.js';
 import { coinParts, coins, numberFormat } from '../../lib/money.js';
 import { fmtWeight } from '../../lib/text.js';
 import type { CartDetail } from '../../repo/carts.js';
-import { bundleOf, type StackRow } from '../../repo/inventory.js';
+import { bundleOf, type PackSort, type PinnedStackRow, type SortDir, type StackRow } from '../../repo/inventory.js';
 import type { SaleRow } from '../../repo/sales.js';
 import type { Character } from '../../repo/types.js';
 import { categoryTag, stepper } from '../partials/common.js';
 import { carriedTotal, type NamedCharacter } from '../partials/pack.js';
 
 /** A stack in the pack, with how many of it aren't on offer to sell. */
-export type PackStack = StackRow & { sellable: number };
+export type PackStack = PinnedStackRow & { sellable: number };
 
 export interface PackView {
   char: Character;
   rows: PackStack[];
+  /** How the pack is sorted, and which way; pinned stacks come first whichever it is. */
+  sort: PackSort;
+  dir: SortDir;
   carried: number;
   orders: CartDetail[];
   offers: SaleRow[];
@@ -33,9 +36,34 @@ export interface PackView {
 const SALE_LABELS: Record<string, string> = { pending: 'Waiting on DM', countered: 'Counter-offer', sold: 'Sold', rejected: 'Rejected', declined: 'You declined' };
 const ORDER_LABELS: Record<string, string> = { submitted: 'Waiting on DM', approved: 'Approved', declined: 'Declined' };
 
-/** An item's name, notes and description, as the pack and stash tables show them. */
-function itemCell(r: StackRow): Html {
-  return html`<td><div class="item-name">${r.name}</div>${r.notes !== '' ? html`<div class="muted small">${r.notes}</div>` : ''}
+/** What each way of sorting puts first, for screen readers. */
+const SORT_WORDS: Record<PackSort, Record<SortDir, string>> = {
+  name: { asc: 'A to Z', desc: 'Z to A' },
+  category: { asc: 'in catalog order', desc: 'in reverse catalog order' },
+  weight: { asc: 'lightest first', desc: 'heaviest first' },
+};
+
+/** A push pin (decorative), filled in when pinned. */
+function iconPin(filled: boolean): Html {
+  return raw(
+    '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"' +
+      ` stroke-linejoin="round" fill="${filled ? 'currentColor' : 'none'}"><path d="M9 3h6M10 3v6l-3 4h10l-3-4V3z"/><path d="M12 13v8"/></svg>`,
+  );
+}
+
+/** The button that pins a stack to the top of the pack, or unpins it. */
+function pinButton(ctx: Ctx, r: PackStack): Html {
+  const pinned = Number(r.pinned) === 1;
+  return html`<form class="pin-form" method="post" action="${ctx.url(`/pack/${Number(r.id)}/pin`)}">
+                  ${ctx.csrfField()}<input type="hidden" name="pinned" value="${pinned ? 0 : 1}">
+                  <button class="pin-btn" type="submit" aria-pressed="${pinned ? 'true' : 'false'}" aria-label="Pin ${r.name} to the top" title="${pinned ? 'Unpin' : 'Pin to the top'}">${iconPin(pinned)}</button>
+                </form>`;
+}
+
+/** An item's name, notes and description, as the pack and stash tables show them, with a pin button in the pack. */
+function itemCell(r: StackRow, pin: Html | '' = ''): Html {
+  const name = html`<div class="item-name">${r.name}</div>`;
+  return html`<td>${pin !== '' ? html`<div class="item-line">${pin}${name}</div>` : name}${r.notes !== '' ? html`<div class="muted small">${r.notes}</div>` : ''}
                 ${
                   (r.description ?? '') !== ''
                     ? html`<details class="item-desc">
@@ -85,8 +113,8 @@ export function packRow(ctx: Ctx, r: PackStack, shared: boolean, others: NamedCh
   const sid = `sell-${id}`;
   const sellable = Number(r.sellable);
   // The id lets assets/app.js keep the description open when − / + draw the row again.
-  return html`<tr id="pack-row-${id}">
-              ${itemCell(r)}
+  return html`<tr id="pack-row-${id}"${Number(r.pinned) === 1 ? raw(' class="pinned"') : ''}>
+              ${itemCell(r, Number(r.quantity) > 0 ? pinButton(ctx, r) : '')}
               <td>${categoryTag(r.category, r.category_slug)}</td>
               ${qtyCell(ctx, r)}
               <td class="nowrap">${fmtWeight(Number(r.weight) * Number(r.quantity))}</td>
@@ -210,6 +238,17 @@ function saleItem(ctx: Ctx, s: SaleRow): Html {
           </li>`;
 }
 
+/**
+ * A column heading that sorts the pack by it: descending the first time, then the other way each time it's clicked
+ * again. The column it's sorted by has an arrow pointing the way it goes, and aria-sort.
+ */
+function sortHeader(ctx: Ctx, label: string, col: PackSort, p: PackView): Html {
+  const current = p.sort === col;
+  const next: SortDir = current && p.dir === 'desc' ? 'asc' : 'desc';
+  const arrow = current ? html`<span class="sort-arrow" aria-hidden="true">${p.dir === 'desc' ? '▼' : '▲'}</span>` : '';
+  return html`<th${current ? raw(` aria-sort="${p.dir === 'desc' ? 'descending' : 'ascending'}"`) : ''}><a class="sort-link${current ? ' sorted' : ''}" href="${ctx.url(`/pack?sort=${col}&dir=${next}`)}">${label}${arrow}<span class="visually-hidden">, sort ${SORT_WORDS[col][next]}</span></a></th>`;
+}
+
 export function packView(ctx: Ctx, p: PackView): Html {
   const { char, rows, shared, stash } = p;
   const c = coinParts(p.coin);
@@ -235,8 +274,12 @@ export function packView(ctx: Ctx, p: PackView): Html {
     }
 
     <div class="table-wrap">
-      <table class="ledger" style="min-width:640px">
-        <thead><tr><th>Item</th><th>Category</th><th>Qty</th><th>Weight</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+      <table class="ledger" id="pack" style="min-width:640px">
+        <thead><tr>${
+          rows.length > 1
+            ? html`${sortHeader(ctx, 'Item', 'name', p)}${sortHeader(ctx, 'Category', 'category', p)}<th>Qty</th>${sortHeader(ctx, 'Weight', 'weight', p)}`
+            : html`<th>Item</th><th>Category</th><th>Qty</th><th>Weight</th>`
+        }<th><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
           ${join(rows.map((r) => packRow(ctx, r, shared, p.others)))}
           ${rows.length ? '' : html`<tr><td colspan="5" class="empty">Your pack is empty.</td></tr>`}

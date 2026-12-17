@@ -34,6 +34,7 @@ export const UPGRADES: ReadonlyArray<readonly [name: string, probe: string]> = [
   ['017-pools', 'SELECT 1 FROM cart_pledges LIMIT 1'],
   ['018-multi-campaign', 'SELECT 1 FROM join_requests LIMIT 1'],
   ['019-open-packs', 'SELECT packs_open FROM campaigns LIMIT 1'],
+  ['020-pack-pins', 'SELECT 1 FROM pack_pins LIMIT 1'],
 ];
 
 /** A .sql file's statements: comment lines dropped, split on semicolons. */

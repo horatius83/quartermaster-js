@@ -10,6 +10,7 @@ export function packRouter(): Router {
     r.get('/party', playerOnly, pack.playerParty);
     r.post('/pack/put-back', playerOnly, pack.packPutBack);
     r.post('/pack/:id/qty', playerOnly, pack.packQty);
+    r.post('/pack/:id/pin', playerOnly, pack.packPin);
     r.post('/pack/:id/unpack', playerOnly, pack.packUnpack);
     r.post('/pack/:id/sell', playerOnly, pack.packSell);
     r.post('/pack/:id/stash', playerOnly, pack.packToParty);
