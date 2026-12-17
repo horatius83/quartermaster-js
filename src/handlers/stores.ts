@@ -161,7 +161,8 @@ export async function dmStoreUpdate(ctx: Ctx, storeId: number): Promise<void> {
 
 export async function dmStoreToggle(ctx: Ctx, storeId: number): Promise<void> {
   const store = await storeOr404(ctx, storeId);
-  const open = Number(store.is_open) === 1 ? 0 : 1;
+  // What the checkbox says now, not a flip, so a second tab showing it out of date can't undo the first.
+  const open = ctx.postStr('is_open', 1) === '1' ? 1 : 0;
   await setStoreOpen(ctx, storeId, open === 1);
   ctx.toast(open ? `${store.name} is open for business.` : `${store.name} is now hidden from players.`);
   ctx.fragment(storeSwitch(ctx, { ...store, is_open: open }));

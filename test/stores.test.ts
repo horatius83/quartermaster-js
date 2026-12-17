@@ -47,7 +47,7 @@ describe('the store list', () => {
     const page = await dm.follow(res);
     expect(toasts(page.text)).toContain('The Rusty Anvil is ready for stocking. It stays hidden from players until you open it.');
     expect(page.text).toContain('Smithy · 0 items · Hidden');
-    expect(page.text).toContain('aria-checked="false"');
+    expect(page.text).toMatch(/<input type="checkbox" id="store-open-box-\d+" name="is_open" value="1"\s/);
 
     const id = Number(/\/dm\/stores\/(\d+)$/.exec(res.headers.location!)![1]);
     const bad = await dm.post('/dm/stores', { name: '', kind: 'Tannery', from: String(id) });
@@ -72,12 +72,18 @@ describe('a store', () => {
     await dm.get(`/dm/stores/${store}`);
   });
 
-  it('opens and hides with its switch', async () => {
-    let res = await hxPost(dm, `/dm/stores/${store}/toggle`);
+  it('opens and hides with its checkbox', async () => {
+    let res = await hxPost(dm, `/dm/stores/${store}/toggle`, { is_open: '1' });
     expect(toastsOf(res)).toEqual([{ message: 'The Rusty Anvil is open for business.', kind: 'ok' }]);
-    expect(res.text).toContain('Open to players');
+    expect(res.text).toContain(`id="store-open-box-${store}" name="is_open" value="1" checked`);
+    expect(Number(await t.conn.val('SELECT is_open FROM stores'))).toBe(1);
+    // Ticked again from a page that was out of date: it stays open rather than flipping.
+    res = await hxPost(dm, `/dm/stores/${store}/toggle`, { is_open: '1' });
+    expect(Number(await t.conn.val('SELECT is_open FROM stores'))).toBe(1);
+    // A cleared checkbox sends nothing.
     res = await hxPost(dm, `/dm/stores/${store}/toggle`);
     expect(toastsOf(res)).toEqual([{ message: 'The Rusty Anvil is now hidden from players.', kind: 'ok' }]);
+    expect(res.text).not.toContain(' checked');
     expect(Number(await t.conn.val('SELECT is_open FROM stores'))).toBe(0);
   });
 

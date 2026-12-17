@@ -364,10 +364,6 @@ fieldset.box legend { font-size: 15px; color: var(--ink-soft); padding: 0 4px; }
 .check { display: flex; align-items: center; gap: 6px; min-height: 36px; }
 .check input { width: 18px; height: 18px; accent-color: var(--clay); }
 
-.switch { border-radius: 999px; }
-.switch[aria-checked="true"] { background: var(--moss); border-color: var(--moss); color: #fff; }
-.switch[aria-checked="false"] { background: var(--bark-soft); color: #3A2A1E; }
-
 .notice { padding: 8px 12px; border-radius: 6px; }
 .notice-ok { background: var(--ok-bg); color: var(--ok-ink); }
 .notice-warn { background: var(--warn-bg); color: var(--warn-ink); }
