@@ -1,9 +1,9 @@
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
-import { campaignById, campaignCount, campaignId, campaignInUse, campaigns, createCampaign, currentCampaign, deleteCampaign, isRuleset, lockOwnCampaign, ownerId, postedCampaignRuleset, renameCampaign, rulesetLabel, settleCampaignSystem, switchCampaign } from '../repo/campaigns.js';
+import { campaignById, campaignCount, setPacksOpen, campaignId, campaignInUse, campaigns, createCampaign, currentCampaign, deleteCampaign, isRuleset, lockOwnCampaign, ownerId, postedCampaignRuleset, renameCampaign, rulesetLabel, settleCampaignSystem, switchCampaign } from '../repo/campaigns.js';
 import { setSharedPurse } from '../repo/purse.js';
-import { campaignsView } from '../views/dm/campaigns.js';
+import { campaignsView, packsSwitch } from '../views/dm/campaigns.js';
 
 export async function dmCampaigns(ctx: Ctx): Promise<void> {
   const view = campaignsView(ctx, { campaigns: await campaigns(ctx), current: await currentCampaign(ctx) });
@@ -71,6 +71,22 @@ export async function dmCampaignPurse(ctx: Ctx, id: number): Promise<void> {
       ? `${campaign.name}’s party now shares one purse, holding ${coins(moved)}. Players can put items in the party stash from their packs.`
       : `${campaign.name}’s party has purses of their own again: ${coins(moved)} was split between them. Anything left in the party stash waits there for you to hand out.`,
   );
+  ctx.redirect('/dm/campaigns');
+}
+
+/** Let the players see each other's packs, on their Party page, or keep each pack to its own player again. */
+export async function dmCampaignPacks(ctx: Ctx, id: number): Promise<void> {
+  const open = ctx.postStr('open', 1) === '1';
+  const campaign = (await setPacksOpen(ctx, id, open)) ?? (await ctx.abort(404, 'No such campaign.'));
+  const message = open
+    ? `${campaign.name}’s players can now see each other’s packs, under Party.`
+    : `${campaign.name}’s players now see only their own packs.`;
+  if (ctx.isHtmx) {
+    // The switch on the Campaigns page flips in place.
+    ctx.toast(message);
+    ctx.fragment(packsSwitch(ctx, { ...campaign, packs_open: open ? 1 : 0 }));
+  }
+  ctx.flash(message);
   ctx.redirect('/dm/campaigns');
 }
 

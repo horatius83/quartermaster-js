@@ -4,7 +4,7 @@
 import { playerCharacter } from '../auth/guards.js';
 import { currentUser } from '../auth/session.js';
 import type { Ctx, Flash } from '../http/context.js';
-import { campaignNames, currentCampaign } from './campaigns.js';
+import { campaignNames, campaignPacksOpen, currentCampaign } from './campaigns.js';
 import { loginCharacters } from './characters.js';
 import { pendingJoinCount } from './joins.js';
 import { counteredSaleCount, openRequestCount, pendingCartCount, pendingSaleCount, unseenReplyCount } from './counts.js';
@@ -47,6 +47,8 @@ export type Shell =
         replies: number;
         coin: number;
         party: boolean;
+        /** Whether the DM lets the players see each other's packs. */
+        packsOpen: boolean;
       } | null;
     };
 
@@ -95,19 +97,21 @@ async function shell(ctx: Ctx): Promise<Shell> {
   if (!character) return { role: 'player', user, elsewhere, me: null };
   const id = Number(character.id);
   const party = await sharesPurse(ctx);
+  const campaign = await currentCampaign(ctx);
   return {
     role: 'player',
     user,
     elsewhere,
     me: {
       character,
-      campaign: (await currentCampaign(ctx))?.name ?? '',
+      campaign: campaign?.name ?? '',
       offers: await counteredSaleCount(ctx, id),
       loot: await lootUnanswered(ctx, id),
       asking: party ? null : await cartsAskingCount(ctx, id),
       replies: await unseenReplyCount(ctx, id),
       coin: await spendableCp(ctx, character),
       party,
+      packsOpen: campaignPacksOpen(campaign),
     },
   };
 }

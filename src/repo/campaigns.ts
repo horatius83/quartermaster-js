@@ -239,3 +239,21 @@ export function campaignOwners(ctx: Ctx): Promise<CampaignOwnerRow[]> {
 export async function otherCampaigns(ctx: Ctx): Promise<{ id: number; name: string; ruleset: string }[]> {
   return ctx.db.all('SELECT id, name, ruleset FROM campaigns WHERE owner_user_id = ? AND id <> ? ORDER BY name, id', [await ownerId(ctx), await campaignId(ctx)]);
 }
+
+/** Whether the campaign lets its players see each other's packs. */
+export function campaignPacksOpen(campaign: Pick<Campaign, 'packs_open'> | null): boolean {
+  return Number(campaign?.packs_open ?? 0) === 1;
+}
+
+/** Let one of this DM's campaigns' players see each other's packs, or stop. Returns the campaign, or null if it isn't theirs. */
+export async function setPacksOpen(ctx: Ctx, id: number, open: boolean): Promise<Campaign | null> {
+  const owner = await ownerId(ctx);
+  // Locked, so the admin handing the campaign to another DM can't land between the check and the change.
+  const campaign = await ctx.db.transaction(async () => {
+    const campaign = await lockOwnCampaign(ctx, id, owner);
+    if (campaign) await ctx.db.run('UPDATE campaigns SET packs_open = ? WHERE id = ?', [open ? 1 : 0, id]);
+    return campaign;
+  });
+  ctx.memo.delete('campaign');
+  return campaign;
+}

@@ -1,7 +1,10 @@
+import { randomInt } from 'node:crypto';
+import type { Param } from '../db/types.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { namedWithNotes, now } from '../lib/text.js';
-import { campaignId } from './campaigns.js';
+import { campaignId, campaignRuleset } from './campaigns.js';
+import { SERVICE_SLUG } from './items.js';
 import { lockCampaign } from './purse.js';
 import type { Campaign } from './types.js';
 
@@ -127,6 +130,9 @@ export const MAX_PRICE_PCT = 1000;
 
 /** The most a price column (a signed INT in MySQL) holds, in copper: some 21 million gp. */
 export const PRICE_CP_LIMIT = 2_147_483_647;
+
+/** The most a shelf line's stock count (a signed INT in MySQL) holds. */
+export const STOCK_QUANTITY_MAX = 2_147_483_647;
 
 /** The share of a store's prices a character pays there, in percent (100 unless the DM set another). */
 export async function pricePct(ctx: Ctx, storeId: number, characterId: number): Promise<number> {
@@ -488,6 +494,64 @@ export async function copyStore(
 /** A shelf line of `itemId` with these notes at a store, or null. */
 export function stockLineAt(ctx: Ctx, storeId: number, itemId: number, notes: string): Promise<{ id: number } | null> {
   return ctx.db.one<{ id: number }>('SELECT id FROM store_stock WHERE store_id = ? AND item_id = ? AND notes = ?', [storeId, itemId, notes]);
+}
+
+/** The most catalog items "Fill at random" puts on a shelf at once. */
+export const RANDOM_STOCK_MAX = 50;
+
+/**
+ * What "Fill at random" draws from: a category (null for any but services, which an "any" draw would otherwise scatter
+ * through every shop), a tag the item must carry ('' for any), and the lowest and highest catalog price (null for no limit).
+ */
+export interface RandomStockFilter {
+  categoryId: number | null;
+  tag: string;
+  minCp: number | null;
+  maxCp: number | null;
+}
+
+/** A catalog item a random fill can stock. */
+export interface StockCandidate {
+  id: number;
+  name: string;
+  price_cp: number;
+}
+
+/** The current campaign's system's items matching the filter that the store doesn't stock yet, under any notes. */
+export async function randomStockCandidates(ctx: Ctx, storeId: number, f: RandomStockFilter): Promise<StockCandidate[]> {
+  let sql = `SELECT i.id, i.name, i.price_cp FROM items i JOIN categories cat ON cat.id = i.category_id
+              WHERE i.ruleset = ? AND NOT EXISTS (SELECT 1 FROM store_stock st WHERE st.store_id = ? AND st.item_id = i.id)`;
+  const params: Param[] = [await campaignRuleset(ctx), storeId];
+  if (f.categoryId !== null) {
+    sql += ' AND i.category_id = ?';
+    params.push(f.categoryId);
+  } else {
+    sql += ' AND cat.slug <> ?';
+    params.push(SERVICE_SLUG);
+  }
+  if (f.tag !== '') {
+    sql += ' AND EXISTS (SELECT 1 FROM item_tags t WHERE t.item_id = i.id AND t.tag = ?)';
+    params.push(f.tag);
+  }
+  if (f.minCp !== null) {
+    sql += ' AND i.price_cp >= ?';
+    params.push(f.minCp);
+  }
+  if (f.maxCp !== null) {
+    sql += ' AND i.price_cp <= ?';
+    params.push(f.maxCp);
+  }
+  return ctx.db.all<StockCandidate>(sql + ' ORDER BY i.id', params);
+}
+
+/** Up to `count` of `rows`, picked at random, each at most once. */
+export function pickRandom<T>(rows: readonly T[], count: number): T[] {
+  const pool = [...rows];
+  const picked: T[] = [];
+  while (picked.length < count && pool.length) {
+    picked.push(pool.splice(randomInt(pool.length), 1)[0]!);
+  }
+  return picked;
 }
 
 /** Put a new line on a store's shelf; `quantity` null is unlimited. */

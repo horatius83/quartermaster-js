@@ -1,10 +1,25 @@
 import type { Ctx } from '../../http/context.js';
 import { attr, html, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
-import { CAMPAIGN_RULESETS, rulesetLabel } from '../../repo/campaigns.js';
+import { CAMPAIGN_RULESETS, campaignPacksOpen, rulesetLabel } from '../../repo/campaigns.js';
 import { campaignSharesPurse } from '../../repo/purse.js';
 import type { Campaign, CampaignSummary } from '../../repo/types.js';
 import { rulesetOptions } from '../auth.js';
+
+/**
+ * The checkbox that lets a campaign's players see each other's packs. With htmx, ticking or clearing it saves straight
+ * away and the form is drawn again, its checkbox keeping keyboard focus by its id. Without JavaScript the form has a
+ * Save button instead.
+ */
+export function packsSwitch(ctx: Ctx, campaign: Pick<Campaign, 'id' | 'packs_open'>): Html {
+  const id = Number(campaign.id);
+  const url = ctx.url(`/dm/campaigns/${id}/packs`);
+  return html`<form class="small" method="post" action="${url}" hx-post="${url}" hx-trigger="change" hx-target="this" hx-swap="outerHTML">
+  ${ctx.csrfField()}
+  <label class="check" for="packs-open-${id}"><input type="checkbox" id="packs-open-${id}" name="open" value="1"${attr('checked', campaignPacksOpen(campaign))}> Players see each other’s packs</label>
+  <noscript><button class="link-btn" type="submit">Save</button></noscript>
+</form>`;
+}
 
 function campaignRow(ctx: Ctx, c: CampaignSummary, current: Campaign | null, count: number): Html {
   const id = Number(c.id);
@@ -53,6 +68,7 @@ function campaignRow(ctx: Ctx, c: CampaignSummary, current: Campaign | null, cou
                   <button class="link-btn" type="submit">Share one purse</button>`
                 }
               </form>
+              ${packsSwitch(ctx, c)}
             </td>
             <td class="nowrap">${Number(c.store_count)}</td>
             <td class="nowrap muted">${c.created_at.slice(0, 10)}</td>
@@ -115,6 +131,7 @@ export function campaignsView(ctx: Ctx, opts: { campaigns: CampaignSummary[]; cu
     </table>
   </div>
   <p class="muted small" style="margin:0">A new campaign’s system can’t be changed. A campaign can be deleted once its characters, stores and party stash are gone, so if you pick the wrong system, start another and delete the empty one.</p>
+  <p class="muted small" style="margin:0">Letting players see each other’s packs adds a Party page to their top bar, listing what each of the other players carries. They can look, not change anything; their coin stays private unless the party shares a purse.</p>
   <p class="muted small" style="margin:0">A shared party purse pools everyone’s coin: carts are paid from it, sales are paid into it, and players can put items from their packs in the party stash for anyone to take. Stopping splits the purse evenly between the party.</p>
 </main>`;
 }

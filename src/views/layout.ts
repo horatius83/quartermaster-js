@@ -91,6 +91,7 @@ function playerShell(ctx: Ctx, data: Extract<Shell, { role: 'player' }>, nav: Na
           me
             ? html`${nav('shop', '/shop', 'Shops')}
         ${nav('pack', '/pack', 'My pack', offers)}
+        ${me.packsOpen ? nav('party', '/party', 'Party') : ''}
         ${pools ? nav('chip-in', '/chip-in', 'Chip in', asking) : ''}
         ${nav('loot', '/loot', 'Loot', loot)}
         ${nav('history', '/history', 'History')}

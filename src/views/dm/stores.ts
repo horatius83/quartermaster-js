@@ -3,7 +3,7 @@ import { attr, html, join, raw, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
 import { namedWithNotes } from '../../lib/text.js';
 import { rulesetLabel } from '../../repo/campaigns.js';
-import { MAX_PRICE_PCT, STOCK_NOTES_MAX, type StockRow, type Store, type StoreSummary } from '../../repo/stores.js';
+import { MAX_PRICE_PCT, RANDOM_STOCK_MAX, STOCK_NOTES_MAX, type StockRow, type Store, type StoreSummary } from '../../repo/stores.js';
 import type { Category } from '../../repo/types.js';
 import { categoryTag } from '../partials/common.js';
 import { itemDetails, itemSuggest } from '../partials/items.js';
@@ -16,13 +16,15 @@ function oldStr(old: Old, key: string): string {
   return typeof v === 'string' ? v : '';
 }
 
-/** The button that opens a store to players or hides it. */
+/**
+ * The checkbox that opens a store to players or hides it. It sits inside the store's details form, so it saves itself
+ * when ticked or cleared, as the shelves' On sale checkbox does, and is drawn again with its label; its id gives it
+ * keyboard focus back. A cleared checkbox sends no is_open, which hides the store.
+ */
 export function storeSwitch(ctx: Ctx, store: Pick<Store, 'id' | 'is_open'>): Html {
-  const open = Number(store.is_open) === 1;
-  return html`<button class="btn switch" type="button" role="switch" aria-checked="${open ? 'true' : 'false'}"
-  hx-post="${ctx.url(`/dm/stores/${Number(store.id)}/toggle`)}" hx-target="this" hx-swap="outerHTML">
-  ${open ? 'Open to players' : 'Hidden from players'}
-</button>`;
+  const id = Number(store.id);
+  return html`<label class="check" id="store-open-${id}" for="store-open-box-${id}"><input type="checkbox" id="store-open-box-${id}" name="is_open" value="1"${attr('checked', Number(store.is_open) === 1)}
+    hx-post="${ctx.url(`/dm/stores/${id}/toggle`)}" hx-trigger="change" hx-include="this" hx-target="#store-open-${id}" hx-swap="outerHTML"> Open to players</label>`;
 }
 
 /** Whether a shelf line is on sale, and its sale price once it is. */
@@ -122,6 +124,8 @@ export interface StoresPage {
   elsewhere: { id: number; name: string; ruleset: string }[];
   ruleset: string;
   categories: Category[];
+  /** Every tag in this system's catalog, for "Fill at random". */
+  tags: string[];
   old: Old;
 }
 
@@ -252,6 +256,33 @@ function storeDetail(ctx: Ctx, p: StoresPage, store: Store): Html {
         ${itemDetails('stock-item', null, '')}
       </div>
       <button class="btn btn-primary" type="submit">Add to shelf</button>
+    </form>
+
+    <form id="random-stock-form" class="card card-dashed form-row" aria-labelledby="random-stock-h"
+          hx-post="${ctx.url(`/dm/stores/${id}/stock/random`)}" hx-target="#stock-body" hx-swap="outerHTML">
+      <p id="random-stock-h" class="field" style="flex:1 1 100%;margin:0"><strong>Fill at random</strong>
+        <span class="muted small">Picks catalog items this store doesn’t stock yet, at their catalog prices.</span></p>
+      <label class="field mid">Type
+        <select name="category_id">
+          <option value="">Any (but services)</option>
+          ${join(p.categories.map((cat) => html`<option value="${Number(cat.id)}">${cat.name}</option>`))}
+        </select>
+      </label>
+      ${
+        p.tags.length
+          ? html`<label class="field mid">Tag
+        <select name="tag">
+          <option value="">Any tag</option>
+          ${join(p.tags.map((tag) => html`<option value="${tag}">${tag}</option>`))}
+        </select>
+      </label>`
+          : ''
+      }
+      <label class="field tiny">Cost from <input name="min_price" placeholder="0 gp"></label>
+      <label class="field tiny">Cost up to <input name="max_price" placeholder="any"></label>
+      <label class="field tiny">How many <input name="count" type="number" min="1" max="${RANDOM_STOCK_MAX}" step="1" value="5" required></label>
+      <label class="field tiny">In stock, each <input name="quantity" placeholder="∞"></label>
+      <button class="btn btn-ghost" type="submit">Fill shelves</button>
     </form>
 
     <p class="muted small" style="margin:0">Tick “On sale” to show something first in the shop. Give it a sale price too, or leave that blank to feature it at its usual price.</p>
