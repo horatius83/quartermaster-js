@@ -37,11 +37,18 @@ export const ITEM_COLUMNS = `i.id, i.ruleset, i.owner_campaign_id, i.name, i.cat
 
 /**
  * SQL for whether item `i` is in the catalog of the campaign whose id is the first ?, and of system ruleset (the
- * second): its own items, and the template's except where it has its own of that name. Takes both ids, as [id, id].
+ * second): its own items, and the template's except where it has its own of that name. Names compare as srdNameKey()
+ * does, so a DM's "Tinker's tools" hides the SRD's "Tinker’s tools". Takes both ids, as [id, id].
  */
 export function visibleTo(i = 'i'): string {
   return `${i}.ruleset = ? AND (${i}.owner_campaign_id = ? OR (${i}.owner_campaign_id = 0 AND NOT EXISTS (
-    SELECT 1 FROM items mine WHERE mine.ruleset = ${i}.ruleset AND mine.owner_campaign_id = ? AND mine.name = ${i}.name)))`;
+    SELECT 1 FROM items mine WHERE mine.ruleset = ${i}.ruleset AND mine.owner_campaign_id = ?
+       AND ${nameKeySql('mine.name')} = ${nameKeySql(`${i}.name`)})))`;
+}
+
+/** SQL for srdNameKey() of a name column. */
+function nameKeySql(column: string): string {
+  return `REPLACE(LOWER(${column}), '’', '''')`;
 }
 
 /** The parameters visibleTo() takes. */

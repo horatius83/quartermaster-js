@@ -170,11 +170,15 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
     }
     // The campaign's own items nothing holds go too, so its catalog keeps them; one whose name it already has an item
     // of there stays behind, as the name means that one now.
-    await db.run(
-      `UPDATE items SET ruleset = ? WHERE owner_campaign_id = ? AND ruleset = ?
-          AND NOT EXISTS (SELECT 1 FROM items there WHERE there.ruleset = ? AND there.owner_campaign_id = ? AND there.name = items.name)`,
-      [ruleset, id, campaign.ruleset, ruleset, id],
+    // (Picked first and moved one by one: MySQL won't UPDATE items with a subquery on items.)
+    const unused = await db.all<{ id: number }>(
+      `SELECT i.id FROM items i WHERE i.owner_campaign_id = ? AND i.ruleset = ?
+          AND NOT EXISTS (SELECT 1 FROM items there WHERE there.ruleset = ? AND there.owner_campaign_id = ? AND there.name = i.name)`,
+      [id, campaign.ruleset, ruleset, id],
     );
+    for (const { id: itemId } of unused) {
+      await db.run('UPDATE items SET ruleset = ? WHERE id = ?', [ruleset, Number(itemId)]);
+    }
   }
   await db.run('UPDATE campaigns SET ruleset = ?, ruleset_open = 0 WHERE id = ?', [ruleset, campaign.id]);
   return copied;

@@ -75,7 +75,11 @@ describe('the give form', () => {
       .insertId;
     await dm.get(`/dm/loot/${haul}`);
     // The add fails partway, as one refused by a haul closed in another tab meanwhile would.
-    await t.conn.run("CREATE TRIGGER refuse_loot BEFORE INSERT ON loot_items BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    await t.conn.run(
+      t.conn.driver === 'mysql'
+        ? "CREATE TRIGGER refuse_loot BEFORE INSERT ON loot_items FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'"
+        : "CREATE TRIGGER refuse_loot BEFORE INSERT ON loot_items BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
     await hxPost(dm, `/dm/loot/${haul}/add`, { item: 'Rope', quantity: '1', price: '50 gp', changed: 'price' });
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM campaign_items'))).toBe(0);
   });

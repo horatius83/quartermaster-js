@@ -103,7 +103,16 @@ export async function srdStaleCount(ctx: Ctx, ruleset: string, set: SrdSet): Pro
     return 0;
   }
   const [sql, params] = tidied;
-  return Number(await ctx.db.val(`SELECT COUNT(*) FROM items WHERE ruleset = ? AND description <> ${sql}`, [ruleset, ...params]));
+  // The catalog's own descriptions, and those campaigns changed (often by adding to the catalog's, sentence and all).
+  const own = Number(await ctx.db.val(`SELECT COUNT(*) FROM items WHERE ruleset = ? AND description <> ${sql}`, [ruleset, ...params]));
+  const changed = Number(
+    await ctx.db.val(
+      `SELECT COUNT(*) FROM campaign_items JOIN items i ON i.id = campaign_items.item_id
+        WHERE i.ruleset = ? AND campaign_items.description <> ${sql.replaceAll('description', 'campaign_items.description')}`,
+      [ruleset, ...params],
+    ),
+  );
+  return own + changed;
 }
 
 /** The items an earlier version of a system's data had in another set and that are in `set` now, by name key. */
@@ -254,6 +263,14 @@ export async function importSrd(ctx: Ctx, ruleset: string, set: SrdSet = 'gear')
     if (replace) {
       const [sql, params] = replace;
       tidied = (await ctx.db.run(`UPDATE items SET description = ${sql} WHERE ruleset = ? AND description <> ${sql}`, [...params, ruleset, ...params])).changes;
+      // Campaigns' own descriptions of the system's items too.
+      tidied += (
+        await ctx.db.run(
+          `UPDATE campaign_items SET description = ${sql}
+            WHERE description <> ${sql} AND item_id IN (SELECT id FROM items WHERE ruleset = ?)`,
+          [...params, ...params, ruleset],
+        )
+      ).changes;
     }
     const refiled = await refileSrdItems(ctx, ruleset, set, rows, categoryIds);
     return {

@@ -26,14 +26,18 @@ test('a short catalog has no pager', async ({ page }) => {
  * category change that takes a row out of the filter needs the campaign's own.
  */
 async function addTreasure(page: Page, count: number): Promise<void> {
+  // Posted straight from the page, as its form would, since typing in fifty-odd would take most of the test's time.
   const form = page.locator('#catalog-form');
+  const category = await form.getByLabel('Category').locator('option', { hasText: 'Treasure' }).getAttribute('value');
+  const csrf = JSON.parse((await page.locator('body').getAttribute('hx-headers'))!)['X-CSRF-Token'] as string;
   for (let i = 1; i <= count; i++) {
-    const name = `Gem ${String(i).padStart(2, '0')}`;
-    await form.getByLabel('New item').fill(name);
-    await form.getByLabel('Category').selectOption({ label: 'Treasure' });
-    await form.getByRole('button', { name: 'Add item' }).click();
-    await expect(toasts(page)).toContainText(`Added ${name} to the catalog.`);
+    const res = await page.request.post('/dm/catalog', {
+      form: { name: `Gem ${String(i).padStart(2, '0')}`, category_id: category!, weight: '0', price: '1 gp', description: '', tags: '' },
+      headers: { 'X-CSRF-Token': csrf, 'HX-Request': 'true' },
+    });
+    expect(res.ok()).toBe(true);
   }
+  await page.reload();
 }
 
 /** Add an item nothing uses, so it has a Delete button (everything in the demo is in use). */
