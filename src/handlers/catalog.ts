@@ -2,7 +2,7 @@ import { DbError } from '../db/index.js';
 import { headerJson, type Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { parsePrice } from '../lib/money.js';
-import { charLength, filterTags, parseTags } from '../lib/text.js';
+import { charLength, clip, filterTags, parseTags } from '../lib/text.js';
 import { campaignId, campaignRuleset, currentCampaign, rulesetLabel } from '../repo/campaigns.js';
 import { catalogItem, catalogPage, catalogRows, deleteItem, renameOwnItem, suggestByCategory, suggestByName, type CatalogFilters } from '../repo/catalog.js';
 import { allTags, categories, categoryById, createItem, itemByName, MAX_TAG_LENGTH, resetCampaignValues, setCampaignTags, setCampaignValues, setItemTags } from '../repo/items.js';
@@ -10,6 +10,19 @@ import { SRD_RULESETS, srdStatus } from '../repo/srd.js';
 import { adminExists } from '../repo/users.js';
 import { catalogBody, catalogRow, catalogTagFilter, catalogView } from '../views/dm/catalog.js';
 import { itemDetails, suggestOptions } from '../views/partials/items.js';
+
+/**
+ * What's typed in an import line's item field (views/dm/inventory-import.ts). There's one to a line, named
+ * rows[n][item], and htmx sends the field under its own name.
+ */
+function importRowSearch(ctx: Ctx): string {
+  const rows = ctx.query.rows;
+  for (const row of rows && typeof rows === 'object' ? Object.values(rows) : []) {
+    const item = row && typeof row === 'object' ? (row as Record<string, unknown>).item : undefined;
+    if (typeof item === 'string') return clip(item.trim(), 150);
+  }
+  return '';
+}
 
 /**
  * Options for the item-name suggestion list on the give and stock forms (views/partials/items.ts). Typing searches the
@@ -29,7 +42,7 @@ export async function dmCatalogSuggest(ctx: Ctx): Promise<void> {
     const more = found.length > batch ? { offset: offset + batch, category: category.name } : undefined;
     ctx.fragment(suggestOptions(rows, { head, more }));
   }
-  const search = ctx.getStr('item', 150);
+  const search = ctx.getStr('item', 150) || importRowSearch(ctx);
   ctx.fragment(suggestOptions(search === '' ? [] : await suggestByName(ctx, search)));
 }
 

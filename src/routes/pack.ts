@@ -7,6 +7,7 @@ import { featureRouter } from '../http/router.js';
 export function packRouter(): Router {
   return featureRouter((r) => {
     r.get('/pack', playerOnly, pack.playerPack);
+    r.get('/pack/csv', playerOnly, pack.playerPackCsv);
     r.get('/party', playerOnly, pack.playerParty);
     r.post('/pack/put-back', playerOnly, pack.packPutBack);
     r.post('/pack/:id/qty', playerOnly, pack.packQty);

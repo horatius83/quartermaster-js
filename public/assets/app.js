@@ -124,7 +124,9 @@ function suggestParts(el) {
   return input && list ? { box, input, list, toggle: box.querySelector('.suggest-toggle') } : null;
 }
 const suggestOptions = (p) => p.list.querySelectorAll('[role="option"]');
-const suggestCategory = (p) => p.box.closest('form')?.querySelector('select[name="category_id"]') ?? null;
+// The Category field that goes with an item field: the form's, or on the import page (a field to a line) the line's.
+const suggestCategory = (p) =>
+  (p.box.closest('.suggest-scope') ?? p.box.closest('form'))?.querySelector('select[name="category_id"], select[data-suggest-category]') ?? null;
 
 function setSuggestActive(p, index) {
   const opts = suggestOptions(p);
@@ -203,6 +205,7 @@ function pickSuggestion(p, opt) {
   // below), except where the DM's own value already matches, which stays theirs. The pick also cancels a request the
   // typing had waiting (htmx keeps one delay per element), so nothing replaces this one.
   if (details) htmx.trigger(p.input, 'qm-item-changed', { pick: true });
+  noteImportChoice(p.input, opt.dataset.value);
   dismissSuggestions(p);
 }
 function requestBrowse(p, kind, offset) {
@@ -673,4 +676,36 @@ function initPageToasts() {
 document.addEventListener('DOMContentLoaded', initPageToasts);
 document.addEventListener('htmx:afterSettle', (evt) => {
   if (evt.target === document.body) initPageToasts();
+});
+
+// Importing a CSV file into a pack (src/views/dm/inventory-import.ts). A file chosen is read into the text box, which
+// is what's sent: the app's forms are urlencoded, so the file itself can't be.
+document.addEventListener('change', (evt) => {
+  const input = evt.target;
+  if (!input.matches?.('input[type="file"][data-csv-into]')) return;
+  const box = document.getElementById(input.dataset.csvInto);
+  const file = input.files?.[0];
+  if (!box || !file) return;
+  file.text().then(
+    (text) => {
+      box.value = text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    () => showToast('That file couldn’t be read. Paste its text instead.', 'error'),
+  );
+});
+
+// On the import's review page, say which catalog item a line will now use, once one is picked for it.
+function noteImportChoice(input, name) {
+  const status = input.closest('.import-row')?.querySelector('.import-status');
+  if (status) status.textContent = `Will use the catalog’s ${name}.`;
+}
+// "Did you mean" on a line not in the catalog: use that catalog item's name instead.
+document.addEventListener('click', (evt) => {
+  const button = evt.target.closest?.('[data-use-item]');
+  const input = button?.closest('.suggest-scope')?.querySelector('[role="combobox"]');
+  if (!input) return;
+  input.value = button.dataset.useItem;
+  noteImportChoice(input, button.dataset.useItem);
+  for (const b of button.parentElement.querySelectorAll('[data-use-item]')) b.setAttribute('aria-pressed', String(b === button));
 });

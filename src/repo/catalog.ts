@@ -158,6 +158,13 @@ export async function suggestByName(ctx: Ctx, search: string): Promise<SuggestRo
   ]);
 }
 
+/** Every item in the current campaign's catalog, as the suggestion list shows it. Looked up once per request. */
+export function allSuggestions(ctx: Ctx): Promise<SuggestRow[]> {
+  return ctx.remember('catalog-suggestions', async () =>
+    ctx.db.all<SuggestRow>(`${SUGGEST_SELECT} WHERE ${visibleTo()} ORDER BY i.name`, await suggestParams(ctx)),
+  );
+}
+
 /** Rename a campaign's own item, or put it in another category. Template items keep theirs. */
 export async function renameOwnItem(ctx: Ctx, id: number, name: string, categoryId: number): Promise<void> {
   await ctx.db.run('UPDATE items SET name = ?, category_id = ? WHERE id = ? AND owner_campaign_id = ?', [name, categoryId, id, await campaignId(ctx)]);

@@ -286,7 +286,14 @@ export function packView(ctx: Ctx, p: PackView): Html {
         </tbody>
       </table>
     </div>
-    ${carriedTotal(char, p.carried, true)}
+    <div class="row-between" style="flex-wrap:wrap;gap:8px">
+      ${
+        rows.length
+          ? html`<a class="small" href="${ctx.url('/pack/csv')}" download hx-boost="false">Export my pack as a CSV file</a>`
+          : html`<span></span>`
+      }
+      ${carriedTotal(char, p.carried, true)}
+    </div>
 
     ${
       shared

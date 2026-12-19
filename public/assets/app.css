@@ -297,7 +297,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.05; m
   border: 1.5px solid var(--ink-soft); border-radius: 999px;
   background: transparent; color: var(--ink);
 }
-.chip[aria-current="true"], .chip:has(input:checked) { background: var(--clay); border-color: var(--clay); color: #fff; }
+.chip[aria-current="true"], .chip[aria-pressed="true"], .chip:has(input:checked) { background: var(--clay); border-color: var(--clay); color: #fff; }
 .chip:has(input:focus-visible) { outline: 2px solid var(--clay); outline-offset: 2px; }
 label.chip { position: relative; }
 .chip-sm { min-height: 30px; font-size: 15px; }
@@ -488,3 +488,23 @@ tr.htmx-swapping, li.htmx-swapping, article.htmx-swapping { opacity: 0; transiti
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Importing a CSV file into a pack (src/views/dm/inventory-import.ts). */
+/* Each line is a block, not a table row: a scrolling table would cut off the suggestion list under its last line. */
+.import-list { list-style: none; margin: 0; padding: 0 18px; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--wobble); }
+.import-row {
+  display: grid; grid-template-columns: auto minmax(0, 3fr) 80px minmax(0, 2fr); gap: 8px 12px; align-items: start;
+  padding: 14px 0;
+}
+.import-row + .import-row { border-top: 1px dashed var(--rule); }
+.import-tick { padding-top: 34px; }
+.import-row .field input { width: 100%; min-width: 0; }
+.import-row .suggest-control input { border-radius: 6px; }
+.import-catalog { grid-column: 2 / -1; }
+@media (max-width: 640px) {
+  .import-row { grid-template-columns: auto 80px minmax(0, 1fr); }
+  .import-item { grid-column: 2 / -1; }
+  .import-qty { grid-column: 2; }
+}
+.import-problems { margin: 6px 0 0; padding-left: 18px; color: var(--clay-dark); }
+#import > summary::-webkit-details-marker { color: var(--clay); }

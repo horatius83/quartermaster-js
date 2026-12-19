@@ -418,7 +418,7 @@ export function packToPack(ctx: Ctx, row: PackRow, toId: number, qty: number | n
  * cart being approved holds both while it fills the pack, so a change that held only the stack, then wrote its entry,
  * could wait on the approval while the approval waited on the stack: a deadlock, which MySQL ends by failing one.
  */
-async function lockPack(ctx: Ctx, campaign: number, characterId: number): Promise<void> {
+export async function lockPack(ctx: Ctx, campaign: number, characterId: number): Promise<void> {
   await lockCampaign(ctx, campaign);
   await ctx.db.val('SELECT id FROM characters WHERE id = ?' + ctx.db.forUpdate, [characterId]);
 }
