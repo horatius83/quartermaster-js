@@ -116,6 +116,36 @@ describe('openDatabase', () => {
     expect(Number(await conn.val("SELECT COUNT(*) FROM categories WHERE slug = 'service'"))).toBe(1);
   });
 
+  it('rebuilds items for upgrade 021 without losing what points at them', async () => {
+    const file = tempFile();
+    await (await open(file)).close();
+    // A database as upgrade 020 left it: items without owners, and no campaign_items.
+    const old = new Sqlite(file);
+    old.pragma('foreign_keys = OFF');
+    old.exec(`
+      CREATE TABLE items_old (id INTEGER PRIMARY KEY AUTOINCREMENT, ruleset TEXT NOT NULL DEFAULT '5e', name TEXT NOT NULL COLLATE NOCASE,
+        category_id INTEGER NOT NULL REFERENCES categories(id), weight REAL NOT NULL DEFAULT 0, price_cp INTEGER NOT NULL DEFAULT 0,
+        description TEXT NULL, UNIQUE (ruleset, name));
+      DROP TABLE items;
+      ALTER TABLE items_old RENAME TO items;
+      DROP TABLE campaign_items;
+      INSERT OR IGNORE INTO campaigns (id, name, ruleset, created_at) VALUES (1, 'First', '5e', '2026-01-01 00:00:00');
+      INSERT INTO characters (campaign_id, name, created_at) VALUES (1, 'Bryn', '2026-01-01 00:00:00');
+      INSERT INTO items (id, name, category_id, weight, price_cp) VALUES (7, 'Trinket', 8, 1, 5), (9, 'Rope', 5, 10, 100);
+      DELETE FROM items WHERE id = 9;
+      INSERT INTO item_tags (item_id, tag) VALUES (7, 'odd');
+      INSERT INTO inventory (character_id, item_id, quantity, notes) VALUES (1, 7, 2, '');`);
+    old.close();
+    const conn = (await open(file)).connect();
+    expect(await conn.all('SELECT id, owner_campaign_id, name FROM items')).toEqual([{ id: 7, owner_campaign_id: 1, name: 'Trinket' }]);
+    expect(await conn.val('SELECT tag FROM item_tags WHERE item_id = 7')).toBe('odd');
+    expect(await conn.val('SELECT quantity FROM inventory WHERE item_id = 7')).toBe(2);
+    expect(await conn.val("SELECT seq FROM sqlite_sequence WHERE name = 'items'")).toBe(9);
+    // Two campaigns can now each have their own Trinket, but not two.
+    await conn.run("INSERT INTO items (ruleset, owner_campaign_id, name, category_id) VALUES ('5e', 2, 'Trinket', 8)");
+    await expect(conn.run("INSERT INTO items (ruleset, owner_campaign_id, name, category_id) VALUES ('5e', 1, 'trinket', 8)")).rejects.toThrow(/UNIQUE/);
+  });
+
   it('upgrades a database that already had a row pointing at nothing', async () => {
     const file = tempFile();
     await (await open(file)).close();

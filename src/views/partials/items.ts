@@ -76,8 +76,8 @@ export function itemDetails(id: string, item: Item | null, name: string): Html {
         ? 'Pick an item to read its description.'
         : id === 'give-item'
           ? // The give form adds to a pack or to the party stash, so this says neither.
-            'Not in the catalog yet. Adding it puts it in the catalog too, with this category, weight and value.'
-          : 'Not in the catalog yet. Stocking it adds it, with this category, weight and price.';
+            'Not in the catalog yet. Adding it puts it in this campaign’s catalog too, with this category, weight and value.'
+          : 'Not in the catalog yet. Stocking it adds it to this campaign’s catalog, with this category, weight and price.';
     data = raw(' data-found="0"');
   }
   return html`<label for="${id}-description">Description <span class="small">(from the catalog)</span></label>
@@ -97,7 +97,7 @@ export function giveForm(
   const { title, action, placeholder, button, categories, reloads = false } = opts;
   return html`<section class="card card-dashed card-stack" aria-labelledby="give-h">
   <h2 id="give-h" class="section-title" style="font-size:28px">${title}</h2>
-  <p class="muted small" style="margin:-6px 0 0">Category, weight and value are only used when the item isn’t in the catalog yet.</p>
+  <p class="muted small" style="margin:-6px 0 0">Weight and value come from the catalog. Change them for an item it has and they change for this campaign, everywhere the item is.</p>
   <form id="give-form" class="form-row" hx-post="${action}" ${raw(reloads ? 'hx-target="this" hx-swap="none"' : 'hx-target="#inv-body" hx-swap="outerHTML"')}>
     ${itemSuggest(ctx, { id: 'give-item', label: 'Item', placeholder })}
     <label class="field mid">Category

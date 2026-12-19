@@ -3,9 +3,9 @@ import { headerJson, type Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { parsePrice } from '../lib/money.js';
 import { charLength, clip, filterTags, parseTags } from '../lib/text.js';
-import { campaignRuleset, currentCampaign, rulesetLabel } from '../repo/campaigns.js';
-import { catalogItem, catalogPage, catalogRows, deleteItem, saveItem, suggestByCategory, suggestByName, type CatalogFilters } from '../repo/catalog.js';
-import { allTags, categories, categoryById, createItem, itemByName, MAX_TAG_LENGTH, setItemTags } from '../repo/items.js';
+import { campaignId, campaignRuleset, currentCampaign, rulesetLabel } from '../repo/campaigns.js';
+import { catalogItem, catalogPage, catalogRows, deleteItem, renameOwnItem, suggestByCategory, suggestByName, type CatalogFilters } from '../repo/catalog.js';
+import { allTags, categories, categoryById, createItem, itemByName, MAX_TAG_LENGTH, resetCampaignValues, setCampaignTags, setCampaignValues, setItemTags } from '../repo/items.js';
 import { SRD_RULESETS, srdStatus } from '../repo/srd.js';
 import { adminExists } from '../repo/users.js';
 import { catalogBody, catalogRow, catalogTagFilter, catalogView } from '../views/dm/catalog.js';
@@ -116,7 +116,7 @@ export async function dmCatalogCreate(ctx: Ctx): Promise<void> {
     ctx.htmxFail('Give the item a name.');
   }
   const ruleset = await campaignRuleset(ctx);
-  const taken = `“${name}” is already in the catalog for ${rulesetLabel(ruleset)}.`;
+  const taken = `“${name}” is already in this campaign’s catalog.`;
   if (await itemByName(ctx, name, ruleset)) {
     ctx.htmxFail(taken);
   }
@@ -128,7 +128,8 @@ export async function dmCatalogCreate(ctx: Ctx): Promise<void> {
   const tags = postedTags(ctx);
   try {
     await ctx.db.transaction(async () => {
-      const item = await createItem(ctx, ruleset, name, ctx.postInt('category_id'), ctx.postFloat('weight'), price ?? 0, ctx.postStr('description', 1000));
+      // A DM's own item is their campaign's alone.
+      const item = await createItem(ctx, ruleset, name, ctx.postInt('category_id'), ctx.postFloat('weight'), price ?? 0, ctx.postText('description', 1000), await campaignId(ctx));
       await setItemTags(ctx, Number(item.id), tags);
     });
   } catch (e) {
@@ -145,21 +146,28 @@ export async function dmCatalogCreate(ctx: Ctx): Promise<void> {
 
 export async function dmCatalogUpdate(ctx: Ctx, id: number): Promise<void> {
   const item = (await catalogItem(ctx, id)) ?? (await ctx.abort(404, 'No such item.'));
-  const name = ctx.postStr('name', 150) || item.name;
-  const clash = await itemByName(ctx, name, item.ruleset);
+  const campaign = await campaignId(ctx);
+  // A template item's name and category are every campaign's, so only the campaign's own items can change them.
+  const own = Number(item.owner_campaign_id) === campaign;
+  const name = own ? ctx.postStr('name', 150) || item.name : item.name;
+  const clash = own ? await itemByName(ctx, name, item.ruleset) : null;
   if (clash && Number(clash.id) !== id) {
-    ctx.htmxFail(`Another ${rulesetLabel(item.ruleset)} item is already called “${name}”.`);
+    ctx.htmxFail(`This campaign already has an item called “${name}”.`);
   }
   const price = parsePrice(ctx.postStr('price', 40)) ?? ctx.htmxFail(PRICE_FORMAT);
-  const catId = (await categoryById(ctx, ctx.postInt('category_id'))) ? ctx.postInt('category_id') : Number(item.category_id);
-  const description = ctx.postStr('description', 1000);
+  const catId = own && (await categoryById(ctx, ctx.postInt('category_id'))) ? ctx.postInt('category_id') : Number(item.category_id);
+  // As stored: a textarea sends its line breaks as \r\n, which would never match the template's.
+  const description = ctx.postText('description', 1000);
   // A row without the field (a tab opened before tags existed, say) leaves them alone.
   const tags = ctx.body.tags !== undefined ? postedTags(ctx) : item.tags;
   const tagsChanged = tags.join('\n') !== item.tags.join('\n');
   await ctx.db.transaction(async () => {
-    await saveItem(ctx, id, { name, categoryId: catId, weight: Math.max(0, ctx.postFloat('weight')), priceCp: price, description });
+    if (own) await renameOwnItem(ctx, id, name, catId);
+    // Price, weight and description are the campaign's own: a template item keeps the template's for everyone else.
+    await setCampaignValues(ctx, campaign, item, { weight: Math.max(0, ctx.postFloat('weight')), priceCp: price, description });
     if (tagsChanged) {
-      await setItemTags(ctx, id, tags);
+      // A template item's tags are the campaign's own too, so other campaigns' shops and filters don't change.
+      await setCampaignTags(ctx, campaign, item, tags);
     }
   });
   if (tagsChanged) {
@@ -176,8 +184,30 @@ export async function dmCatalogUpdate(ctx: Ctx, id: number): Promise<void> {
   ctx.fragment(catalogRow(ctx, row, await categories(ctx)));
 }
 
+/** Put a template item back to the template's price, weight, description and tags, for this campaign. */
+export async function dmCatalogReset(ctx: Ctx, id: number): Promise<void> {
+  const item = (await catalogItem(ctx, id)) ?? (await ctx.abort(404, 'No such item.'));
+  if (Number(item.owner_campaign_id) !== 0) {
+    ctx.htmxFail(`${item.name} is this campaign’s own item, so there’s no catalog version to go back to.`);
+  }
+  const campaign = await campaignId(ctx);
+  await ctx.db.transaction(() => resetCampaignValues(ctx, campaign, id));
+  // Its tags may have changed back.
+  refreshTagFilter(ctx);
+  ctx.toast(`${item.name} is back to the catalog’s price, weight, description and tags.`);
+  const row = (await catalogRows(ctx, postedFilters(ctx), id))[0];
+  if (!row) {
+    ctx.res.set('HX-Retarget', '#catalog-body');
+    await catalogRedraw(ctx);
+  }
+  ctx.fragment(catalogRow(ctx, row, await categories(ctx)));
+}
+
 export async function dmCatalogDelete(ctx: Ctx, id: number): Promise<void> {
   const item = (await catalogItem(ctx, id)) ?? (await ctx.abort(404, 'No such item.'));
+  if (Number(item.owner_campaign_id) !== (await campaignId(ctx))) {
+    ctx.htmxFail(`${item.name} is in the ${rulesetLabel(item.ruleset)} catalog every campaign starts from, so it can’t be deleted.`);
+  }
   if (Number(item.uses) > 0) {
     ctx.htmxFail(`${item.name} is in a pack, a party stash, a store, a cart, an open offer to sell, loot still to hand out or the loot box, so it can’t be deleted.`);
   }

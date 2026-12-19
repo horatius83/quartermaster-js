@@ -5,8 +5,7 @@ import type { Ctx } from '../http/context.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { coins, isNumeric, parsePrice } from '../lib/money.js';
 import { fmtDecimal2 } from '../lib/text.js';
-import { campaignRuleset } from './campaigns.js';
-import type { SuggestRow } from './catalog.js';
+import { allSuggestions, type SuggestRow } from './catalog.js';
 import type { StackRow } from './inventory.js';
 import type { Category } from './types.js';
 
@@ -141,33 +140,30 @@ function nameWords(name: string): string[] {
   return [...new Set(words)].slice(0, 6);
 }
 
+/** A name with only its letters and digits, lowercase, so "Long sword" and "Longsword" are the same. */
+const squash = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
 /**
  * Catalog items whose names share the most words with `name`, best first: what a name not in the catalog might have
- * meant, such as "Longsword" for "Long sword +1" or "Potion of Healing" for "Healing potions".
+ * meant, such as "Longsword" for "Long sword +1" or "Potion of Healing" for "Healing potions". The catalog is read and
+ * prepared once per request, as an import looks for matches for each of its lines.
  */
 export async function closeMatches(ctx: Ctx, name: string, limit = 5): Promise<SuggestRow[]> {
   const words = nameWords(name);
   if (words.length === 0) return [];
-  // LIKE is only the rough cut; each candidate is then scored by the words it holds. The joined form also catches
-  // "long sword" against "Longsword".
-  const patterns = [...words, words.join('')].map((w) => '%' + w.replace(/[!%_]/g, '!$&') + '%');
-  const rows = await ctx.db.all<SuggestRow>(
-    `SELECT i.name, i.weight, i.price_cp, i.category_id, cat.name AS category
-       FROM items i JOIN categories cat ON cat.id = i.category_id
-      WHERE i.ruleset = ? AND (${patterns.map(() => "i.name LIKE ? ESCAPE '!'").join(' OR ')})
-      LIMIT 300`,
-    [await campaignRuleset(ctx), ...patterns],
-  );
   const joined = words.join('');
-  const scored = rows.map((r) => {
-    const lower = r.name.toLowerCase();
-    const squashed = lower.replace(/[^\p{L}\p{N}]+/gu, '');
-    const hits = words.filter((w) => lower.includes(w)).length + (words.length > 1 && squashed.includes(joined) ? words.length : 0);
+  const catalog = await ctx.remember('catalog-match-names', async () =>
+    (await allSuggestions(ctx)).map((row) => ({ row, squashed: squash(row.name), words: nameWords(row.name).length })),
+  );
+  return catalog
+    .map((c) => ({
+      ...c,
+      // A name that holds all the words run together ("long sword" in "Longsword") beats one that only has them all.
+      hits: words.filter((w) => c.squashed.includes(w)).length + (words.length > 1 && c.squashed.includes(joined) ? 1 : 0),
+    }))
+    .filter((c) => c.hits > 0)
     // Of two with as many words in common, the one with fewer words of its own is the closer.
-    return { r, hits, extra: nameWords(r.name).length };
-  });
-  return scored
-    .sort((a, b) => b.hits - a.hits || a.extra - b.extra || a.r.name.localeCompare(b.r.name))
+    .sort((a, b) => b.hits - a.hits || a.words - b.words || a.row.name.localeCompare(b.row.name))
     .slice(0, limit)
-    .map((s) => s.r);
+    .map((c) => c.row);
 }

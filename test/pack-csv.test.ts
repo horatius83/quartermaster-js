@@ -112,6 +112,23 @@ describe('importing a CSV file into a pack', () => {
     expect(await pack()).toEqual([]);
   });
 
+  it('uses this campaign’s catalog: its own values and items, and not another campaign’s', async () => {
+    const sword = Number(await t.conn.val("SELECT id FROM items WHERE name = 'Longsword'"));
+    await t.conn.run('INSERT INTO campaign_items (campaign_id, item_id, price_cp) VALUES (1, ?, 2000)', [sword]);
+    await dm.post(`/dm/inventory/${bryn}/import/confirm`, rowsForm([{ item: 'Moon Lantern' }, { item: 'moon lantern', notes: 'lit' }]));
+    expect(await t.conn.val("SELECT owner_campaign_id FROM items WHERE name = 'Moon Lantern'")).toBe(1);
+    expect(await pack()).toEqual(['1 × Moon Lantern', '1 × Moon Lantern (lit)']);
+    expect((await dm.post(`/dm/inventory/${bryn}/import`, { csv: 'Item\nLongsword' })).text).toContain('Weapon · 20 gp · 3 lb');
+
+    await dm.post('/dm/campaigns', { name: 'Second' });
+    await dm.post('/dm/party', { name: 'Odo' });
+    const odo = Number(await t.conn.val("SELECT id FROM characters WHERE name = 'Odo'"));
+    const page = await dm.post(`/dm/inventory/${odo}/import`, { csv: 'Item\nMoon Lantern\nLong sword' });
+    expect(page.text).toContain('2 aren’t in the catalog.');
+    expect(page.text).not.toContain('data-use-item="Moon Lantern"');
+    expect(page.text).toMatch(/title="Weapon · 15 gp · 3 lb">Longsword</);
+  });
+
   it('searches the catalog from a line’s item field', async () => {
     const res = await dm.get('/dm/catalog/suggest?rows%5B3%5D%5Bitem%5D=potion');
     expect(res.text).toContain('data-value="Potion of Healing"');

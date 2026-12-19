@@ -5,7 +5,21 @@ import { currentUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { campaignId } from './campaigns.js';
-import { AMMUNITION_SLUG, categoryById, createItem, itemByName, SERVICE_SLUG, setItemTags, withItemTags } from './items.js';
+import {
+  AMMUNITION_SLUG,
+  campaignValues,
+  categoryById,
+  createItem,
+  ITEM_DESCRIPTION,
+  ITEM_PRICE,
+  ITEM_WEIGHT,
+  itemById,
+  itemByName,
+  SERVICE_SLUG,
+  setCampaignValues,
+  setItemTags,
+  withItemTags,
+} from './items.js';
 import { lastPackEntry, logInventory, logParty } from './log.js';
 import { lockCampaign } from './purse.js';
 import type { Item } from './types.js';
@@ -43,11 +57,12 @@ export const OPEN_SALE_STATUSES = "('pending','countered')";
 
 /** A character's pack, in category order, or only the stacks of one category. */
 export function inventoryRows(ctx: Ctx, characterId: number, categorySlug = ''): Promise<StackRow[]> {
-  let sql = `SELECT inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight, i.price_cp,
-                    i.description,
+  let sql = `SELECT inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp,
+                    ${ITEM_DESCRIPTION} AS description,
                     cat.name AS category, cat.slug AS category_slug
                FROM inventory inv
                JOIN items i ON i.id = inv.item_id
+               ${campaignValues('(SELECT campaign_id FROM characters WHERE id = inv.character_id)')}
                JOIN categories cat ON cat.id = i.category_id
               WHERE inv.character_id = ?`;
   const params: Param[] = [characterId];
@@ -85,11 +100,13 @@ const COLUMN_ORDER: Record<PackSort, (a: SortableRow, b: SortableRow) => number>
 /** A character's pack as My pack lists it: pinned stacks first, each part sorted the same way. */
 export async function packRows(ctx: Ctx, characterId: number, sort: PackSort = 'category', dir: SortDir = 'asc'): Promise<PinnedStackRow[]> {
   const rows = await ctx.db.all<SortableRow>(
-    `SELECT inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight, i.price_cp, i.description,
+    `SELECT inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp,
+            ${ITEM_DESCRIPTION} AS description,
             cat.name AS category, cat.slug AS category_slug, cat.sort_order AS category_order,
             CASE WHEN pp.item_id IS NULL THEN 0 ELSE 1 END AS pinned
        FROM inventory inv
        JOIN items i ON i.id = inv.item_id
+       ${campaignValues('(SELECT campaign_id FROM characters WHERE id = inv.character_id)')}
        JOIN categories cat ON cat.id = i.category_id
        LEFT JOIN pack_pins pp ON pp.character_id = inv.character_id AND pp.item_id = inv.item_id AND pp.notes = inv.notes
       WHERE inv.character_id = ?`,
@@ -146,10 +163,12 @@ export function setPinned(ctx: Ctx, row: PackRow, pinned: boolean): Promise<void
 /** One stack in a pack of the current campaign. Another campaign's reads as not found. */
 export async function inventoryRow(ctx: Ctx, rowId: number): Promise<PackRow | null> {
   return ctx.db.one<PackRow>(
-    `SELECT inv.id, inv.character_id, ch.campaign_id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight,
-            i.price_cp, i.description, cat.name AS category, cat.slug AS category_slug
+    `SELECT inv.id, inv.character_id, ch.campaign_id, inv.quantity, inv.notes, i.id AS item_id, i.name,
+            ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp, ${ITEM_DESCRIPTION} AS description,
+            cat.name AS category, cat.slug AS category_slug
        FROM inventory inv
        JOIN items i ON i.id = inv.item_id
+       ${campaignValues('(SELECT campaign_id FROM characters WHERE id = inv.character_id)')}
        JOIN categories cat ON cat.id = i.category_id
        JOIN characters ch ON ch.id = inv.character_id
       WHERE inv.id = ? AND ch.campaign_id = ?`,
@@ -161,8 +180,9 @@ export async function inventoryRow(ctx: Ctx, rowId: number): Promise<PackRow | n
 export async function carriedWeight(ctx: Ctx, characterId: number): Promise<number> {
   return Number(
     await ctx.db.val(
-      `SELECT COALESCE(SUM(i.weight * inv.quantity), 0)
+      `SELECT COALESCE(SUM(${ITEM_WEIGHT} * inv.quantity), 0)
          FROM inventory inv JOIN items i ON i.id = inv.item_id
+         ${campaignValues('(SELECT campaign_id FROM characters WHERE id = inv.character_id)')}
         WHERE inv.character_id = ?`,
       [characterId],
     ),
@@ -475,25 +495,46 @@ export function bundleOf(item: { name: string; category_slug: string }): { singl
 async function singleItem(ctx: Ctx, bundle: Item, single: string, size: number): Promise<Item | null> {
   const db = ctx.db;
   const usable = async (item: Item) => ((await categoryById(ctx, Number(item.category_id)))?.slug === SERVICE_SLUG ? null : item);
+  const share = (whole: number) => (whole > 0 ? Math.max(1, Math.round(whole / size)) : 0);
   const known = await itemByName(ctx, single, bundle.ruleset);
   if (known) {
-    return usable(known);
+    return usable(await withCampaignShare(ctx, bundle, known, share));
   }
-  const share = (whole: number) => (whole > 0 ? Math.max(1, Math.round(whole / size)) : 0);
   const weight = share(Number(bundle.weight) * 100) / 100;
   let item: Item;
   try {
-    item = await createItem(ctx, bundle.ruleset, single, Number(bundle.category_id), weight, share(Number(bundle.price_cp)), bundle.description ?? '');
+    // Into the catalog the bundle is in: the template, or the campaign's own.
+    const owner = Number(bundle.owner_campaign_id);
+    item = await createItem(ctx, bundle.ruleset, single, Number(bundle.category_id), weight, share(Number(bundle.price_cp)), bundle.description ?? '', owner);
   } catch (e) {
     if (!(e instanceof DbError && e.isDuplicate)) throw e;
     // Another campaign in the system added it just now. A locking read sees it, where MySQL's snapshot wouldn't.
-    const added = await db.one<Item>('SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND ruleset = ?' + db.forUpdate, [single, bundle.ruleset]);
+    const added = await db.one<Item>('SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND ruleset = ? AND owner_campaign_id = ?' + db.forUpdate, [
+      single,
+      bundle.ruleset,
+      Number(bundle.owner_campaign_id),
+    ]);
     if (!added) throw e;
     return usable(added);
   }
   const [tagged] = await withItemTags(ctx, [bundle]);
   await setItemTags(ctx, Number(item.id), tagged!.tags);
-  return item;
+  return withCampaignShare(ctx, bundle, item, share);
+}
+
+/**
+ * A template bundle's single piece (from singleItem()) as the current campaign sees it. A campaign that changed the
+ * bundle's price or weight gets its share of those for the piece too, the first time, unless it has its own for the
+ * piece already. Call inside a transaction.
+ */
+async function withCampaignShare(ctx: Ctx, bundle: Item, piece: Item, share: (whole: number) => number): Promise<Item> {
+  if (Number(bundle.owner_campaign_id) !== 0 || Number(piece.owner_campaign_id) !== 0) return piece;
+  const campaign = await campaignId(ctx);
+  const seen = await itemById(ctx, Number(bundle.id), campaign);
+  if (!seen || (Number(seen.weight) === Number(bundle.weight) && Number(seen.price_cp) === Number(bundle.price_cp))) return piece;
+  if (await ctx.db.val('SELECT 1 FROM campaign_items WHERE campaign_id = ? AND item_id = ?', [campaign, Number(piece.id)])) return piece;
+  await setCampaignValues(ctx, campaign, piece, { weight: share(Number(seen.weight) * 100) / 100, priceCp: share(Number(seen.price_cp)) });
+  return (await itemById(ctx, Number(piece.id), campaign))!;
 }
 
 /**
@@ -529,11 +570,12 @@ export function unpackBundle(ctx: Ctx, row: PackRow): Promise<Landed> {
  */
 export async function otherPlayersPackRows(ctx: Ctx, exceptId: number): Promise<Map<number, StackRow[]>> {
   const rows = await ctx.db.all<StackRow & { character_id: number }>(
-    `SELECT inv.character_id, inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, i.weight, i.price_cp,
-            i.description, cat.name AS category, cat.slug AS category_slug
+    `SELECT inv.character_id, inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight,
+            ${ITEM_PRICE} AS price_cp, ${ITEM_DESCRIPTION} AS description, cat.name AS category, cat.slug AS category_slug
        FROM inventory inv
        JOIN characters ch ON ch.id = inv.character_id
        JOIN items i ON i.id = inv.item_id
+       ${campaignValues('ch.campaign_id')}
        JOIN categories cat ON cat.id = i.category_id
       WHERE ch.campaign_id = ? AND ch.user_id IS NOT NULL AND ch.id <> ?
       ORDER BY cat.sort_order, i.name`,
@@ -550,10 +592,11 @@ export async function otherPlayersPackRows(ctx: Ctx, exceptId: number): Promise<
 /** The current campaign's party stash, with the columns inventoryRows() gives a pack. */
 export async function partyStashRows(ctx: Ctx): Promise<StackRow[]> {
   return ctx.db.all<StackRow>(
-    `SELECT pi.id, pi.quantity, pi.notes, i.id AS item_id, i.name, i.weight, i.price_cp, i.description,
-            cat.name AS category, cat.slug AS category_slug
+    `SELECT pi.id, pi.quantity, pi.notes, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp,
+            ${ITEM_DESCRIPTION} AS description, cat.name AS category, cat.slug AS category_slug
        FROM party_items pi
        JOIN items i ON i.id = pi.item_id
+       ${campaignValues('pi.campaign_id')}
        JOIN categories cat ON cat.id = i.category_id
       WHERE pi.campaign_id = ?
       ORDER BY cat.sort_order, i.name, pi.notes`,
@@ -564,10 +607,11 @@ export async function partyStashRows(ctx: Ctx): Promise<StackRow[]> {
 /** One stack in the current campaign's party stash. */
 export async function partyStashRow(ctx: Ctx, rowId: number): Promise<StashRow | null> {
   return ctx.db.one<StashRow>(
-    `SELECT pi.id, pi.campaign_id, pi.quantity, pi.notes, i.id AS item_id, i.name, i.weight, i.price_cp,
-            i.description, cat.name AS category, cat.slug AS category_slug
+    `SELECT pi.id, pi.campaign_id, pi.quantity, pi.notes, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight,
+            ${ITEM_PRICE} AS price_cp, ${ITEM_DESCRIPTION} AS description, cat.name AS category, cat.slug AS category_slug
        FROM party_items pi
        JOIN items i ON i.id = pi.item_id
+       ${campaignValues('pi.campaign_id')}
        JOIN categories cat ON cat.id = i.category_id
       WHERE pi.id = ? AND pi.campaign_id = ?`,
     [rowId, await campaignId(ctx)],

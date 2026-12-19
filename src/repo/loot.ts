@@ -18,6 +18,7 @@ import { coins } from '../lib/money.js';
 import { clip, now } from '../lib/text.js';
 import { campaignId } from './campaigns.js';
 import { addToInventory, asLanded, type StackRow } from './inventory.js';
+import { campaignValues, ITEM_DESCRIPTION, ITEM_PRICE, ITEM_WEIGHT } from './items.js';
 import { logInventory, logParty } from './log.js';
 import { campaignSharesPurse, lockCampaign, MAX_PURSE_CP } from './purse.js';
 import type { Campaign } from './types.js';
@@ -68,10 +69,12 @@ export const MAX_LOOT_CP = 1_000_000_000;
 export const PARTY_PURSE_DETAIL = 'the party purse';
 
 const LINE_SQL = `SELECT li.id, li.loot_id, li.quantity, li.notes, li.status, li.given_to, li.given_name,
-                         i.id AS item_id, i.name, i.weight, i.price_cp, i.description,
+                         i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp,
+                         ${ITEM_DESCRIPTION} AS description,
                          cat.name AS category, cat.slug AS category_slug
                     FROM loot_items li
                     JOIN items i ON i.id = li.item_id
+                    ${campaignValues('(SELECT campaign_id FROM loot WHERE id = li.loot_id)')}
                     JOIN categories cat ON cat.id = i.category_id`;
 
 // ---- Reading ---------------------------------------------------------------------------------------------------------
@@ -137,10 +140,12 @@ export async function lootLine(ctx: Ctx, lineId: number): Promise<LootLine | nul
 /** The current campaign's loot box, as the party stash lists its stacks. */
 export async function lootBoxRows(ctx: Ctx): Promise<StackRow[]> {
   return ctx.db.all<StackRow>(
-    `SELECT lb.id, lb.quantity, lb.notes, i.id AS item_id, i.name, i.weight, i.price_cp, i.description,
+    `SELECT lb.id, lb.quantity, lb.notes, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp,
+            ${ITEM_DESCRIPTION} AS description,
             cat.name AS category, cat.slug AS category_slug
        FROM loot_box lb
        JOIN items i ON i.id = lb.item_id
+       ${campaignValues('lb.campaign_id')}
        JOIN categories cat ON cat.id = i.category_id
       WHERE lb.campaign_id = ?
       ORDER BY cat.sort_order, i.name, lb.notes`,
@@ -341,8 +346,15 @@ async function lockOpenLine(ctx: Ctx, loot: Loot, lineId: number): Promise<OpenL
   return { ...line, quantity: Number(line.quantity) };
 }
 
-/** Add a stack to a draft or open haul. */
-export async function addLootLine(ctx: Ctx, lootId: number, itemId: number, qty: number, notes: string): Promise<Loot> {
+/** Add a stack to a draft or open haul, and do `alsoDo` in the same transaction, only if it's added. */
+export async function addLootLine(
+  ctx: Ctx,
+  lootId: number,
+  itemId: number,
+  qty: number,
+  notes: string,
+  alsoDo: () => Promise<void> = async () => {},
+): Promise<Loot> {
   return ctx.db.transaction(async () => {
     const [, loot] = await lockLoot(ctx, lootId, ['draft', 'open']);
     const same = await ctx.db.one<{ id: number }>("SELECT id FROM loot_items WHERE loot_id = ? AND item_id = ? AND notes = ? AND status = 'open'", [
@@ -356,6 +368,7 @@ export async function addLootLine(ctx: Ctx, lootId: number, itemId: number, qty:
       // Once the party can claim, a new stack stays apart, so nobody's claim covers more than they saw.
       await ctx.db.run("INSERT INTO loot_items (loot_id, item_id, quantity, notes, status) VALUES (?, ?, ?, ?, 'open')", [lootId, itemId, qty, notes]);
     }
+    await alsoDo();
     return loot;
   });
 }
@@ -700,10 +713,12 @@ export async function setClaim(
 /** A stack in the current campaign's loot box. */
 export async function lootBoxRow(ctx: Ctx, rowId: number): Promise<(StackRow & { campaign_id: number }) | null> {
   return ctx.db.one(
-    `SELECT lb.id, lb.campaign_id, lb.quantity, lb.notes, i.id AS item_id, i.name, i.weight, i.price_cp, i.description,
+    `SELECT lb.id, lb.campaign_id, lb.quantity, lb.notes, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp,
+            ${ITEM_DESCRIPTION} AS description,
             cat.name AS category, cat.slug AS category_slug
        FROM loot_box lb
        JOIN items i ON i.id = lb.item_id
+       ${campaignValues('lb.campaign_id')}
        JOIN categories cat ON cat.id = i.category_id
       WHERE lb.id = ? AND lb.campaign_id = ?`,
     [rowId, await campaignId(ctx)],
@@ -767,7 +782,8 @@ export async function sellLootBox(ctx: Ctx, rowIds: number[], split: SaleSplit):
   return ctx.db.transaction(async () => {
     const campaign = (await lockCampaign(ctx, await campaignId(ctx)))!;
     const rows = await ctx.db.all<{ id: number; quantity: number; notes: string; name: string; price_cp: number }>(
-      `SELECT lb.id, lb.quantity, lb.notes, i.name, i.price_cp FROM loot_box lb JOIN items i ON i.id = lb.item_id
+      `SELECT lb.id, lb.quantity, lb.notes, i.name, ${ITEM_PRICE} AS price_cp FROM loot_box lb JOIN items i ON i.id = lb.item_id
+              ${campaignValues('lb.campaign_id')}
         WHERE lb.campaign_id = ? AND lb.id IN (${rowIds.map(() => '?').join(', ')}) ORDER BY i.name` + ctx.db.forUpdate,
       [campaign.id, ...rowIds],
     );

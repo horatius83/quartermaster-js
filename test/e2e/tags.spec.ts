@@ -297,7 +297,7 @@ test.describe('DM', () => {
     await form.getByLabel('New item').fill('longbow');
     await form.getByLabel('Tags').fill('stolen');
     await form.getByRole('button', { name: 'Add item' }).click();
-    await expect(toasts(page)).toContainText('is already in the catalog for 5e.');
+    await expect(toasts(page)).toContainText('is already in this campaign’s catalog.');
     await page.reload();
     await expect(rowOf(page, 'Longbow').getByLabel('Tags')).toHaveValue('martial, ranged');
   });

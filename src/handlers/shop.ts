@@ -52,7 +52,7 @@ export async function shop(ctx: Ctx, storeId: number): Promise<void> {
   const tags = filterTags(ctx.query);
 
   // Only the lines this character sees, at what they pay here.
-  const stock = await withItemTags(ctx, await storeWares(ctx, storeId, Number(char.id)), 'item_id');
+  const stock = await withItemTags(ctx, await storeWares(ctx, storeId, Number(char.id)), 'item_id', Number(char.campaign_id));
   const inCategory = cat === '' ? stock : stock.filter((w) => w.category_slug === cat);
   const shown = havingTags(inCategory, tags);
 

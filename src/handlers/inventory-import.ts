@@ -157,10 +157,12 @@ export async function dmInventoryImportConfirm(ctx: Ctx, characterId: number): P
     let added = 0;
     let created = 0;
     for (const r of included) {
-      const item = r.found ?? (await itemByName(ctx, r.item, await campaignRuleset(ctx)));
-      if (!item) created++;
-      const it = item ?? (await findOrCreateItem(ctx, r.item, r.categoryId, r.weight === '' ? 0 : Number(r.weight), parsePrice(r.value) ?? 0));
-      const landed = await addToInventory(ctx, characterId, Number(it.id), Number(r.quantity), r.notes);
+      // Looked up again if it wasn't found: an earlier line of the file can have added it to the catalog.
+      const { item, created: isNew } = r.found
+        ? { item: r.found, created: false }
+        : await findOrCreateItem(ctx, r.item, r.categoryId, r.weight === '' ? 0 : Number(r.weight), parsePrice(r.value) ?? 0);
+      if (isNew) created++;
+      const landed = await addToInventory(ctx, characterId, Number(item.id), Number(r.quantity), r.notes);
       await logInventory(ctx, characterId, 'give', { item: landed, qty: landed.qty, notes: r.notes, detail: asLanded('From a CSV file', landed) });
       added += landed.qty;
     }

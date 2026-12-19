@@ -11,6 +11,7 @@ export function catalogRouter(): Router {
     r.get('/dm/catalog/suggest', dmOnly, catalog.dmCatalogSuggest);
     r.get('/dm/catalog/details', dmOnly, catalog.dmCatalogDetails);
     r.post('/dm/catalog/:id', dmOnly, catalog.dmCatalogUpdate);
+    r.post('/dm/catalog/:id/reset', dmOnly, catalog.dmCatalogReset);
     r.post('/dm/catalog/:id/delete', dmOnly, catalog.dmCatalogDelete);
   });
 }

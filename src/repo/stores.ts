@@ -4,9 +4,20 @@ import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { namedWithNotes, now } from '../lib/text.js';
 import { campaignId, campaignRuleset } from './campaigns.js';
-import { SERVICE_SLUG } from './items.js';
+import {
+  campaignValues,
+  carryItem,
+  HAS_TAG,
+  ITEM_COLUMNS,
+  ITEM_DESCRIPTION,
+  ITEM_PRICE,
+  ITEM_WEIGHT,
+  SERVICE_SLUG,
+  visibleParams,
+  visibleTo,
+} from './items.js';
 import { lockCampaign } from './purse.js';
-import type { Campaign } from './types.js';
+import type { Campaign, Item } from './types.js';
 
 export interface StoreSummary {
   id: number;
@@ -74,10 +85,11 @@ export const STOCK_SEEN_SQL = '(st.restricted = 0 OR EXISTS (SELECT 1 FROM stock
 /** A store's shelf lines as the DM sees them, each with who sees it (viewers). */
 export async function storeStockRows(ctx: Ctx, storeId: number): Promise<StockRow[]> {
   const rows = await ctx.db.all<StockRecord>(
-    `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, i.weight, i.description,
+    `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_DESCRIPTION} AS description,
             cat.name AS category, cat.slug AS category_slug, os.stock_id AS sale_id, os.sale_price_cp
        FROM store_stock st
        JOIN items i ON i.id = st.item_id
+       ${campaignValues('(SELECT campaign_id FROM stores WHERE id = st.store_id)')}
        JOIN categories cat ON cat.id = i.category_id
        ${SALE_JOIN}
       WHERE st.store_id = ?
@@ -99,10 +111,11 @@ export async function storeStockRows(ctx: Ctx, storeId: number): Promise<StockRo
 /** One shelf line in the current campaign, with viewers as storeStockRows() gives them. */
 export async function stockRow(ctx: Ctx, id: number): Promise<StockRow | null> {
   const record = await ctx.db.one<StockRecord>(
-    `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, i.weight,
+    `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight,
             cat.name AS category, cat.slug AS category_slug, os.stock_id AS sale_id, os.sale_price_cp
        FROM store_stock st
        JOIN items i ON i.id = st.item_id
+       ${campaignValues('(SELECT campaign_id FROM stores WHERE id = st.store_id)')}
        JOIN categories cat ON cat.id = i.category_id
        JOIN stores s ON s.id = st.store_id
        ${SALE_JOIN}
@@ -285,10 +298,11 @@ export interface Ware {
 export async function storeWares(ctx: Ctx, storeId: number, characterId: number): Promise<Ware[]> {
   const pct = await pricePct(ctx, storeId, characterId);
   const rows = await ctx.db.all<Omit<Ware, 'on_sale' | 'was_cp'> & { sale_id: number | null; sale_price_cp: number | null }>(
-    `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, i.weight, i.description,
+    `SELECT st.id, st.store_id, st.notes, st.price_cp, st.quantity, st.restricted, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_DESCRIPTION} AS description,
             cat.name AS category, cat.slug AS category_slug, os.stock_id AS sale_id, os.sale_price_cp
        FROM store_stock st
        JOIN items i ON i.id = st.item_id
+       ${campaignValues('(SELECT campaign_id FROM stores WHERE id = st.store_id)')}
        JOIN categories cat ON cat.id = i.category_id
        ${SALE_JOIN}
       WHERE st.store_id = ? AND ${STOCK_SEEN_SQL}
@@ -487,6 +501,17 @@ export async function copyStore(
         WHERE st.store_id = ? AND copy.store_id = ?`,
       [store.id, copyId],
     );
+    // This campaign's own items aren't in the other's catalog: the copy's shelves hold the other campaign's item of
+    // that name, or a copy of this one made its own.
+    const own = await ctx.db.all<Item>(
+      `SELECT DISTINCT ${ITEM_COLUMNS} FROM store_stock st JOIN items i ON i.id = st.item_id ${campaignValues('?')}
+        WHERE st.store_id = ? AND i.owner_campaign_id = ?`,
+      [fromId, copyId, fromId],
+    );
+    for (const item of own) {
+      const theirs = await carryItem(ctx, item, fromId, toId);
+      await ctx.db.run('UPDATE store_stock SET item_id = ? WHERE store_id = ? AND item_id = ?', [Number(theirs.id), copyId, Number(item.id)]);
+    }
   }
   return [target, sameSystem, lines];
 }
@@ -519,9 +544,10 @@ export interface StockCandidate {
 
 /** The current campaign's system's items matching the filter that the store doesn't stock yet, under any notes. */
 export async function randomStockCandidates(ctx: Ctx, storeId: number, f: RandomStockFilter): Promise<StockCandidate[]> {
-  let sql = `SELECT i.id, i.name, i.price_cp FROM items i JOIN categories cat ON cat.id = i.category_id
-              WHERE i.ruleset = ? AND NOT EXISTS (SELECT 1 FROM store_stock st WHERE st.store_id = ? AND st.item_id = i.id)`;
-  const params: Param[] = [await campaignRuleset(ctx), storeId];
+  const campaign = await campaignId(ctx);
+  let sql = `SELECT i.id, i.name, ${ITEM_PRICE} AS price_cp FROM items i ${campaignValues('?')} JOIN categories cat ON cat.id = i.category_id
+              WHERE ${visibleTo()} AND NOT EXISTS (SELECT 1 FROM store_stock st WHERE st.store_id = ? AND st.item_id = i.id)`;
+  const params: Param[] = [campaign, ...visibleParams(await campaignRuleset(ctx), campaign), storeId];
   if (f.categoryId !== null) {
     sql += ' AND i.category_id = ?';
     params.push(f.categoryId);
@@ -530,15 +556,15 @@ export async function randomStockCandidates(ctx: Ctx, storeId: number, f: Random
     params.push(SERVICE_SLUG);
   }
   if (f.tag !== '') {
-    sql += ' AND EXISTS (SELECT 1 FROM item_tags t WHERE t.item_id = i.id AND t.tag = ?)';
-    params.push(f.tag);
+    sql += ` AND ${HAS_TAG}`;
+    params.push(f.tag, f.tag);
   }
   if (f.minCp !== null) {
-    sql += ' AND i.price_cp >= ?';
+    sql += ` AND ${ITEM_PRICE} >= ?`;
     params.push(f.minCp);
   }
   if (f.maxCp !== null) {
-    sql += ' AND i.price_cp <= ?';
+    sql += ` AND ${ITEM_PRICE} <= ?`;
     params.push(f.maxCp);
   }
   return ctx.db.all<StockCandidate>(sql + ' ORDER BY i.id', params);
