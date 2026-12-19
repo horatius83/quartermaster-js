@@ -71,22 +71,26 @@ function importRowView(ctx: Ctx, r: ImportRow, categories: Category[]): Html {
   const idp = `imp-${r.key}`;
   const catName = (id: number) => categories.find((c) => Number(c.id) === id)?.name ?? '';
   const changed = r.item.toLowerCase() !== r.csvName.toLowerCase();
-  return html`<tr class="suggest-scope import-row" id="${idp}">
-  <td>
+  return html`<li class="suggest-scope import-row" id="${idp}">
+  <div class="import-tick">
     <input type="hidden" name="${f('include')}" value="0">
     <input type="checkbox" name="${f('include')}" value="1" aria-label="Add line ${r.line}: ${r.csvName}"${r.include ? raw(' checked') : ''}>
-  </td>
-  <td style="min-width:240px">
+  </div>
+  <div class="import-item">
     <input type="hidden" name="${f('line')}" value="${r.line}">
     <input type="hidden" name="${f('csv_name')}" value="${r.csvName}">
     <input type="hidden" name="${f('was_found')}" value="${r.found ? '1' : '0'}">
     ${itemSuggest(ctx, { id: idp, label: `Line ${r.line}`, placeholder: 'Search the catalog…', name: f('item'), value: r.item, browse: false })}
     ${changed ? html`<div class="muted small">The file says “${r.csvName}”.</div>` : ''}
     ${r.problems.length ? html`<ul class="import-problems small">${join(r.problems.map((p) => html`<li>${p}</li>`))}</ul>` : ''}
-  </td>
-  <td><input class="input-sm" name="${f('quantity')}" value="${r.quantity}" inputmode="numeric" aria-label="Quantity of ${r.csvName}" style="width:70px"></td>
-  <td><input class="input-sm" name="${f('notes')}" value="${r.notes}" maxlength="255" aria-label="Notes on ${r.csvName}" style="width:140px"></td>
-  <td style="min-width:260px">
+  </div>
+  <label class="field import-qty">Qty
+    <input name="${f('quantity')}" value="${r.quantity}" inputmode="numeric" aria-label="Quantity of ${r.csvName}">
+  </label>
+  <label class="field import-notes">Notes
+    <input name="${f('notes')}" value="${r.notes}" maxlength="255" aria-label="Notes on ${r.csvName}">
+  </label>
+  <div class="import-catalog">
     ${
       r.found
         ? html`<span class="status status-approved">In the catalog</span>
@@ -118,8 +122,8 @@ function importRowView(ctx: Ctx, r: ImportRow, categories: Category[]): Html {
       <input class="input-sm" name="${f('price')}" value="${r.value}" placeholder="15 gp" aria-label="Value of one ${r.item}" style="width:90px">
     </div>`
     }
-  </td>
-</tr>`;
+  </div>
+</li>`;
 }
 
 /** The import's lines, matched to the catalog, to check and fix before they go in the pack. */
@@ -149,16 +153,9 @@ export function importReviewView(ctx: Ctx, p: { char: Character; rows: ImportRow
 
   <form method="post" action="${ctx.url(`/dm/inventory/${id}/import/confirm`)}" class="card-stack">
     ${ctx.csrfField()}
-    <div class="table-wrap">
-      <table class="ledger import-table">
-        <thead>
-          <tr><th><span class="visually-hidden">Add</span></th><th>Item</th><th>Qty</th><th>Notes</th><th>Catalog</th></tr>
-        </thead>
-        <tbody>
-          ${join(p.rows.map((r) => importRowView(ctx, r, p.categories)))}
-        </tbody>
-      </table>
-    </div>
+    <ul class="import-list">
+      ${join(p.rows.map((r) => importRowView(ctx, r, p.categories)))}
+    </ul>
     <p class="muted small" style="margin:0">At most ${MAX_IMPORT_LINES} lines at a time. Changed a name? Check the names again to see what the catalog has.</p>
     <div class="form-row">
       <button class="btn btn-primary" type="submit" name="action" value="add">Add to ${p.char.name}’s pack</button>
