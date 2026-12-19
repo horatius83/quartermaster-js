@@ -2,18 +2,16 @@
 // columns, so a file exported from one pack can be imported into another.
 
 import type { Ctx } from '../http/context.js';
-import { parseCsv, toCsv } from '../lib/csv.js';
-import { coins, isNumeric, parsePrice } from '../lib/money.js';
+import { toCsv } from '../lib/csv.js';
+import { coins } from '../lib/money.js';
 import { fmtDecimal2 } from '../lib/text.js';
 import { allSuggestions, type SuggestRow } from './catalog.js';
+import { CATEGORY_COLUMN, categoryNamed, ITEM_COLUMN, parseImportPrice, parseWeight, PRICE_COLUMN, readCsvTable, WEIGHT_COLUMN, type CsvColumn } from './csv-import.js';
 import type { StackRow } from './inventory.js';
 import type { Category } from './types.js';
 
 /** The columns, in the order an export writes them and a file without a header row is read. */
 export const PACK_CSV_COLUMNS = ['Item', 'Quantity', 'Category', 'Weight each (lb)', 'Value each', 'Notes'] as const;
-
-/** The most lines one import may hold. */
-export const MAX_IMPORT_LINES = 500;
 
 /** The most of one thing a line may add. */
 export const MAX_IMPORT_QTY = 100_000;
@@ -26,20 +24,14 @@ export function packCsv(rows: readonly StackRow[]): string {
   ]);
 }
 
-type Column = 'item' | 'quantity' | 'category' | 'weight' | 'value' | 'notes';
-const POSITIONAL: Column[] = ['item', 'quantity', 'category', 'weight', 'value', 'notes'];
-
-/** Which column a header cell names, or null for one this doesn't read. */
-function headerColumn(cell: string): Column | null {
-  const h = cell.toLowerCase().replace(/[^a-z]/g, '');
-  if (['item', 'items', 'name', 'itemname'].includes(h)) return 'item';
-  if (['quantity', 'qty', 'count', 'amount', 'number', 'howmany'].includes(h)) return 'quantity';
-  if (['category', 'type', 'kind'].includes(h)) return 'category';
-  if (h.startsWith('weight') || h.startsWith('wt') || h === 'lb' || h === 'lbs') return 'weight';
-  if (h.startsWith('value') || h.startsWith('price') || h.startsWith('cost')) return 'value';
-  if (['notes', 'note', 'comment', 'comments'].includes(h)) return 'notes';
-  return null;
-}
+const COLUMNS: CsvColumn<'item' | 'quantity' | 'category' | 'weight' | 'price' | 'notes'>[] = [
+  ITEM_COLUMN,
+  { key: 'quantity', is: (h) => ['quantity', 'qty', 'count', 'amount', 'number', 'howmany'].includes(h) },
+  CATEGORY_COLUMN,
+  WEIGHT_COLUMN,
+  PRICE_COLUMN,
+  { key: 'notes', is: (h) => ['notes', 'note', 'comment', 'comments'].includes(h) },
+];
 
 /** A line of an import, as read from the file and before it's matched to the catalog. */
 export interface ImportLine {
@@ -57,41 +49,13 @@ export interface ImportLine {
   problems: string[];
 }
 
-/** Find a category by name or slug, singular or plural, any case. */
-function categoryNamed(categories: readonly Category[], text: string): Category | null {
-  const want = text.toLowerCase().replace(/s$/, '');
-  return categories.find((c) => [c.name.toLowerCase(), c.slug].some((n) => n.replace(/s$/, '') === want)) ?? null;
-}
-
 /**
- * Read the lines of an imported CSV file. A first row naming an Item (or Name) column is a header, and says which
- * column is which; otherwise the columns are taken in PACK_CSV_COLUMNS's order. Lines with no item are skipped. Throws
- * nothing: what can't be read is a problem on its line, or in `error` for the file as a whole.
+ * Read the lines of an imported CSV file (see readCsvTable). Throws nothing: what can't be read is a problem on its
+ * line, or in `error` for the file as a whole.
  */
 export function readPackCsv(text: string, categories: readonly Category[]): { lines: ImportLine[]; error: string | null } {
-  const records = parseCsv(text);
-  if (records.length === 0) return { lines: [], error: 'That file has nothing in it.' };
-
-  let columns = POSITIONAL as (Column | null)[];
-  const named = records[0]!.fields.map(headerColumn);
-  if (named.includes('item')) {
-    columns = named;
-    records.shift();
-  } else if (named.filter((c) => c !== null).length >= 2) {
-    return { lines: [], error: 'The first row looks like column names, but none is Item or Name, so there’s no telling which column holds the items.' };
-  }
-
-  const lines: ImportLine[] = [];
-  for (const { line, fields } of records) {
-    const cell = (col: Column) => {
-      const i = columns.indexOf(col);
-      return i >= 0 ? (fields[i] ?? '').trim() : '';
-    };
-    const name = cell('item').replace(/\s+/g, ' ');
-    if (name === '') continue;
-    if (lines.length === MAX_IMPORT_LINES) {
-      return { lines: [], error: `That file has more than ${MAX_IMPORT_LINES} items. Split it into smaller files.` };
-    }
+  const table = readCsvTable(text, COLUMNS);
+  const lines = table.lines.map(({ line, name, cell }): ImportLine => {
     const problems: string[] = [];
 
     let quantity = '1';
@@ -110,22 +74,29 @@ export function readPackCsv(text: string, categories: readonly Category[]): { li
       else problems.push(`There’s no “${cat}” category.`);
     }
 
-    let weight = cell('weight').replace(/\s*(lb|lbs|pounds?)\.?$/i, '');
-    if (weight !== '' && !(isNumeric(weight) && Number(weight) >= 0)) {
+    const pounds = parseWeight(cell('weight'));
+    if (pounds === null && cell('weight') !== '') {
       problems.push(`The weight “${cell('weight')}” isn’t a number of pounds.`);
-      weight = '';
     }
 
-    let value = cell('value').slice(0, 40);
-    if (value !== '' && parsePrice(value) === null) {
+    let value = cell('price').slice(0, 40);
+    if (value !== '' && parseImportPrice(value) === null) {
       problems.push(`The value “${value}” isn’t a price, like “15 gp” or “1 gp 5 sp”.`);
       value = '';
     }
 
-    lines.push({ line, name: name.slice(0, 150), quantity, notes: cell('notes').slice(0, 255), categoryId, weight, value, problems });
-  }
-  if (lines.length === 0) return { lines: [], error: 'No items in that file. Each line needs an item’s name.' };
-  return { lines, error: null };
+    return {
+      line,
+      name: name.slice(0, 150),
+      quantity,
+      notes: cell('notes').slice(0, 255),
+      categoryId,
+      weight: pounds === null ? '' : String(pounds),
+      value,
+      problems,
+    };
+  });
+  return { lines, error: table.error };
 }
 
 const STOP_WORDS = new Set(['of', 'the', 'and', 'with', 'for', 'from']);

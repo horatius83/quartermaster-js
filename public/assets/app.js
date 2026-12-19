@@ -678,7 +678,7 @@ document.addEventListener('htmx:afterSettle', (evt) => {
   if (evt.target === document.body) initPageToasts();
 });
 
-// Importing a CSV file into a pack (src/views/dm/inventory-import.ts). A file chosen is read into the text box, which
+// Importing a CSV file (csvFields in src/views/partials/csv.ts). A file chosen is read into the text box, which
 // is what's sent: the app's forms are urlencoded, so the file itself can't be.
 document.addEventListener('change', (evt) => {
   const input = evt.target;

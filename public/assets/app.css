@@ -489,7 +489,7 @@ tr.htmx-swapping, li.htmx-swapping, article.htmx-swapping { opacity: 0; transiti
   * { transition: none !important; }
 }
 
-/* Importing a CSV file into a pack (src/views/dm/inventory-import.ts). */
+/* Importing a CSV file into a pack or the catalog (inventory-import.ts and catalog-import.ts in src/views/dm). */
 /* Each line is a block, not a table row: a scrolling table would cut off the suggestion list under its last line. */
 .import-list { list-style: none; margin: 0; padding: 0 18px; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--wobble); }
 .import-row {
@@ -505,6 +505,16 @@ tr.htmx-swapping, li.htmx-swapping, article.htmx-swapping { opacity: 0; transiti
   .import-row { grid-template-columns: auto 80px minmax(0, 1fr); }
   .import-item { grid-column: 2 / -1; }
   .import-qty { grid-column: 2; }
+}
+/* A line of a catalog import, which is all fields: name, category, weight and price, then description and tags. */
+.import-row-catalog { grid-template-columns: auto minmax(0, 3fr) minmax(0, 2fr) 90px 120px; }
+.import-row-catalog .field select, .import-row-catalog .field textarea { width: 100%; min-width: 0; }
+.import-more { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 12px; align-items: start; }
+@media (max-width: 640px) {
+  .import-row-catalog { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); }
+  .import-row-catalog .import-category { grid-column: 2 / -1; }
+  .import-row-catalog .import-category + .field { grid-column: 2; }
+  .import-more { grid-template-columns: minmax(0, 1fr); }
 }
 .import-problems { margin: 6px 0 0; padding-left: 18px; color: var(--clay-dark); }
 #import > summary::-webkit-details-marker { color: var(--clay); }

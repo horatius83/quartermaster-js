@@ -4,6 +4,7 @@ import { coins } from '../../lib/money.js';
 import { fmtDecimal2, mergeTags } from '../../lib/text.js';
 import type { CatalogItem, CatalogPage } from '../../repo/catalog.js';
 import type { Category } from '../../repo/types.js';
+import { catalogImportForm } from './catalog-import.js';
 
 /** The fields and buttons of the catalog's rows and its page buttons, locked while the table redraws. */
 export const CATALOG_ROW_FIELDS = '#catalog-body input, #catalog-body textarea, #catalog-body select, #catalog-body button, #catalog-pager button';
@@ -184,6 +185,8 @@ ${
     <label class="field" style="flex:1 1 100%">Tags, separated by commas. Players see these in shops. <input name="tags" maxlength="255" placeholder="simple, ranged"></label>
     <button class="btn btn-primary" type="submit">Add item</button>
   </form>
+
+  ${catalogImportForm(ctx)}
 
   <div class="form-row" role="search">
     <label class="field grow">Search

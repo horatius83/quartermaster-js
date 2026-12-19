@@ -6,8 +6,10 @@ import { html, join, raw, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
 import { fmtWeight } from '../../lib/text.js';
 import type { SuggestRow } from '../../repo/catalog.js';
-import { MAX_IMPORT_LINES, PACK_CSV_COLUMNS } from '../../repo/pack-csv.js';
+import { MAX_IMPORT_LINES } from '../../repo/csv-import.js';
+import { PACK_CSV_COLUMNS } from '../../repo/pack-csv.js';
 import type { Category, Character, Item } from '../../repo/types.js';
+import { csvFields } from '../partials/csv.js';
 import { itemSuggest } from '../partials/items.js';
 
 /** A line of an import as the review page shows it, and as it posts it back. */
@@ -37,7 +39,7 @@ export interface ImportRow {
   problems: string[];
 }
 
-/** The form on a pack's page that takes a CSV file to import. assets/app.js reads a chosen file into the text box. */
+/** The form on a pack's page that takes a CSV file to import. */
 export function importForm(ctx: Ctx, char: Pick<Character, 'id' | 'name'>): Html {
   const id = Number(char.id);
   return html`<details class="card card-dashed card-stack" id="import">
@@ -49,12 +51,7 @@ export function importForm(ctx: Ctx, char: Pick<Character, 'id' | 'name'>): Html
   </p>
   <form class="card-stack" method="post" action="${ctx.url(`/dm/inventory/${id}/import`)}">
     ${ctx.csrfField()}
-    <label class="field">CSV file
-      <input type="file" accept=".csv,.txt,text/csv,text/plain" data-csv-into="import-csv">
-    </label>
-    <label class="field" for="import-csv">Or paste it here</label>
-    <textarea id="import-csv" name="csv" rows="5" required spellcheck="false" style="font-family:monospace"
-      placeholder="${'Item,Quantity,Notes\nLongsword,1,+1\nPotion of Healing,3,'}"></textarea>
+    ${csvFields('Item,Quantity,Notes\nLongsword,1,+1\nPotion of Healing,3,')}
     <div><button class="btn btn-primary" type="submit">Check the items</button></div>
   </form>
 </details>`;
