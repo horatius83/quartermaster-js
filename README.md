@@ -57,7 +57,7 @@ New in this app, with no PHP counterpart:
 ## Stack
 
 - **Express 5** on Node, written in **TypeScript** (compiled to `dist/` with `tsc`).
-- **htmx 2** and the original CSS and fonts, served from `public/assets`, with `app.js` (the few helpers alongside htmx) as an ES module.
+- **htmx 4** and the original CSS and fonts, served from `public/assets`, with `app.js` (the few helpers alongside htmx) as an ES module.
 - **Express's own Router**, one per feature area (`src/routes/`): `r.get('/dm/stores/:id', dmOnly, stores.dmStore)` and the like, with a small adapter that hands each handler the request's `Ctx`. Every route names its guard (`src/auth/guards.ts`: `anyone`, `signedIn`, `adminOnly`, `dmOnly`, `dmWithoutCampaign`, `playerLogin` or `playerOnly`), which runs before the handler and leaves the signed-in login and a player's character on the `Ctx` as `ctx.user` and `ctx.character` (the one in the campaign the player is playing; `playerLogin` lets in a player with none yet). `test/routes.test.ts` asks every route as each kind of login to check each has the right one.
 - **Views are typed functions**: each returns an `html` tagged template (`src/lib/html.ts`) that escapes every value it interpolates, as the PHP views' `e()` did. Markup from another template passes through untouched; `raw()` is for the few strings built by hand.
 - **MySQL/MariaDB** in production through `mysql2`, **SQLite** locally and in the tests through `better-sqlite3` (a dev dependency).

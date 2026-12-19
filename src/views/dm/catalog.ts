@@ -19,7 +19,7 @@ export const CATALOG_SAVE_INCLUDES = CATALOG_FILTERS + ', #catalog-page';
 export function catalogRow(ctx: Ctx, i: CatalogItem, categories: Category[]): Html {
   const id = Number(i.id);
   const u = ctx.url(`/dm/catalog/${id}`);
-  const attrs = html`hx-post="${u}" hx-trigger="change" hx-include="#cr-${id}, ${CATALOG_SAVE_INCLUDES}" hx-target="closest tr" hx-swap="outerHTML" hx-disabled-elt="#cr-${id} input, #cr-${id} textarea, #cr-${id} select"`;
+  const attrs = html`hx-post="${u}" hx-trigger="change" hx-include="#cr-${id}, ${CATALOG_SAVE_INCLUDES}" hx-target="closest tr" hx-swap="outerHTML" hx-disable="#cr-${id} input, #cr-${id} textarea, #cr-${id} select"`;
   const uses = Number(i.uses);
   // A template item (the SRD's, shared by every campaign of the system) keeps its name and category; its price, weight
   // and description can be this campaign's own, with the template's shown under them.
@@ -69,10 +69,10 @@ export function catalogRow(ctx: Ctx, i: CatalogItem, categories: Category[]): Ht
       // The id lets assets/app.js find this button again if saving this row replaces it while the delete waits.
       template
         ? Number(i.customized)
-          ? html`<button class="link-btn" id="creset-${id}" type="button" hx-post="${u}/reset" hx-include="${CATALOG_SAVE_INCLUDES}" hx-target="closest tr" hx-swap="outerHTML" hx-disabled-elt="#cr-${id} input, #cr-${id} textarea, #cr-${id} select, #cr-${id} button">Reset</button>`
+          ? html`<button class="link-btn" id="creset-${id}" type="button" hx-post="${u}/reset" hx-include="${CATALOG_SAVE_INCLUDES}" hx-target="closest tr" hx-swap="outerHTML" hx-disable="#cr-${id} input, #cr-${id} textarea, #cr-${id} select, #cr-${id} button">Reset</button>`
           : ''
         : uses === 0
-          ? html`<button class="link-btn danger" id="cdel-${id}" type="button" hx-post="${u}/delete" hx-include="${CATALOG_SAVE_INCLUDES}" hx-target="#catalog-body" hx-swap="outerHTML" hx-disabled-elt="${CATALOG_ROW_FIELDS}">Delete</button>`
+          ? html`<button class="link-btn danger" id="cdel-${id}" type="button" hx-post="${u}/delete" hx-include="${CATALOG_SAVE_INCLUDES}" hx-target="#catalog-body" hx-swap="outerHTML" hx-disable="${CATALOG_ROW_FIELDS}">Delete</button>`
           : ''
     }
   </td>
@@ -89,7 +89,7 @@ export function catalogRow(ctx: Ctx, i: CatalogItem, categories: Category[]): Ht
 export function catalogPager(ctx: Ctx, c: CatalogPage, oob: boolean): Html {
   // The ids let assets/app.js find a button again when a row save's redraw replaces the pager while a page change waits.
   const button = (id: string, to: number, label: string, enabled: boolean) =>
-    html`<button class="btn" id="${id}" type="button"${attr('disabled', !enabled)} hx-get="${ctx.url('/dm/catalog')}" hx-vals='{"page": ${to}}' hx-include="${CATALOG_FILTERS}" hx-target="#catalog-body" hx-swap="outerHTML show:.table-wrap:top" hx-push-url="true" hx-disabled-elt="${CATALOG_ROW_FIELDS}">${label}</button>`;
+    html`<button class="btn" id="${id}" type="button"${attr('disabled', !enabled)} hx-get="${ctx.url('/dm/catalog')}" hx-vals='{"page": ${to}}' hx-include="${CATALOG_FILTERS}" hx-target="#catalog-body" hx-swap="outerHTML show:top showTarget:.table-wrap" hx-push-url="true" hx-disable="${CATALOG_ROW_FIELDS}">${label}</button>`;
   return html`<div id="catalog-pager"${oob ? raw(' hx-swap-oob="true"') : ''}>
   ${
     c.pages > 1
@@ -120,10 +120,10 @@ ${oob ? catalogPager(ctx, c, true) : ''}`;
 export function catalogTagFilter(ctx: Ctx, inUse: string[], selected: string[]): Html {
   const options = mergeTags(inUse, selected);
   const u = ctx.url('/dm/catalog');
-  return html`<div id="tag-filter" style="flex:1 1 100%" hx-get="${u}" hx-trigger="qm-tags-changed from:body, change[target.dataset.unused&&!target.checked]" hx-target="this" hx-swap="outerHTML" hx-include="this">
+  return html`<div id="tag-filter" style="flex:1 1 100%" hx-get="${u}" hx-trigger="qm-tags-changed from:document, change[target.dataset.unused&&!target.checked]" hx-target="this" hx-swap="outerHTML" hx-include="this">
   ${
     options.length
-      ? html`<div class="chips" role="group" aria-label="Filter by tag" hx-get="${u}" hx-trigger="change" hx-target="#catalog-body" hx-swap="outerHTML" hx-include="#tag-filter, [name=q], #cat-filter" hx-push-url="true" hx-disabled-elt="${CATALOG_ROW_FIELDS}">
+      ? html`<div class="chips" role="group" aria-label="Filter by tag" hx-get="${u}" hx-trigger="change" hx-target="#catalog-body" hx-swap="outerHTML" hx-include="#tag-filter, [name=q], #cat-filter" hx-push-url="true" hx-disable="${CATALOG_ROW_FIELDS}">
     ${join(
       options.map(
         (tag) =>
@@ -151,14 +151,14 @@ export interface CatalogView {
 
 /**
  * The item catalog. A row posts all its fields whenever one changes, so a row showing old values would save them over
- * newer ones. To keep rows current: Back reloads from the server rather than a snapshot (hx-history), rows lock while
- * the table redraws (hx-disabled-elt, here and on each row while it saves), and redraws wait for saves (assets/app.js).
+ * newer ones. To keep rows current: Back fetches the page again (htmx keeps no snapshots), rows lock while
+ * the table redraws (hx-disable, here and on each row while it saves), and redraws wait for saves (assets/app.js).
  */
 export function catalogView(ctx: Ctx, p: CatalogView): Html {
-  const lockRows = html`hx-disabled-elt="${CATALOG_ROW_FIELDS}"`;
+  const lockRows = html`hx-disable="${CATALOG_ROW_FIELDS}"`;
   const catOptions = (selected: string | null, value: (c: Category) => string | number) =>
     join(p.categories.map((c) => html`<option value="${value(c)}"${attr('selected', selected !== null && selected === c.slug)}>${c.name}</option>`));
-  return html`<main class="main" hx-history="false">
+  return html`<main class="main">
   <header>
     <h1 class="page-title">Item catalog</h1>
     <p class="muted" style="margin:6px 0 0;max-width:640px">Every item that can sit in a pack or on a shelf in this campaign. The ${p.system} catalog every campaign starts from is a template: change an item’s price, weight or description here and only this campaign sees it, and Reset puts it back. Items you add, here or by typing a new name into the give or stock forms, are this campaign’s own.</p>
@@ -191,7 +191,7 @@ ${
   <div class="form-row" role="search">
     <label class="field grow">Search
       <input type="search" name="q" value="${p.search}" placeholder="Type to filter…"
-        hx-get="${ctx.url('/dm/catalog')}" hx-trigger="input changed delay:300ms, search" hx-target="#catalog-body" hx-swap="outerHTML" hx-include="#cat-filter, #tag-filter" hx-push-url="true" ${lockRows}>
+        hx-get="${ctx.url('/dm/catalog')}" hx-trigger="input delay:300ms, search" hx-target="#catalog-body" hx-swap="outerHTML" hx-include="#cat-filter, #tag-filter" hx-push-url="true" ${lockRows}>
     </label>
     <label class="field mid">Category
       <select id="cat-filter" name="cat" hx-get="${ctx.url('/dm/catalog')}" hx-trigger="change" hx-target="#catalog-body" hx-swap="outerHTML" hx-include="[name=q], #tag-filter" hx-push-url="true" ${lockRows}>

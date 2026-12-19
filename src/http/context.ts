@@ -56,6 +56,7 @@ export class Ctx {
    */
   readonly memo = new Map<string, unknown>();
   private toasts: Flash[] = [];
+  private triggers: Record<string, unknown> = {};
   private guardedUser: User | null = null;
   private guardedCharacter: Character | null = null;
 
@@ -139,10 +140,14 @@ export class Ctx {
     return this.req.get('HX-Boosted') !== undefined;
   }
 
-  /** The element htmx asked for, when it asked for just one (not a boosted full-page navigation). */
+  /**
+   * The id of the element htmx asked for, when it asked for just one (not a boosted full-page navigation). htmx sends it
+   * with its tag, as "tbody#inv-body".
+   */
   get htmxTarget(): string | null {
     if (!this.isHtmx || this.isBoosted) return null;
-    return this.req.get('HX-Target') ?? null;
+    const target = this.req.get('HX-Target');
+    return target === undefined ? null : target.slice(target.indexOf('#') + 1);
   }
 
   // ---- Responses --------------------------------------------------------------------------------------------------
@@ -252,10 +257,16 @@ export class Ctx {
     throw new Halt();
   }
 
+  /** Have htmx fire `event` on the page, with `detail`, once this response is swapped in. */
+  trigger(event: string, detail: unknown = true): void {
+    this.triggers[event] = detail;
+    this.res.set('HX-Trigger', headerJson(this.triggers));
+  }
+
   /** Queue a toast message for an htmx response (shown by assets/app.js). */
   toast(message: string, kind: FlashKind = 'ok'): void {
     this.toasts.push({ message, kind });
-    this.res.set('HX-Trigger', headerJson({ 'qm-toast': { items: this.toasts } }));
+    this.trigger('qm-toast', { items: this.toasts });
   }
 
   /** For htmx requests: show an error toast and leave the page untouched. */
@@ -269,7 +280,7 @@ export class Ctx {
   async abort(code: number, message = ''): Promise<never> {
     message ||= 'Something went wrong.';
     if (this.isHtmx && !this.isBoosted) {
-      // htmx ignores 4xx/5xx bodies by default, so answer 200 with a toast instead.
+      // assets/app.js never swaps in a 4xx/5xx, so answer 200 with a toast instead.
       this.htmxFail(message);
     }
     if (!this.isHtmx) {

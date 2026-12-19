@@ -74,7 +74,7 @@ describe('the shops', () => {
   });
 
   it('filters by category and tag, redrawing only the wares', async () => {
-    const hx = { 'HX-Request': 'true', 'HX-Target': 'wares' };
+    const hx = { 'HX-Request': 'true', 'HX-Target': 'div#wares' };
     const weapons = await player.get(`/shop/${store}?cat=weapon`, hx);
     expect(weapons.text).toMatch(/^<div id="wares"/);
     expect(weapons.text).toContain('Longsword');

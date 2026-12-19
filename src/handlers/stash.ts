@@ -1,7 +1,7 @@
 // The party purse and stash of a campaign that shares one (see setSharedPurse). The DM edits the purse and hands out,
 // adds or takes away stash items here, as on a pack. Once sharing stops, the page stays until the stash is empty.
 
-import { headerJson, type Ctx } from '../http/context.js';
+import type { Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
 import { coins } from '../lib/money.js';
@@ -61,7 +61,7 @@ export async function dmPartyStashGive(ctx: Ctx): Promise<void> {
     return landed;
   });
   ctx.toast(`Put ${landed.qty} × ${landed.name} in the party stash.${note ? ' ' + note : ''}`);
-  ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#give-form' } }));
+  ctx.trigger('qm-reset', { form: '#give-form' });
   ctx.fragment(inventoryBody(ctx, { rows: await partyStashRows(ctx), others: await partyNames(ctx), stash: true, filtered: false, shared: true }));
 }
 

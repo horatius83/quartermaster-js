@@ -1,5 +1,5 @@
 import { DbError } from '../db/index.js';
-import { headerJson, type Ctx } from '../http/context.js';
+import type { Ctx } from '../http/context.js';
 import { formList, type FormValue } from '../http/form.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
@@ -262,7 +262,7 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
     });
     ctx.toast(`Stocked ${label}.${changed ? ' ' + changed : ''}`);
   }
-  ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#stock-form' } }));
+  ctx.trigger('qm-reset', { form: '#stock-form' });
   ctx.fragment(stockBody(ctx, await storeStockRows(ctx, storeId), await partyNames(ctx)));
 }
 

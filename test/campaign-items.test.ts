@@ -47,7 +47,7 @@ beforeEach(async () => {
 describe('the give form', () => {
   it('keeps a changed weight and value for the campaign, and the pack shows them', async () => {
     await dm.get(`/dm/inventory/${bryn}`);
-    const res = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Rope', quantity: '2', weight: '5', price: '3 gp', changed: 'weight,price' }, { 'HX-Target': 'inv-body' });
+    const res = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Rope', quantity: '2', weight: '5', price: '3 gp', changed: 'weight,price' }, { 'HX-Target': 'tbody#inv-body' });
     expect(toastsOf(res)[0]!.message).toBe('Gave 2 × Rope to Bryn. Rope now weighs 5 lb and is worth 3 gp in this campaign.');
     // The template is untouched; the campaign has its own values.
     expect(await t.conn.one('SELECT weight, price_cp FROM items WHERE id = ?', [rope])).toEqual({ weight: 10, price_cp: 100 });
@@ -62,10 +62,10 @@ describe('the give form', () => {
   it('leaves the catalog’s values alone unless the DM changed them for this item', async () => {
     await dm.get(`/dm/inventory/${bryn}`);
     // Values left over from another name, or sent before the catalog's were filled in: not marked as changed.
-    let res = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Rope', quantity: '1', weight: '2', price: '50 gp' }, { 'HX-Target': 'inv-body' });
+    let res = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Rope', quantity: '1', weight: '2', price: '50 gp' }, { 'HX-Target': 'tbody#inv-body' });
     expect(toastsOf(res)[0]!.message).toBe('Gave 1 × Rope to Bryn.');
     // A blank Value keeps the catalog's even when marked.
-    res = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Rope', quantity: '1', weight: '10', price: '', changed: 'price' }, { 'HX-Target': 'inv-body' });
+    res = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Rope', quantity: '1', weight: '10', price: '', changed: 'price' }, { 'HX-Target': 'tbody#inv-body' });
     expect(toastsOf(res)[0]!.message).toBe('Gave 1 × Rope to Bryn.');
     expect(Number(await t.conn.val('SELECT COUNT(*) FROM campaign_items'))).toBe(0);
   });
@@ -97,7 +97,7 @@ describe('the give form', () => {
 
   it('puts a new item in the campaign’s own catalog, which other campaigns don’t see', async () => {
     await dm.get(`/dm/inventory/${bryn}`);
-    await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Moonstone', category_id: '8', quantity: '1', weight: '0.1', price: '50 gp' }, { 'HX-Target': 'inv-body' });
+    await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Moonstone', category_id: '8', quantity: '1', weight: '0.1', price: '50 gp' }, { 'HX-Target': 'tbody#inv-body' });
     expect(await t.conn.one("SELECT owner_campaign_id, price_cp FROM items WHERE name = 'Moonstone'")).toEqual({ owner_campaign_id: 1, price_cp: 5000 });
     await secondCampaign();
     expect((await dm.get('/dm/catalog')).text).not.toContain('Moonstone');
@@ -140,7 +140,7 @@ describe('the catalog page', () => {
     let res = await hxPost(dm, `/dm/catalog/${rope}`, { name: 'Rope', weight: '10', price: '1 gp', description: '', tags: 'cursed' });
     expect(res.text).toContain('Catalog: gear');
     expect(await t.conn.all('SELECT tag FROM item_tags WHERE item_id = ?', [rope])).toEqual([{ tag: 'gear' }]);
-    const hx = { 'HX-Request': 'true', 'HX-Target': 'catalog-body' };
+    const hx = { 'HX-Request': 'true', 'HX-Target': 'tbody#catalog-body' };
     expect((await dm.get('/dm/catalog?tag[]=cursed', hx)).text).toContain('value="Rope"');
     expect((await dm.get('/dm/catalog?tag[]=gear', hx)).text).not.toContain('value="Rope"');
 
@@ -268,7 +268,7 @@ describe('a bundle the campaign has repriced', () => {
     const arrows = await addItem('Arrows (20)', 1, 100, 0, ammo);
     await t.conn.run('INSERT INTO campaign_items (campaign_id, item_id, price_cp) VALUES (1, ?, 2000)', [arrows]);
     await dm.get(`/dm/inventory/${bryn}`);
-    await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Arrows (20)', quantity: '1' }, { 'HX-Target': 'inv-body' });
+    await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Arrows (20)', quantity: '1' }, { 'HX-Target': 'tbody#inv-body' });
     const single = await t.conn.one<{ id: number; price_cp: number; owner_campaign_id: number }>("SELECT id, price_cp, owner_campaign_id FROM items WHERE name = 'Arrows'");
     // The template's piece is a twentieth of the template's price; this campaign's, of its own.
     expect(single).toMatchObject({ price_cp: 5, owner_campaign_id: 0 });

@@ -105,12 +105,11 @@ export function coinFields(coin: number): Html {
 
 /**
  * A character's coin, class and carrying capacity. shared is whether the campaign shares a purse, which holds the coin
- * instead. hx-disinherit keeps the form's target and swap to itself: the party purse link inside it is a boosted link,
- * which would otherwise swap the whole page it fetches into the sheet's place.
+ * instead.
  */
 export function characterSheet(ctx: Ctx, char: Character, shared: boolean): Html {
   return html`<form id="sheet" class="card form-row" style="padding:12px 16px"
-      hx-post="${ctx.url(`/dm/inventory/${Number(char.id)}/sheet`)}" hx-target="this" hx-swap="outerHTML" hx-disinherit="*">
+      hx-post="${ctx.url(`/dm/inventory/${Number(char.id)}/sheet`)}" hx-target="this" hx-swap="outerHTML">
   ${
     shared
       ? html`<p class="muted small" style="margin:0;align-self:center;max-width:150px">Their coin is in the <a href="${ctx.url('/dm/party-stash')}">party purse</a>.</p>`
