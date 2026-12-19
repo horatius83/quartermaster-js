@@ -78,7 +78,7 @@ export function shopWares(ctx: Ctx, p: WaresView): Html {
   // Each chip's link is built from what's showing now, so a second click before the page updates is ignored rather
   // than losing the first.
   return html`<div id="wares" class="card-stack" style="gap:16px">
-  <div style="display:contents" hx-sync="this:drop">
+  <div style="display:contents" hx-sync:inherited="this:drop">
   ${
     catsHere.size > 1 || cat !== ''
       ? html`<nav class="chips" aria-label="Filter by category">
@@ -217,7 +217,7 @@ export function shopView(
   p: WaresView & { stores: Pick<Store, 'id' | 'name'>[]; store: Pick<Store, 'id' | 'name' | 'blurb'>; cart: CartDetail | null; coin: number; shared: boolean; canPool: boolean },
 ): Html {
   return html`<div class="player-main">
-  <main class="main" style="flex:999 1 560px" hx-history="false">
+  <main class="main" style="flex:999 1 560px">
     <nav class="pills" aria-label="Shops in town">
       ${join(
         p.stores.map(

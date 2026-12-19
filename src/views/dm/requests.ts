@@ -30,7 +30,7 @@ export function requestCard(ctx: Ctx, request: RequestRow): Html {
       </label>
       <div class="actions">
         <button class="btn btn-primary" type="submit">Send reply</button>
-        <button class="btn btn-ghost" type="button" hx-params="none"
+        <button class="btn btn-ghost" type="button"
           hx-post="${base}/close" hx-target="closest article" hx-swap="outerHTML">Close without reply</button>
       </div>
     </form>`

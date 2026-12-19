@@ -7,8 +7,8 @@ const catalogFilter = (page: Page) => page.getByRole('group', { name: 'Filter by
 const catalogChip = (page: Page, tag: string) => catalogFilter(page).locator('label', { hasText: new RegExp(`^\\s*${tag}\\s*$`) });
 const shopFilter = (page: Page) => page.getByRole('navigation', { name: 'Filter by tag' });
 const wares = (page: Page) => page.locator('#wares article h2');
-// htmx finishes a swap about 20ms after new rows appear. An edit made inside that window, far quicker than anyone
-// could type, may not save, so a test editing a row it just filtered to waits for this first.
+// htmx wires up new rows just after they appear. An edit made inside that window, far quicker than anyone could type,
+// may not save, so a test editing a row it just filtered to waits for this first.
 /** Nothing in flight or settling. The shop's chips ignore a click while a request runs (hx-sync), so a test has to wait for it too. */
 const swapFinished = (page: Page) => expect(page.locator('.htmx-request, .htmx-added, .htmx-settling')).toHaveCount(0);
 /**

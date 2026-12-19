@@ -496,7 +496,7 @@ describe('bundles of ammunition', () => {
     const log = () => t.conn.all('SELECT action, item_name, quantity, detail FROM inventory_log ORDER BY id');
 
     // The DM gives some.
-    const given = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Arrows (20)', quantity: '2' }, { 'HX-Target': 'inv-body' });
+    const given = await hxPost(dm, `/dm/inventory/${bryn}/give`, { item: 'Arrows (20)', quantity: '2' }, { 'HX-Target': 'tbody#inv-body' });
     expect(toastsOf(given)[0]!.message).toBe('Gave 40 × Arrows to Bryn.');
     expect(await pack()).toEqual([{ name: 'Arrows', quantity: 40, notes: '' }]);
     expect(await log()).toEqual([{ action: 'give', item_name: 'Arrows', quantity: 40, detail: 'As 2 × Arrows (20)' }]);

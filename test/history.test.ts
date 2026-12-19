@@ -80,7 +80,7 @@ describe('the DM’s pack history', () => {
     expect(page.text.match(/<span class="delta /g)).toHaveLength(50);
     const more = new RegExp(`hx-get="(/dm/history/${bryn}\\?before=\\d+)"`).exec(page.text);
     expect(more).not.toBeNull();
-    const next = await dm.get(more![1]!, { 'HX-Request': 'true', 'HX-Target': 'log-more' });
+    const next = await dm.get(more![1]!, { 'HX-Request': 'true', 'HX-Target': 'tr#log-more' });
     expect(next.text).not.toContain('<html');
     expect(next.text.match(/<span class="delta /g)).toHaveLength(6);
     expect(next.text).not.toContain('log-more');

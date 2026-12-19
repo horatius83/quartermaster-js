@@ -118,8 +118,12 @@ export function renderLayout(ctx: Ctx, data: LayoutData, content: Html, title: s
   const { shell, flashes } = data;
   // The asset URLs carry their files' modified times, so a hash of them changes whenever one of the files does. The
   // qm-assets meta tag holds it, and app.js loads a page in full when a boosted link brings a different one.
-  const assets = { css: ctx.asset('app.css'), htmx: ctx.asset('htmx-2.0.4.min.js'), js: ctx.asset('app.js') };
+  const assets = { css: ctx.asset('app.css'), htmx: ctx.asset('htmx-4.0.2.min.js'), js: ctx.asset('app.js') };
   const assetHash = createHash('md5').update([assets.css, assets.htmx, assets.js].join(' ')).digest('hex').slice(0, 12);
+  // Three htmx settings every page relies on. allowEmptySwapAfterOOB: a deleted row's reply is only its out-of-band
+  // badges and totals, and the nothing left over must still replace the row. hx-sync "queue last": of the requests one
+  // element makes while its first is on its way, the latest is the one sent next (htmx would keep the earliest, leaving
+  // a search on half-typed text). hx-headers: the CSRF token.
   const nav: Nav = (key, href, label, extra = '') =>
     html`<a class="nav-link" href="${ctx.url(href)}"${key === active ? raw(' aria-current="page"') : ''}>${label}${extra}</a>`;
 
@@ -139,12 +143,13 @@ export function renderLayout(ctx: Ctx, data: LayoutData, content: Html, title: s
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="qm-assets" content="${assetHash}">
+<meta name="htmx-config" content='{"allowEmptySwapAfterOOB": true}'>
 <title>${title} · Quartermaster</title>
 <link rel="stylesheet" href="${assets.css}">
 <script src="${assets.htmx}"></script>
 <script type="module" src="${assets.js}"></script>
 </head>
-<body hx-boost="true" hx-headers='{"X-CSRF-Token": "${ctx.csrfToken()}"}'>
+<body hx-boost:inherited="true" hx-sync:inherited="queue last" hx-headers:inherited='{"X-CSRF-Token": "${ctx.csrfToken()}"}'>
 ${body}
 <div id="toasts" class="toasts" aria-live="polite">${flashes.map((f) => html`<p class="toast toast-${f.kind}">${f.message}</p>`)}</div>
 </body>

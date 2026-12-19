@@ -29,7 +29,7 @@ async function addTreasure(page: Page, count: number): Promise<void> {
   // Posted straight from the page, as its form would, since typing in fifty-odd would take most of the test's time.
   const form = page.locator('#catalog-form');
   const category = await form.getByLabel('Category').locator('option', { hasText: 'Treasure' }).getAttribute('value');
-  const csrf = JSON.parse((await page.locator('body').getAttribute('hx-headers'))!)['X-CSRF-Token'] as string;
+  const csrf = JSON.parse((await page.locator('body').getAttribute('hx-headers:inherited'))!)['X-CSRF-Token'] as string;
   for (let i = 1; i <= count; i++) {
     const res = await page.request.post('/dm/catalog', {
       form: { name: `Gem ${String(i).padStart(2, '0')}`, category_id: category!, weight: '0', price: '1 gp', description: '', tags: '' },
