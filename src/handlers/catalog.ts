@@ -1,5 +1,5 @@
 import { DbError } from '../db/index.js';
-import { headerJson, type Ctx } from '../http/context.js';
+import type { Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { parsePrice } from '../lib/money.js';
 import { charLength, filterTags, parseTags } from '../lib/text.js';
@@ -62,7 +62,7 @@ function postedTags(ctx: Ctx): string[] {
 
 /** Have the page's tag filter fetch itself again once this response is swapped in, because the tags in use changed. */
 function refreshTagFilter(ctx: Ctx): void {
-  ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-tags-changed': true }));
+  ctx.trigger('qm-tags-changed');
 }
 
 /** Redraw the table after a form or row save, staying on the page the DM was looking at. */
@@ -127,7 +127,8 @@ export async function dmCatalogCreate(ctx: Ctx): Promise<void> {
     ctx.htmxFail(taken);
   }
   ctx.toast(`Added ${name} to the catalog.`);
-  ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#catalog-form' }, ...(tags.length ? { 'qm-tags-changed': true } : {}) }));
+  ctx.trigger('qm-reset', { form: '#catalog-form' });
+  if (tags.length) refreshTagFilter(ctx);
   await catalogRedraw(ctx);
 }
 

@@ -76,7 +76,7 @@ describe('the party purse and stash', () => {
     await hxPost(dm, '/dm/party-stash/give', { item: 'torch', quantity: '3' });
     const res = await hxPost(dm, '/dm/party-stash/give', { item: 'Torch', quantity: '2' });
     expect(toastsOf(res)).toEqual([{ message: 'Put 2 × Torch in the party stash.', kind: 'ok' }]);
-    expect(res.headers['hx-trigger-after-swap']).toBe('{"qm-reset":{"form":"#give-form"}}');
+    expect(JSON.parse(res.headers['hx-trigger']!)['qm-reset']).toEqual({ form: '#give-form' });
     expect(res.text).toMatch(/^<tbody id="inv-body">/);
     expect(res.text).toContain('<output data-count="5">5</output>');
     expect(res.text).toMatch(/<tr id="stash-row-\d+">/);

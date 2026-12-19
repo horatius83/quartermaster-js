@@ -238,7 +238,7 @@ function storeDetail(ctx: Ctx, p: StoresPage, store: Store): Html {
         <label for="stock-notes-input">Notes</label>
         <input id="stock-notes-input" name="notes" maxlength="${STOCK_NOTES_MAX}" autocomplete="off" placeholder="optional, e.g. Magic Missile"
                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="stock-notes-suggest"
-               hx-get="${ctx.url('/dm/stock/spells')}" hx-include="#stock-item-input" hx-trigger="input changed delay:250ms, qm-refresh delay:250ms"
+               hx-get="${ctx.url('/dm/stock/spells')}" hx-include="#stock-item-input" hx-trigger="input delay:250ms, qm-refresh delay:250ms"
                hx-sync="this:replace" hx-target="#stock-notes-suggest" hx-swap="innerHTML">
         <ul id="stock-notes-suggest" class="suggest-list" role="listbox" aria-label="Spells" hidden></ul>
       </div>
@@ -252,7 +252,7 @@ function storeDetail(ctx: Ctx, p: StoresPage, store: Store): Html {
       <label class="field tiny">Weight <input name="weight" type="number" min="0" step="0.01" value="0"></label>
       <div id="stock-item-details" class="field item-details" style="flex:1 1 100%"
            hx-get="${ctx.url('/dm/catalog/details')}" hx-include="#stock-item-input" hx-vals='{"for": "stock-item"}'
-           hx-trigger="qm-item-changed from:#stock-item-input, input changed delay:300ms from:#stock-item-input" hx-sync="this:replace" hx-target="this" hx-swap="innerHTML">
+           hx-trigger="qm-item-changed from:#stock-item-input, input delay:300ms from:#stock-item-input" hx-sync="this:replace" hx-target="this" hx-swap="innerHTML">
         ${itemDetails('stock-item', null, '')}
       </div>
       <button class="btn btn-primary" type="submit">Add to shelf</button>

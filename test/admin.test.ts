@@ -176,7 +176,7 @@ describe('the account log', () => {
     const entry = /<tr>\s*<td class="nowrap" title=/g;
     expect(page.text.match(entry)).toHaveLength(50);
 
-    const next = await admin.get(more![1]!, { 'HX-Request': 'true', 'HX-Target': 'log-more' });
+    const next = await admin.get(more![1]!, { 'HX-Request': 'true', 'HX-Target': 'tr#log-more' });
     expect(next.text).not.toContain('<html');
     expect(next.text.match(entry)).toHaveLength(12);
     expect(next.text).not.toContain('log-more');

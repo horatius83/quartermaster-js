@@ -631,12 +631,11 @@ test('Escape inside the typing delay keeps the list closed', async ({ page }) =>
   await expect(input).toBeFocused();
 });
 
-test('Back to a page htmx no longer has cached loads it in full when the assets changed', async ({ page }) => {
+test('Back loads the page in full when the assets changed', async ({ page }) => {
   await page.goto('/dm/carts');
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Dashboard' }).click();
   await expect(page).toHaveURL(/\/dm$/);
   await page.evaluate(() => {
-    localStorage.removeItem('htmx-history-cache');
     document.querySelector('meta[name="qm-assets"]')!.setAttribute('content', 'old');
     (window as unknown as { qmMarker: number }).qmMarker = 1;
   });

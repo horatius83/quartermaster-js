@@ -24,7 +24,7 @@ test('every kind of page loads its script and fonts from this site', async ({ pa
   await signIn(page, 'bryn');
   await page.goto('/shop');
 
-  expect(await page.evaluate(() => (window as unknown as { htmx: { version: string } }).htmx.version)).toBe('2.0.4');
+  expect(await page.evaluate(() => (window as unknown as { htmx: { version: string } }).htmx.version)).toBe('4.0.2');
   for (const font of ['500 20px Caveat', '700 20px Caveat', '400 20px "Patrick Hand"']) {
     const faces = await page.evaluate((f) => document.fonts.load(f, 'Quartermaster').then((all) => all.length), font);
     expect(faces, font).toBeGreaterThan(0);

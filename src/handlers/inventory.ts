@@ -1,4 +1,4 @@
-import { headerJson, type Ctx } from '../http/context.js';
+import type { Ctx } from '../http/context.js';
 import { html } from '../lib/html.js';
 import { coins } from '../lib/money.js';
 import { characterById, partyNames, saveCharacterSheet } from '../repo/characters.js';
@@ -92,7 +92,7 @@ export async function dmInventoryGive(ctx: Ctx, characterId: number): Promise<vo
   });
 
   ctx.toast(`Gave ${landed.qty} × ${landed.name} to ${char.name}.${note ? ' ' + note : ''}`);
-  ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#give-form' } }));
+  ctx.trigger('qm-reset', { form: '#give-form' });
   await inventoryFragmentWithTotal(ctx, characterId);
 }
 

@@ -28,7 +28,7 @@ document.addEventListener('qm-toast', (evt) => {
   for (const t of evt.detail?.items ?? []) showToast(t.message, t.kind);
 });
 
-// Server sends HX-Trigger-After-Swap: {"qm-reset": {"form": "#give-form"}}
+// Server sends HX-Trigger: {"qm-reset": {"form": "#give-form"}}
 document.addEventListener('qm-reset', (evt) => {
   const sel = evt.detail?.form;
   const form = sel && document.querySelector(sel);
@@ -39,74 +39,134 @@ document.addEventListener('qm-reset', (evt) => {
   }
 });
 
+// Every request passes through here before it's sent, because some have to wait. htmx only fires htmx:confirm for an
+// element with hx-confirm, so each request is given something to confirm, and the question an element does have is
+// asked here.
+//
 // A catalog redraw waits for row saves in flight. If it overtook one, the table would show the row's old values, and
 // the next edit to that row would save them over the new ones. (See catalogView in src/views/dm/catalog.ts.)
-let rowSaves = 0;
-const waitingRedraws = [];
-document.addEventListener('htmx:beforeRequest', (evt) => {
-  if (!evt.detail.elt.closest('#catalog-body')) return;
-  rowSaves++;
-  evt.detail.xhr.addEventListener('loadend', () => {
-    rowSaves--;
-    if (rowSaves !== 0) return;
-    for (const waiting of waitingRedraws.splice(0)) {
-      if (document.body.contains(waiting.elt)) {
-        waiting.issueRequest(true);
-        continue;
-      }
-      // The save replaced the row this request came from, and htmx drops requests from removed elements. Its
-      // replacement isn't wired up until the swap settles, so do that now. htmx won't do it a second time.
-      const again = waiting.elt.id && document.getElementById(waiting.elt.id);
-      if (again) {
-        htmx.process(again);
-        again.click();
-      }
-    }
-  });
-});
-document.addEventListener('htmx:confirm', (evt) => {
-  if (rowSaves > 0 && evt.detail.target?.id === 'catalog-body') {
-    evt.preventDefault();
-    waitingRedraws.push(evt.detail);
-  }
-});
-
+//
 // A store's shelf row saves one change at a time (stockRowView in src/views/dm/stores.ts). Each save redraws the row, so
 // with two at once the first reply would replace the row the second was to update, and the DM wouldn't see that change.
-// One click can make two: typing a price and clicking "On sale" saves both. The later ones wait here, by row, and are
-// made again on the redrawn row.
+// One click can make two: typing a price and clicking "On sale" saves both. The later ones wait in shelfSaves, by row,
+// and are made again on the redrawn row.
+let rowSaves = 0;
+const afterRowSaves = [];
 const shelfSaves = new Map();
-document.addEventListener('htmx:confirm', (evt) => {
-  const { elt, triggeringEvent } = evt.detail;
+document.addEventListener('htmx:config:request', (evt) => {
+  const { ctx } = evt.detail;
+  const elt = ctx.sourceElement;
   const waiting = shelfSaves.get(elt.closest('#stock-body tr'));
-  if (!waiting) return;
-  evt.preventDefault();
-  // Once per control: what it holds when its turn comes is what gets saved.
-  if (!waiting.some((w) => w.elt === elt)) waiting.push({ elt, type: triggeringEvent.type });
+  if (waiting) {
+    evt.preventDefault();
+    // Once per control: what it holds when its turn comes is what gets saved.
+    if (!waiting.some((w) => w.elt === elt)) waiting.push({ elt, type: ctx.sourceEvent.type });
+    return;
+  }
+  ctx.qmQuestion = ctx.confirm;
+  ctx.confirm ||= 'wait';
 });
-document.addEventListener('htmx:beforeRequest', (evt) => {
-  const row = evt.detail.elt.closest('#stock-body tr');
-  if (!row) return;
-  const waiting = [];
-  shelfSaves.set(row, waiting);
-  evt.detail.xhr.addEventListener('loadend', () => {
-    shelfSaves.delete(row);
-    const again = [];
-    for (const { elt, type } of waiting) {
-      // A save that was refused leaves the row as it is. Otherwise the control has a replacement, unless the save took
-      // it away, which isn't wired up until the swap settles (as above).
-      const now = document.body.contains(elt) ? elt : document.getElementById(elt.id);
-      if (!now) continue;
-      if (now !== elt) {
-        if (elt.type === 'checkbox') now.checked = elt.checked;
-        else if (elt.matches('input')) now.value = elt.value;
-        htmx.process(now);
-      }
-      again.push([now, type]);
+document.addEventListener('htmx:confirm', async (evt) => {
+  evt.preventDefault();
+  const { ctx, issueRequest, dropRequest } = evt.detail;
+  const elt = ctx.sourceElement;
+  // Queued behind a request whose reply replaced the element it came from, so there'd be nowhere to show its own.
+  if (!elt.isConnected) return dropRequest();
+  // Marked before anything is waited for, so a second change made by the same click sees it. (Unmarked below, when
+  // htmx is done with the request, sent or not.)
+  const shelfRow = elt.closest('#stock-body tr');
+  if (shelfRow) {
+    shelfSaves.set(shelfRow, []);
+    ctx.qmShelfRow = shelfRow;
+  }
+  if (ctx.qmQuestion && !window.confirm(ctx.qmQuestion)) return dropRequest();
+  // Taps on the − / + steppers (below) go before anything else the page asks for.
+  if (!elt.closest('.stepper[data-step-key]') && stepsWaiting()) await sendAllSteps();
+  if (ctx.target?.id === 'catalog-body' && rowSaves > 0) {
+    while (rowSaves > 0) await new Promise((resolve) => afterRowSaves.push(resolve));
+    if (!elt.isConnected) {
+      // The save replaced the row this request came from: ask again from its replacement.
+      dropRequest();
+      if (elt.id) document.getElementById(elt.id)?.click();
+      return;
     }
-    // The first of these saves now, and the rest wait for it in turn.
-    for (const [elt, type] of again) htmx.trigger(elt, type);
-  });
+  }
+  if (!elt.isConnected) return dropRequest();
+  if (elt.closest('#catalog-body')) {
+    rowSaves++;
+    ctx.qmRowSave = true;
+  }
+  issueRequest();
+});
+// The reply, if there was one, is swapped in and wired up by now.
+document.addEventListener('htmx:finally:request', (evt) => {
+  const { ctx } = evt.detail;
+  if (ctx.qmRowSave && --rowSaves === 0) {
+    for (const resolve of afterRowSaves.splice(0)) resolve();
+  }
+  // Once htmx has also taken the request off its element's queue, which it does straight after this event.
+  if (ctx.qmShelfRow) queueMicrotask(() => nextShelfSaves(ctx.qmShelfRow));
+});
+function nextShelfSaves(row) {
+  const waiting = shelfSaves.get(row);
+  shelfSaves.delete(row);
+  const again = [];
+  for (const { elt, type } of waiting) {
+    // A save that was refused leaves the row as it is. Otherwise the control has a replacement, unless the save took it
+    // away.
+    const now = elt.isConnected ? elt : document.getElementById(elt.id);
+    if (!now) continue;
+    if (now !== elt) {
+      if (elt.type === 'checkbox') now.checked = elt.checked;
+      else if (elt.matches('input')) now.value = elt.value;
+    }
+    again.push([now, type]);
+  }
+  // The first of these saves now, and the rest wait for it in turn.
+  for (const [elt, type] of again) htmx.trigger(elt, type);
+}
+
+// htmx finds a request's target when it's asked for, and drops the reply if that element has been replaced since: by the
+// reply a search waited its turn behind, or by another button's (two quick "Add to cart"s both redraw the cart). Give it
+// the element's replacement instead.
+document.addEventListener('htmx:after:request', (evt) => {
+  const { ctx } = evt.detail;
+  if (ctx.target?.isConnected === false && ctx.target.id) ctx.target = document.getElementById(ctx.target.id) ?? ctx.target;
+});
+
+// Which replies get swapped in, decided before the other htmx:before:swap listeners below see them.
+// An error page never is (htmx would put it in the target); the toast at the end of this file says what happened. Back
+// and Forward are the exception: the address has already changed, so the page there is shown whatever it is.
+//
+// A boosted link only swaps the page body, so after a deploy a tab left open would keep running the old app.js and
+// app.css against new markup. When the page fetched says its assets have changed, load it in full instead.
+// Only pages fetched by GET: a form's reply was built from messages and kept input taken from the session, so fetching
+// it again would lose them. Forms here answer with a redirect, which htmx follows as a full page load (HX-Redirect),
+// so they pick up new assets anyway. Back and Forward, which fetch the page again, do the same, and also load in full
+// when they were redirected (signed out since, say), so the address matches the page.
+const restoringHistory = (ctx) => ctx.request.headers['HX-History-Restore-Request'] === 'true';
+function assetsChanged(html) {
+  const mine = document.querySelector('meta[name="qm-assets"]');
+  const theirs = /<meta name="qm-assets" content="([^"]*)"/.exec(html || '');
+  return !!(mine && theirs && theirs[1] !== mine.getAttribute('content'));
+}
+document.addEventListener('htmx:before:swap', (evt) => {
+  const { ctx } = evt.detail;
+  const { raw, status } = ctx.response;
+  const skip = () => {
+    evt.preventDefault();
+    evt.stopImmediatePropagation();
+  };
+  if (restoringHistory(ctx)) {
+    if (!raw.redirected && !assetsChanged(ctx.text)) return;
+    skip();
+    window.location.reload();
+  } else if (status >= 400) {
+    skip();
+  } else if (ctx.request.headers['HX-Boosted'] && ctx.request.method === 'GET' && assetsChanged(ctx.text)) {
+    skip();
+    window.location.href = raw.url;
+  }
 });
 
 // Item-name suggestions (itemSuggest in src/views/partials/items.ts). Typing searches the catalog through htmx; the
@@ -201,7 +261,7 @@ function pickSuggestion(p, opt) {
   }
   // A pick fills Price, Weight and Category from the catalog, over whatever they hold (see the description box,
   // below), except where the DM's own value already matches, which stays theirs. The pick also cancels a request the
-  // typing had waiting (htmx keeps one delay per element), so nothing replaces this one.
+  // typing had waiting (a new trigger replaces the one an element has waiting), so nothing replaces this one.
   if (details) htmx.trigger(p.input, 'qm-item-changed', { pick: true });
   dismissSuggestions(p);
 }
@@ -226,37 +286,40 @@ function browseSuggestions(p) {
 }
 
 // Which request a reply answers: a typed search, a browse (▾), or "more" of a browse.
-const suggestKind = (evt) => evt.detail.requestConfig?.headers?.['X-QM-Suggest'] || 'search';
+const suggestKind = (ctx) => ctx.request.headers['X-QM-Suggest'] || 'search';
 
 // Note how far along the user was when each request (search or browse) was sent, so a late reply can be dropped.
-document.addEventListener('htmx:beforeRequest', (evt) => {
-  const p = suggestParts(evt.detail.elt);
-  if (!p || (evt.detail.elt !== p.input && evt.detail.elt !== p.toggle)) return;
-  evt.detail.xhr.qmGen = p.list.dataset.gen;
+document.addEventListener('htmx:before:request', (evt) => {
+  const { ctx } = evt.detail;
+  const p = suggestParts(ctx.sourceElement);
+  if (!p || (ctx.sourceElement !== p.input && ctx.sourceElement !== p.toggle)) return;
+  ctx.qmGen = p.list.dataset.gen;
 });
-document.addEventListener('htmx:beforeSwap', (evt) => {
-  const p = suggestParts(evt.detail.target);
-  if (!p || evt.detail.target !== p.list || !evt.detail.shouldSwap) return;
-  const kind = suggestKind(evt);
+document.addEventListener('htmx:before:swap', (evt) => {
+  const { ctx } = evt.detail;
+  const p = suggestParts(ctx.target);
+  if (!p || ctx.target !== p.list || ctx.swap === 'none') return;
+  const kind = suggestKind(ctx);
   // Any reply is stale once the user has typed, browsed, picked or closed the list since asking: each of those moves
   // data-gen on. (hx-sync only aborts a request once the next is sent, so replies do land late.) A search can also be
   // sent after one of those, when its typing delay runs out: it mustn't replace a list being browsed (▾ tapped
   // straight after typing), or reopen the list over a pick or Escape.
   const stale =
-    evt.detail.xhr.qmGen !== p.list.dataset.gen ||
+    ctx.qmGen !== p.list.dataset.gen ||
     (kind === 'search' && (p.list.dataset.mode === 'browse' || p.input.value === p.list.dataset.settled));
   if (stale) {
-    evt.detail.shouldSwap = false;
+    evt.preventDefault();
   } else if (kind === 'more') {
     const more = p.list.querySelector('[data-more]');
-    evt.detail.xhr.qmFirstNew = suggestOptions(p).length - (more ? 1 : 0);
+    ctx.qmFirstNew = suggestOptions(p).length - (more ? 1 : 0);
     more?.remove();
   }
 });
-document.addEventListener('htmx:afterSwap', (evt) => {
-  const p = suggestParts(evt.detail.target);
-  if (!p || evt.detail.target !== p.list) return;
-  const kind = suggestKind(evt);
+document.addEventListener('htmx:after:swap', (evt) => {
+  const { ctx } = evt.detail;
+  const p = suggestParts(ctx.target);
+  if (!p || ctx.target !== p.list || ctx.swap === 'none') return;
+  const kind = suggestKind(ctx);
   numberSuggestions(p);
   if (kind === 'search') {
     p.list.scrollTop = 0;
@@ -267,7 +330,7 @@ document.addEventListener('htmx:afterSwap', (evt) => {
     setSuggestOpen(p, true);
   } else if (parseInt(p.list.dataset.active || '-1', 10) >= 0) {
     // Chosen from the keyboard: carry on from the first of the new items.
-    setSuggestActive(p, evt.detail.xhr.qmFirstNew);
+    setSuggestActive(p, ctx.qmFirstNew);
   }
 });
 
@@ -445,49 +508,48 @@ function noteFieldEdit(evt) {
 }
 document.addEventListener('input', noteFieldEdit);
 document.addEventListener('change', noteFieldEdit);
-document.addEventListener('htmx:configRequest', (evt) => {
-  const form = evt.detail.elt;
-  if (form?.tagName !== 'FORM') return;
+document.addEventListener('htmx:config:request', (evt) => {
+  const { ctx } = evt.detail;
+  const form = ctx.sourceElement;
+  if (form.tagName !== 'FORM') return;
   const box = form.querySelector('.item-details');
   if (!box || !form.dataset.qmMatched || form.dataset.qmMatched !== detailsName(box)) return;
   const edited = detailFields(form).filter((field) => field.dataset.qmEdited === '1').map((field) => field.name);
-  if (edited.length) evt.detail.parameters.changed = edited.join(',');
+  if (edited.length) ctx.request.body.set('changed', edited.join(','));
 });
 function detailsName(box) {
   const input = document.querySelector(box.getAttribute('hx-include'));
   return input ? input.value.trim().toLowerCase() : '';
 }
-document.addEventListener('htmx:beforeRequest', (evt) => {
-  const box = evt.detail.elt;
+document.addEventListener('htmx:before:request', (evt) => {
+  const { ctx } = evt.detail;
+  const box = ctx.sourceElement;
   if (!isItemDetails(box)) return;
-  const trigger = evt.detail.requestConfig?.triggeringEvent;
-  const xhr = evt.detail.xhr;
-  xhr.qmItem = detailsName(box);
-  xhr.qmPick = !!trigger?.detail?.pick;
-  xhr.qmFields = detailFields(box.closest('form')).map((field) => field.value);
+  ctx.qmItem = detailsName(box);
+  ctx.qmPick = !!ctx.sourceEvent.detail?.pick;
+  ctx.qmFields = detailFields(box.closest('form')).map((field) => field.value);
 });
-document.addEventListener('htmx:beforeSwap', (evt) => {
-  if (isItemDetails(evt.detail.target) && evt.detail.xhr.qmItem !== detailsName(evt.detail.target)) {
-    evt.detail.shouldSwap = false;
-  }
+document.addEventListener('htmx:before:swap', (evt) => {
+  const { ctx } = evt.detail;
+  if (isItemDetails(ctx.target) && ctx.qmItem !== detailsName(ctx.target)) evt.preventDefault();
 });
-document.addEventListener('htmx:afterSwap', (evt) => {
-  const box = evt.detail.target;
-  if (!isItemDetails(box)) return;
+document.addEventListener('htmx:after:swap', (evt) => {
+  const { ctx } = evt.detail;
+  const box = ctx.target;
+  if (!isItemDetails(box) || ctx.swap === 'none') return;
   const info = box.querySelector('[data-found]');
   const form = box.closest('form');
-  const xhr = evt.detail.xhr;
   if (!info || !form) return;
   if (info.dataset.found !== '1') {
     forgetFilledIn(form);
     return;
   }
   forgetMatch(form);
-  form.dataset.qmMatched = xhr.qmItem;
+  form.dataset.qmMatched = ctx.qmItem;
   detailFields(form).forEach((field, i) => {
-    if (field.value !== xhr.qmFields[i]) return;
+    if (field.value !== ctx.qmFields[i]) return;
     const mine = field.value !== fieldDefault(field) && field.value !== field.dataset.autofilled;
-    if (mine && !xhr.qmPick) return;
+    if (mine && !ctx.qmPick) return;
     const value = info.dataset[DETAIL_FIELDS[field.name]];
     if (value === undefined || (field.tagName === 'SELECT' && !field.querySelector(`option[value="${value}"]`))) return;
     // The DM's own value that the pick agrees with stays theirs, so editing the name later doesn't take it out.
@@ -525,7 +587,7 @@ htmx.onLoad((elt) => {
 // stepper's next drawing, found by its key, and sent after it. A reply that changes nothing (a refusal) puts the count
 // back as it was drawn.
 // Taps still waiting go before anything else the page asks for (sending the cart straight after +, or a link to another
-// page), without a redraw, which could take away what that request comes from.
+// page), without a redraw, which could take away what that request comes from. (See the htmx:confirm listener above.)
 const STEP_WAIT_MS = 500;
 const steps = new Map(); // key → { pending, timer, sending: the request on its way, or null }
 const stepperFor = (key) => [...document.querySelectorAll('.stepper[data-step-key]')].find((s) => s.dataset.stepKey === key);
@@ -555,7 +617,7 @@ function sendStep(key, quietly = false) {
   }
   const values = stepValues(stepper, state.pending);
   const focused = [...stepper.querySelectorAll('[data-step]')].indexOf(document.activeElement);
-  if (quietly) stepper.qmQuietDelta = state.pending;
+  const quietDelta = quietly ? state.pending : 0;
   state.pending = 0;
   state.sending = htmx
     .ajax('POST', stepper.dataset.stepUrl, {
@@ -563,6 +625,7 @@ function sendStep(key, quietly = false) {
       target: stepper.closest(stepper.dataset.stepTarget),
       swap: quietly ? 'none' : 'outerHTML',
       values,
+      qmQuietDelta: quietDelta, // kept on the request's ctx, for the listener below
     })
     .finally(() => {
       state.sending = null;
@@ -575,15 +638,12 @@ function sendStep(key, quietly = false) {
     });
   return state.sending;
 }
-document.addEventListener('htmx:beforeSwap', (evt) => {
-  const stepper = evt.detail.requestConfig?.elt;
-  if (stepper?.qmQuietDelta == null) return;
+document.addEventListener('htmx:before:swap', (evt) => {
+  const { ctx } = evt.detail;
   // A refusal comes back with HX-Reswap: none, and shows its own toast.
-  if (!evt.detail.isError && evt.detail.xhr.getResponseHeader('HX-Reswap') !== 'none') {
-    const output = stepper.querySelector('output');
-    output.dataset.count = String(Number(output.dataset.count) + stepper.qmQuietDelta);
-  }
-  stepper.qmQuietDelta = null;
+  if (!ctx.qmQuietDelta || ctx.hx.reswap === 'none') return;
+  const output = ctx.sourceElement.querySelector('output');
+  output.dataset.count = String(Number(output.dataset.count) + ctx.qmQuietDelta);
 });
 const stepsWaiting = () => [...steps.values()].some((s) => s.pending !== 0 || s.sending);
 async function sendAllSteps() {
@@ -601,14 +661,6 @@ document.addEventListener('click', (evt) => {
   showStep(key);
   clearTimeout(state.timer);
   state.timer = setTimeout(() => sendStep(key), STEP_WAIT_MS);
-});
-document.addEventListener('htmx:confirm', (evt) => {
-  const { elt } = evt.detail;
-  if (elt.closest?.('.stepper[data-step-key]') || !stepsWaiting()) return;
-  evt.preventDefault();
-  sendAllSteps().then(() => {
-    if (document.body.contains(elt)) evt.detail.issueRequest(true);
-  });
 });
 // A stepper drawn while taps wait to go (a reply came back) shows them.
 htmx.onLoad((elt) => {
@@ -634,35 +686,15 @@ document.addEventListener('reset', (evt) => {
   }
 });
 
-// A boosted link only swaps the page body, so after a deploy a tab left open would keep running the old app.js and
-// app.css against new markup. When the page fetched says its assets have changed, load it in full instead.
-// Only pages fetched by GET: a form's reply was built from messages and kept input taken from the session, so fetching
-// it again would lose them. Forms here answer with a redirect, which htmx follows as a full page load (HX-Redirect),
-// so they pick up new assets anyway.
-function assetsChanged(html) {
-  const mine = document.querySelector('meta[name="qm-assets"]');
-  const theirs = /<meta name="qm-assets" content="([^"]*)"/.exec(html || '');
-  return !!(mine && theirs && theirs[1] !== mine.getAttribute('content'));
-}
-document.addEventListener('htmx:beforeSwap', (evt) => {
-  if (!evt.detail.boosted || !evt.detail.shouldSwap || evt.detail.requestConfig.verb !== 'get') return;
-  if (assetsChanged(evt.detail.serverResponse)) {
-    evt.detail.shouldSwap = false;
-    window.location.href = evt.detail.xhr.responseURL || evt.detail.pathInfo.requestPath;
-  }
-});
-// Back or Forward to a page htmx no longer has cached: it fetches the page itself and swaps it in without the event
-// above. It can't be stopped here, but loading the address in full replaces it straight away.
-document.addEventListener('htmx:historyCacheMissLoad', (evt) => {
-  if (assetsChanged(evt.detail.xhr.response)) window.location.replace(evt.detail.path);
-});
-
 // Network trouble: let the user know instead of failing silently.
-document.addEventListener('htmx:sendError', () => {
-  showToast('Could not reach the server. Check your connection.', 'error');
+// htmx:error also covers scripts that fail, and swaps; a request that never got its reply is one with no text.
+document.addEventListener('htmx:error', (evt) => {
+  const { ctx } = evt.detail;
+  if (ctx && ctx.text === undefined) showToast('Could not reach the server. Check your connection.', 'error');
 });
-document.addEventListener('htmx:responseError', (evt) => {
-  showToast(`The server had trouble (${evt.detail.xhr.status}). Try again.`, 'error');
+document.addEventListener('htmx:response:error', (evt) => {
+  const { ctx } = evt.detail;
+  if (!restoringHistory(ctx)) showToast(`The server had trouble (${ctx.response.status}). Try again.`, 'error');
 });
 
 // Flash messages rendered with the page fade out like toasts. A module runs before DOMContentLoaded, as a deferred
@@ -671,6 +703,6 @@ function initPageToasts() {
   container()?.querySelectorAll('.toast').forEach(dismissLater);
 }
 document.addEventListener('DOMContentLoaded', initPageToasts);
-document.addEventListener('htmx:afterSettle', (evt) => {
+document.addEventListener('htmx:after:settle', (evt) => {
   if (evt.target === document.body) initPageToasts();
 });

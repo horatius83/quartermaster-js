@@ -190,7 +190,7 @@ describe('the shelves', () => {
   it('stocks a catalog item at its price, or adds a new one, and updates a line already there', async () => {
     let res = await hxPost(dm, `/dm/stores/${store}/stock`, { item: 'longsword', quantity: '' });
     expect(toastsOf(res)).toEqual([{ message: 'Stocked Longsword.', kind: 'ok' }]);
-    expect(res.headers['hx-trigger-after-swap']).toBe('{"qm-reset":{"form":"#stock-form"}}');
+    expect(JSON.parse(res.headers['hx-trigger']!)['qm-reset']).toEqual({ form: '#stock-form' });
     expect(res.text).toMatch(/^<tbody id="stock-body">/);
     expect(res.text).toContain('value="15 gp"');
 

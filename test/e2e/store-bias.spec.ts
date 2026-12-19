@@ -219,7 +219,7 @@ test('a malformed price share is refused rather than wiping the others', async (
   await page.getByLabel('Prices for Bryn Ashvale, as a percentage').fill('120');
   await page.getByRole('button', { name: 'Save details' }).click();
   await expect(page.getByText('Store details saved.')).toBeVisible();
-  const csrf = await page.locator('body').evaluate((b) => JSON.parse(b.getAttribute('hx-headers')!)['X-CSRF-Token']);
+  const csrf = await page.locator('body').evaluate((b) => JSON.parse(b.getAttribute('hx-headers:inherited')!)['X-CSRF-Token']);
   const saved = await page.request.post('/dm/stores/1', { form: { name: 'The Rusty Anvil', pct: '90' }, headers: { 'X-CSRF-Token': csrf, 'HX-Request': 'true' } });
   expect(saved.headers()['hx-trigger']).toContain('as a percentage from 0 to 1000');
   await page.reload();
@@ -251,7 +251,7 @@ test('the DM shows a shelf line only to the players they choose', async ({ page 
   await expect(ware(page, 'Battleaxe')).toHaveCount(0);
   await expect(ware(page, 'Longsword')).toBeVisible();
   await expect(page.locator('#cart .cart-line', { hasText: 'Battleaxe' })).toHaveCount(0);
-  const csrfNow = await page.locator('body').evaluate((b) => JSON.parse(b.getAttribute('hx-headers')!)['X-CSRF-Token']);
+  const csrfNow = await page.locator('body').evaluate((b) => JSON.parse(b.getAttribute('hx-headers:inherited')!)['X-CSRF-Token']);
   expect(csrfNow).not.toBe('');
   const added = await page.request.post('/shop/1/add', { form: { stock_id: String(battleaxeId) }, headers: { 'X-CSRF-Token': csrfNow, 'HX-Request': 'true' } });
   expect(added.headers()['hx-trigger']).toContain('That item is no longer for sale.');

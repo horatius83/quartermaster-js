@@ -20,7 +20,7 @@ export function itemSuggest(ctx: Ctx, opts: { id: string; label: string; placeho
   <div class="suggest-control">
     <input id="${id}-input" name="item" required maxlength="150" autocomplete="off" placeholder="${placeholder}"
            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-suggest"
-           hx-get="${ctx.url('/dm/catalog/suggest')}" hx-trigger="input changed delay:250ms"
+           hx-get="${ctx.url('/dm/catalog/suggest')}" hx-trigger="input delay:250ms"
            hx-sync="this:replace" hx-target="#${id}-suggest" hx-swap="innerHTML">
     <button type="button" class="suggest-toggle" aria-label="Browse the catalog by category"
             aria-controls="${id}-suggest" aria-expanded="false" hx-sync="this:replace">▾</button>
@@ -112,7 +112,7 @@ export function giveForm(
     </label>
     <div id="give-item-details" class="field item-details" style="flex:1 1 100%"
          hx-get="${ctx.url('/dm/catalog/details')}" hx-include="#give-item-input" hx-vals='{"for": "give-item"}'
-         hx-trigger="qm-item-changed from:#give-item-input, input changed delay:300ms from:#give-item-input" hx-sync="this:replace" hx-target="this" hx-swap="innerHTML">
+         hx-trigger="qm-item-changed from:#give-item-input, input delay:300ms from:#give-item-input" hx-sync="this:replace" hx-target="this" hx-swap="innerHTML">
       ${itemDetails('give-item', null, '')}
     </div>
     <button class="btn btn-primary" type="submit">${button}</button>

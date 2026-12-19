@@ -32,7 +32,7 @@ describe('the catalog page', () => {
     expect(page.status).toBe(200);
     expect(page.text).toContain('Showing 1–50 of 52 · page 1 of 2');
     expect(page.text).not.toContain('Other system thing');
-    const second = await dm.get('/dm/catalog?page=2', { 'HX-Request': 'true', 'HX-Target': 'catalog-body' });
+    const second = await dm.get('/dm/catalog?page=2', { 'HX-Request': 'true', 'HX-Target': 'tbody#catalog-body' });
     expect(second.text).toMatch(/^<tbody id="catalog-body">/);
     expect(second.text).toContain('value="Item 52"');
     expect(second.text).toContain('Showing 51–52 of 52 · page 2 of 2');
@@ -43,7 +43,7 @@ describe('the catalog page', () => {
     const sword = await addItem('Longsword', 1);
     await addItem('Rope', 5);
     await t.conn.run("INSERT INTO item_tags (item_id, tag) VALUES (?, 'martial')", [sword]);
-    const hx = { 'HX-Request': 'true', 'HX-Target': 'catalog-body' };
+    const hx = { 'HX-Request': 'true', 'HX-Target': 'tbody#catalog-body' };
     expect((await dm.get('/dm/catalog?q=rop', hx)).text).toContain('value="Rope"');
     expect((await dm.get('/dm/catalog?q=rop', hx)).text).not.toContain('value="Longsword"');
     expect((await dm.get('/dm/catalog?cat=weapon', hx)).text).not.toContain('value="Rope"');
@@ -57,7 +57,7 @@ describe('the catalog page', () => {
   });
 
   it('keeps a ticked tag in the filter after its last item loses it', async () => {
-    const res = await dm.get('/dm/catalog?tag[]=gone', { 'HX-Request': 'true', 'HX-Target': 'tag-filter' });
+    const res = await dm.get('/dm/catalog?tag[]=gone', { 'HX-Request': 'true', 'HX-Target': 'div#tag-filter' });
     expect(res.text).toMatch(/^<div id="tag-filter"/);
     expect(res.text).toContain('name="tag[]" value="gone" checked data-unused="1">');
   });
@@ -68,7 +68,7 @@ describe('adding to the catalog', () => {
     await dm.get('/dm/catalog');
     const res = await hxPost(dm, '/dm/catalog', { name: 'Lantern', category_id: '5', weight: '2', price: '5 gp', description: 'Bright', tags: 'light, Light, fire' });
     expect(toastsOf(res)).toEqual([{ message: 'Added Lantern to the catalog.', kind: 'ok' }]);
-    expect(JSON.parse(res.headers['hx-trigger-after-swap']!)).toEqual({ 'qm-reset': { form: '#catalog-form' }, 'qm-tags-changed': true });
+    expect(JSON.parse(res.headers['hx-trigger']!)).toMatchObject({ 'qm-reset': { form: '#catalog-form' }, 'qm-tags-changed': true });
     expect(res.text).toContain('value="Lantern"');
     expect(await t.conn.one('SELECT ruleset, owner_campaign_id, category_id, weight, price_cp, description FROM items')).toEqual({
       ruleset: '5e',
@@ -106,7 +106,7 @@ describe('a catalog row', () => {
     const res = await hxPost(dm, `/dm/catalog/${id}`, { name: 'Longsword', category_id: '1', weight: '3', price: '15 gp', description: '', tags: 'martial' });
     expect(toastsOf(res)).toEqual([{ message: 'Saved Longsword.', kind: 'ok' }]);
     expect(res.text).toMatch(new RegExp(`^<tr id="cr-${id}">`));
-    expect(res.headers['hx-trigger-after-swap']).toBe('{"qm-tags-changed":true}');
+    expect(JSON.parse(res.headers['hx-trigger']!)['qm-tags-changed']).toBe(true);
     expect(await t.conn.val('SELECT tag FROM item_tags')).toBe('martial');
   });
 

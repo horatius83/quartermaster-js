@@ -20,7 +20,7 @@ async function rowId(characterId: number, name: string): Promise<number> {
 }
 
 async function give(characterId: number, form: Record<string, string>) {
-  return hxPost(dm, `/dm/inventory/${characterId}/give`, form, { 'HX-Target': 'inv-body' });
+  return hxPost(dm, `/dm/inventory/${characterId}/give`, form, { 'HX-Target': 'tbody#inv-body' });
 }
 
 beforeEach(async () => {
@@ -78,7 +78,7 @@ describe('giving an item', () => {
     await dm.get(`/dm/inventory/${bryn}`);
     let res = await give(bryn, { item: 'longsword', quantity: '2', category_id: '1', weight: '0', price: '' });
     expect(toastsOf(res)).toEqual([{ message: 'Gave 2 × Longsword to Bryn.', kind: 'ok' }]);
-    expect(res.headers['hx-trigger-after-swap']).toBe('{"qm-reset":{"form":"#give-form"}}');
+    expect(JSON.parse(res.headers['hx-trigger']!)['qm-reset']).toEqual({ form: '#give-form' });
     expect(res.text).toMatch(/^<tbody id="inv-body">/);
     expect(res.text).toContain('<nav id="inv-filters" class="chips" aria-label="Filter by category" hx-swap-oob="true">');
     expect(res.text).toContain('<p id="carried" class="muted right" style="margin:0" hx-swap-oob="true">');
@@ -153,7 +153,7 @@ describe('filtering by category', () => {
   });
 
   it('answers a chip with just the rows and the chips', async () => {
-    const res = await dm.get(`/dm/inventory/${bryn}?cat=tool`, { 'HX-Request': 'true', 'HX-Target': 'inv-body' });
+    const res = await dm.get(`/dm/inventory/${bryn}?cat=tool`, { 'HX-Request': 'true', 'HX-Target': 'tbody#inv-body' });
     expect(res.text).not.toContain('<html');
     expect(res.text).toContain('Nothing of that kind in this pack.');
     expect(res.text).toContain('hx-swap-oob="true"');
