@@ -297,7 +297,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.05; m
   border: 1.5px solid var(--ink-soft); border-radius: 999px;
   background: transparent; color: var(--ink);
 }
-.chip[aria-current="true"], .chip:has(input:checked) { background: var(--clay); border-color: var(--clay); color: #fff; }
+.chip[aria-current="true"], .chip[aria-pressed="true"], .chip:has(input:checked) { background: var(--clay); border-color: var(--clay); color: #fff; }
 .chip:has(input:focus-visible) { outline: 2px solid var(--clay); outline-offset: 2px; }
 label.chip { position: relative; }
 .chip-sm { min-height: 30px; font-size: 15px; }
@@ -488,3 +488,9 @@ tr.htmx-swapping, li.htmx-swapping, article.htmx-swapping { opacity: 0; transiti
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Importing a CSV file into a pack (src/views/dm/inventory-import.ts). */
+.import-table td { vertical-align: top; }
+.import-table .suggest label { font-size: 14px; color: var(--ink-soft); }
+.import-problems { margin: 6px 0 0; padding-left: 18px; color: var(--clay-dark); }
+#import > summary::-webkit-details-marker { color: var(--clay); }
