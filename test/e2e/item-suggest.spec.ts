@@ -337,7 +337,7 @@ test('giving an item shows its description and fills in its value and weight too
 
   // A new name is added to the catalog along with it, so the box says so in the give form's words.
   await itemInput(page).fill('Potion of Gumption');
-  await expect(description).toHaveAttribute('placeholder', 'Not in the catalog yet. Adding it puts it in the catalog too, with this category, weight and value.');
+  await expect(description).toHaveAttribute('placeholder', 'Not in the catalog yet. Adding it puts it in this campaign’s catalog too, with this category, weight and value.');
   await expect(form.getByLabel('Value')).toHaveValue('');
   await expect(form.getByLabel('Weight')).toHaveValue('0');
 

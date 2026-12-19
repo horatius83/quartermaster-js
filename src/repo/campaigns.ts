@@ -4,9 +4,8 @@
 
 import { currentUser } from '../auth/session.js';
 import type { Ctx } from '../http/context.js';
-import { DbError } from '../db/index.js';
 import { now } from '../lib/text.js';
-import { createItem, itemByName, setItemTags, withItemTags } from './items.js';
+import { campaignValues, carryItem, deleteOwnItems, ITEM_COLUMNS, itemByName } from './items.js';
 import type { Campaign, CampaignSummary, Item } from './types.js';
 
 /** The systems a campaign can play, as stored → shown. A campaign's is chosen when it starts and never changes (but see settleCampaignSystem). */
@@ -123,10 +122,10 @@ export function switchCampaign(ctx: Ctx, id: number): void {
 /**
  * Say which system a campaign from before systems really plays, which can only happen once. Call inside a transaction.
  * The upgrade labelled everything 5e, so the items this campaign uses (in its packs, its party stash, on its shelves, in
- * its carts, its sales and its history) are copied into the chosen system, and the campaign moves to the copies. Only
- * those: the shared catalog also holds other DMs' items, which aren't this campaign's to take along. The originals stay,
- * since other campaigns may really be 5e, and a name the chosen system already has means that item. Returns how many
- * items were copied.
+ * its carts, its sales and its history) are copied into the chosen system as the campaign's own, and the campaign moves
+ * to the copies; its own items just move. Only those: the template also holds items other campaigns use, which aren't
+ * this campaign's to take along, and the originals stay, since other campaigns may really be 5e. A name the chosen
+ * system already has means that item. Returns how many items were copied.
  */
 export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset: string): Promise<number> {
   const db = ctx.db;
@@ -134,7 +133,7 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
   if (ruleset !== campaign.ruleset) {
     const id = Number(campaign.id);
     const used = await db.all<Item>(
-      `SELECT * FROM items WHERE ruleset = ? AND id IN (
+      `SELECT ${ITEM_COLUMNS} FROM items i ${campaignValues('?')} WHERE i.ruleset = ? AND i.id IN (
            SELECT inv.item_id FROM inventory inv JOIN characters ch ON ch.id = inv.character_id WHERE ch.campaign_id = ?
            UNION SELECT pi.item_id FROM party_items pi WHERE pi.campaign_id = ?
            UNION SELECT li.item_id FROM loot_items li JOIN loot l ON l.id = li.loot_id WHERE l.campaign_id = ?
@@ -143,22 +142,18 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
            UNION SELECT ci.item_id FROM cart_items ci JOIN carts c ON c.id = ci.cart_id JOIN stores s ON s.id = c.store_id WHERE s.campaign_id = ?
            UNION SELECT sa.item_id FROM sales sa JOIN characters ch ON ch.id = sa.character_id WHERE ch.campaign_id = ?
            UNION SELECT l.item_id FROM inventory_log l WHERE l.campaign_id = ?)`,
-      [campaign.ruleset, id, id, id, id, id, id, id, id],
+      [id, campaign.ruleset, id, id, id, id, id, id, id, id],
     );
-    for (const item of await withItemTags(ctx, used as unknown as (Item & Record<string, unknown>)[])) {
-      let copy = await itemByName(ctx, item.name, ruleset);
-      if (!copy) {
-        try {
-          copy = await createItem(ctx, ruleset, item.name, Number(item.category_id), Number(item.weight), Number(item.price_cp), item.description ?? '');
-          await setItemTags(ctx, Number(copy.id), item.tags);
-          copied++;
-        } catch (e) {
-          // Another DM's campaign copied the same name just now: use theirs.
-          if (!(e instanceof DbError)) throw e;
-          copy = await itemByName(ctx, item.name, ruleset);
-          if (!copy) throw e;
-        }
+    for (const item of used) {
+      // The campaign's own item goes to the chosen system as it is, unless it has its own of that name there already.
+      if (Number(item.owner_campaign_id) === id && !(await itemByName(ctx, item.name, ruleset, id))) {
+        await db.run('UPDATE items SET ruleset = ? WHERE id = ?', [ruleset, Number(item.id)]);
+        continue;
       }
+      // Anything else is the chosen system's item of that name, or a copy of this one as the campaign's own.
+      const known = await itemByName(ctx, item.name, ruleset, id);
+      const copy = known ?? (await carryItem(ctx, item, id, id, ruleset));
+      if (!known) copied++;
       const move = [Number(copy.id), Number(item.id), id];
       await db.run('UPDATE inventory SET item_id = ? WHERE item_id = ? AND character_id IN (SELECT id FROM characters WHERE campaign_id = ?)', move);
       await db.run('UPDATE pack_pins SET item_id = ? WHERE item_id = ? AND character_id IN (SELECT id FROM characters WHERE campaign_id = ?)', move);
@@ -172,6 +167,17 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
       );
       await db.run('UPDATE sales SET item_id = ? WHERE item_id = ? AND character_id IN (SELECT id FROM characters WHERE campaign_id = ?)', move);
       await db.run('UPDATE inventory_log SET item_id = ? WHERE item_id = ? AND campaign_id = ?', move);
+    }
+    // The campaign's own items nothing holds go too, so its catalog keeps them; one whose name it already has an item
+    // of there stays behind, as the name means that one now.
+    // (Picked first and moved one by one: MySQL won't UPDATE items with a subquery on items.)
+    const unused = await db.all<{ id: number }>(
+      `SELECT i.id FROM items i WHERE i.owner_campaign_id = ? AND i.ruleset = ?
+          AND NOT EXISTS (SELECT 1 FROM items there WHERE there.ruleset = ? AND there.owner_campaign_id = ? AND there.name = i.name)`,
+      [id, campaign.ruleset, ruleset, id],
+    );
+    for (const { id: itemId } of unused) {
+      await db.run('UPDATE items SET ruleset = ? WHERE id = ?', [ruleset, Number(itemId)]);
     }
   }
   await db.run('UPDATE campaigns SET ruleset = ?, ruleset_open = 0 WHERE id = ?', [ruleset, campaign.id]);
@@ -214,8 +220,10 @@ export async function campaignCount(ctx: Ctx, ownerUserId: number): Promise<numb
   return Number(await ctx.db.val('SELECT COUNT(*) FROM campaigns WHERE owner_user_id = ?', [ownerUserId]));
 }
 
+/** Delete an empty campaign (see campaignInUse) and its own items. Call inside a transaction. */
 export async function deleteCampaign(ctx: Ctx, id: number): Promise<void> {
   await ctx.db.run('DELETE FROM campaigns WHERE id = ?', [id]);
+  await deleteOwnItems(ctx, id);
 }
 
 export interface CampaignOwnerRow {

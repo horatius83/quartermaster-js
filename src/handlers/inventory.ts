@@ -20,7 +20,7 @@ import { logInventory } from '../repo/log.js';
 import { lockPurse, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
 import { inventoryView } from '../views/dm/inventory.js';
 import { carriedTotal, characterSheet, inventoryBody, inventoryFilters, inventoryRow as inventoryRowView } from '../views/partials/pack.js';
-import { postedGive } from './give-form.js';
+import { applyGiveChanges, postedGive } from './give-form.js';
 
 /** Everyone in the party but one, as who a stack can move to. */
 async function otherCharacters(ctx: Ctx, exceptId: number) {
@@ -82,14 +82,16 @@ ${inventoryFilters(ctx, { char, cat, categories: cats, oob: true })}`,
 
 export async function dmInventoryGive(ctx: Ctx, characterId: number): Promise<void> {
   const char = await characterOr404(ctx, characterId);
-  const [item, qty, notes] = await postedGive(ctx);
+  const give = await postedGive(ctx);
+  const { item, qty, notes, note } = give;
   const landed = await ctx.db.transaction(async () => {
+    await applyGiveChanges(ctx, give);
     const landed = await addToInventory(ctx, characterId, Number(item.id), qty, notes);
     await logInventory(ctx, characterId, 'give', { item: landed, qty: landed.qty, notes, detail: landedAs(landed) });
     return landed;
   });
 
-  ctx.toast(`Gave ${landed.qty} × ${landed.name} to ${char.name}.`);
+  ctx.toast(`Gave ${landed.qty} × ${landed.name} to ${char.name}.${note ? ' ' + note : ''}`);
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#give-form' } }));
   await inventoryFragmentWithTotal(ctx, characterId);
 }

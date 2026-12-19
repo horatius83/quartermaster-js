@@ -3,20 +3,30 @@
 import type { Param } from '../db/types.js';
 import type { Ctx } from '../http/context.js';
 import { likeContains } from '../lib/text.js';
-import { campaignRuleset } from './campaigns.js';
+import { campaignId, campaignRuleset } from './campaigns.js';
 import { OPEN_SALE_STATUSES } from './inventory.js';
-import { withItemTags } from './items.js';
+import { campaignValues, HAS_TAG, ITEM_DESCRIPTION, ITEM_PRICE, ITEM_WEIGHT, visibleParams, visibleTo, withItemTags } from './items.js';
 import type { Item } from './types.js';
 
 /** Every row is a set of inputs, so this also keeps the page light enough to edit. */
 export const CATALOG_PAGE_SIZE = 50;
 
-/** A catalog row: the item, its category, its tags, and how many packs, stashes, shelves, carts and open offers hold it. */
+/**
+ * A catalog row: the item with the campaign's values, its category, its tags, and how many of the campaign's packs,
+ * stashes, shelves, carts and open offers hold it. A template item also has the template's values, and whether the
+ * campaign has its own (customized).
+ */
 export interface CatalogItem extends Item {
   category: string;
   category_slug: string;
   uses: number;
   tags: string[];
+  base_weight: number;
+  base_price_cp: number;
+  base_description: string | null;
+  /** The template's tags. */
+  base_tags: string[];
+  customized: number;
 }
 
 /** One page of the catalog, as the table and its pager draw it. */
@@ -36,10 +46,11 @@ export interface CatalogFilters {
   tags: string[];
 }
 
-/** The FROM and WHERE for the current campaign's system's items matching the filters, and its parameters. */
+/** The FROM and WHERE for the current campaign's catalog items matching the filters, and its parameters. */
 async function catalogQuery(ctx: Ctx, f: CatalogFilters, id: number | null = null): Promise<[string, Param[]]> {
-  let sql = ' FROM items i JOIN categories cat ON cat.id = i.category_id WHERE i.ruleset = ?';
-  const params: Param[] = [await campaignRuleset(ctx)];
+  const campaign = await campaignId(ctx);
+  let sql = ` FROM items i ${campaignValues('?')} JOIN categories cat ON cat.id = i.category_id WHERE ${visibleTo()}`;
+  const params: Param[] = [campaign, ...visibleParams(await campaignRuleset(ctx), campaign)];
   if (f.search !== '') {
     sql += " AND i.name LIKE ? ESCAPE '!'";
     params.push(likeContains(f.search));
@@ -53,27 +64,38 @@ async function catalogQuery(ctx: Ctx, f: CatalogFilters, id: number | null = nul
     params.push(id);
   }
   for (const tag of f.tags) {
-    sql += ' AND EXISTS (SELECT 1 FROM item_tags t WHERE t.item_id = i.id AND t.tag = ?)';
-    params.push(tag);
+    sql += ` AND ${HAS_TAG}`;
+    params.push(tag, tag);
   }
   return [sql, params];
 }
 
 /** The columns a catalog row shows, with `query` from catalogQuery() and any LIMIT in `suffix`. */
 async function catalogSelect(ctx: Ctx, [sql, params]: [string, Param[]], suffix = ''): Promise<CatalogItem[]> {
-  const rows = await ctx.db.all<Omit<CatalogItem, 'tags'>>(
-    `SELECT i.*, cat.name AS category, cat.slug AS category_slug,
-            (SELECT COUNT(*) FROM inventory inv WHERE inv.item_id = i.id)
-          + (SELECT COUNT(*) FROM party_items pi WHERE pi.item_id = i.id)
-          + (SELECT COUNT(*) FROM store_stock st WHERE st.item_id = i.id)
-          + (SELECT COUNT(*) FROM cart_items ci WHERE ci.item_id = i.id)
-          + (SELECT COUNT(*) FROM sales sa WHERE sa.item_id = i.id AND sa.status IN ${OPEN_SALE_STATUSES})
-          + (SELECT COUNT(*) FROM loot_box lb WHERE lb.item_id = i.id)
-          + (SELECT COUNT(*) FROM loot_items li WHERE li.item_id = i.id AND li.status = 'open') AS uses` +
+  const campaign = await campaignId(ctx);
+  const rows = await ctx.db.all<Omit<CatalogItem, 'tags' | 'base_tags'>>(
+    `SELECT i.id, i.ruleset, i.owner_campaign_id, i.name, i.category_id, ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp,
+            ${ITEM_DESCRIPTION} AS description, i.weight AS base_weight, i.price_cp AS base_price_cp,
+            i.description AS base_description, CASE WHEN co.item_id IS NULL THEN 0 ELSE 1 END AS customized,
+            cat.name AS category, cat.slug AS category_slug,
+            (SELECT COUNT(*) FROM inventory inv WHERE inv.item_id = i.id
+                AND inv.character_id IN (SELECT ch.id FROM characters ch WHERE ch.campaign_id = ?))
+          + (SELECT COUNT(*) FROM party_items pi WHERE pi.item_id = i.id AND pi.campaign_id = ?)
+          + (SELECT COUNT(*) FROM store_stock st WHERE st.item_id = i.id
+                AND st.store_id IN (SELECT s.id FROM stores s WHERE s.campaign_id = ?))
+          + (SELECT COUNT(*) FROM cart_items ci WHERE ci.item_id = i.id
+                AND ci.cart_id IN (SELECT c.id FROM carts c JOIN stores s ON s.id = c.store_id WHERE s.campaign_id = ?))
+          + (SELECT COUNT(*) FROM sales sa WHERE sa.item_id = i.id AND sa.status IN ${OPEN_SALE_STATUSES}
+                AND sa.character_id IN (SELECT ch.id FROM characters ch WHERE ch.campaign_id = ?))
+          + (SELECT COUNT(*) FROM loot_box lb WHERE lb.item_id = i.id AND lb.campaign_id = ?)
+          + (SELECT COUNT(*) FROM loot_items li WHERE li.item_id = i.id AND li.status = 'open'
+                AND li.loot_id IN (SELECT l.id FROM loot l WHERE l.campaign_id = ?)) AS uses` +
       `${sql} ORDER BY cat.sort_order, i.name, i.id${suffix}`,
-    params,
+    [campaign, campaign, campaign, campaign, campaign, campaign, campaign, ...params],
   );
-  return withItemTags(ctx, rows as (Omit<CatalogItem, 'tags'> & Record<string, unknown>)[]);
+  const tagged = await withItemTags(ctx, rows as (Omit<CatalogItem, 'tags' | 'base_tags'> & Record<string, unknown>)[], 'id', campaign);
+  const template = new Map((await withItemTags(ctx, rows as { id: number }[])).map((r) => [Number(r.id), r.tags]));
+  return tagged.map((r) => ({ ...r, base_tags: template.get(Number(r.id)) ?? [] }));
 }
 
 /** Catalog items matching the filters; with `id`, only that item, if it matches. */
@@ -111,39 +133,34 @@ export interface SuggestRow {
   category: string;
 }
 
-const SUGGEST_SELECT = `SELECT i.name, i.weight, i.price_cp, i.category_id, cat.name AS category FROM items i
-                          JOIN categories cat ON cat.id = i.category_id`;
+const SUGGEST_SELECT = `SELECT i.name, ${ITEM_WEIGHT} AS weight, ${ITEM_PRICE} AS price_cp, i.category_id, cat.name AS category
+                          FROM items i ${campaignValues('?')} JOIN categories cat ON cat.id = i.category_id`;
 
-/** Up to `limit` of one category's items A–Z, from `offset`, in the current campaign's system. */
+/** SUGGEST_SELECT's and visibleTo()'s parameters, for the current campaign. */
+async function suggestParams(ctx: Ctx): Promise<Param[]> {
+  const campaign = await campaignId(ctx);
+  return [campaign, ...visibleParams(await campaignRuleset(ctx), campaign)];
+}
+
+/** Up to `limit` of one category's items A–Z, from `offset`, in the current campaign's catalog. */
 export async function suggestByCategory(ctx: Ctx, categoryId: number, offset: number, limit: number): Promise<SuggestRow[]> {
-  return ctx.db.all<SuggestRow>(`${SUGGEST_SELECT} WHERE i.category_id = ? AND i.ruleset = ? ORDER BY i.name, i.id LIMIT ${limit} OFFSET ${offset}`, [
-    categoryId,
-    await campaignRuleset(ctx),
-  ]);
+  return ctx.db.all<SuggestRow>(
+    `${SUGGEST_SELECT} WHERE ${visibleTo()} AND i.category_id = ? ORDER BY i.name, i.id LIMIT ${limit} OFFSET ${offset}`,
+    [...(await suggestParams(ctx)), categoryId],
+  );
 }
 
-/** The first dozen items A–Z whose names contain `search`, in the current campaign's system. */
+/** The first dozen items A–Z whose names contain `search`, in the current campaign's catalog. */
 export async function suggestByName(ctx: Ctx, search: string): Promise<SuggestRow[]> {
-  return ctx.db.all<SuggestRow>(`${SUGGEST_SELECT} WHERE i.name LIKE ? ESCAPE '!' AND i.ruleset = ? ORDER BY i.name LIMIT 12`, [
+  return ctx.db.all<SuggestRow>(`${SUGGEST_SELECT} WHERE ${visibleTo()} AND i.name LIKE ? ESCAPE '!' ORDER BY i.name LIMIT 12`, [
+    ...(await suggestParams(ctx)),
     likeContains(search),
-    await campaignRuleset(ctx),
   ]);
 }
 
-/** Save a catalog item's fields. A blank description is stored as none. */
-export async function saveItem(
-  ctx: Ctx,
-  id: number,
-  item: { name: string; categoryId: number; weight: number; priceCp: number; description: string },
-): Promise<void> {
-  await ctx.db.run('UPDATE items SET name = ?, category_id = ?, weight = ?, price_cp = ?, description = ? WHERE id = ?', [
-    item.name,
-    item.categoryId,
-    item.weight,
-    item.priceCp,
-    item.description === '' ? null : item.description,
-    id,
-  ]);
+/** Rename a campaign's own item, or put it in another category. Template items keep theirs. */
+export async function renameOwnItem(ctx: Ctx, id: number, name: string, categoryId: number): Promise<void> {
+  await ctx.db.run('UPDATE items SET name = ?, category_id = ? WHERE id = ? AND owner_campaign_id = ?', [name, categoryId, id, await campaignId(ctx)]);
 }
 
 /**

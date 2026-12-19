@@ -37,7 +37,7 @@ import {
 import { sharesPurse } from '../repo/purse.js';
 import { lootIndexView, lootView } from '../views/dm/loot.js';
 import { playerLootView } from '../views/player/loot.js';
-import { postedGive } from './give-form.js';
+import { applyGiveChanges, postedGive } from './give-form.js';
 
 /** Back to `path` with a message. The loot pages' forms are plain (boosted) forms, so the whole page redraws. */
 function back(ctx: Ctx, path: string, message: string, kind: 'ok' | 'error' = 'ok'): never {
@@ -221,9 +221,10 @@ export async function dmLootAdd(ctx: Ctx, id: number): Promise<void> {
   if (current.status === 'done') {
     back(ctx, lootPath(id), `${current.name} has all been handed out.`, 'error');
   }
-  const [item, qty, notes] = await postedGive(ctx);
-  const loot = await ctx.orBack(lootPath(id), () => addLootLine(ctx, id, Number(item.id), qty, notes));
-  back(ctx, lootPath(id), `Added ${qty} × ${item.name} to ${loot.name}.`);
+  const give = await postedGive(ctx);
+  const { item, qty, notes, note } = give;
+  const loot = await ctx.orBack(lootPath(id), () => addLootLine(ctx, id, Number(item.id), qty, notes, () => applyGiveChanges(ctx, give)));
+  back(ctx, lootPath(id), `Added ${qty} × ${item.name} to ${loot.name}.${note ? ' ' + note : ''}`);
 }
 
 export async function dmLootDelete(ctx: Ctx, id: number): Promise<void> {

@@ -4,8 +4,17 @@ import { Browser, hxPost, makeApp, setUpDm, toastsOf, type TestApp } from './hel
 let t: TestApp;
 let dm: Browser;
 
-async function addItem(name: string, categoryId = 1, ruleset = '5e', price = 100): Promise<number> {
-  return (await t.conn.run('INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES (?, ?, ?, 1, ?)', [ruleset, name, categoryId, price])).insertId;
+/** Add an item to the template (owner 0) or a campaign's own catalog. */
+async function addItem(name: string, categoryId = 1, ruleset = '5e', price = 100, owner = 0): Promise<number> {
+  return (
+    await t.conn.run('INSERT INTO items (ruleset, owner_campaign_id, name, category_id, weight, price_cp) VALUES (?, ?, ?, ?, 1, ?)', [
+      ruleset,
+      owner,
+      name,
+      categoryId,
+      price,
+    ])
+  ).insertId;
 }
 
 beforeEach(async () => {
@@ -61,8 +70,9 @@ describe('adding to the catalog', () => {
     expect(toastsOf(res)).toEqual([{ message: 'Added Lantern to the catalog.', kind: 'ok' }]);
     expect(JSON.parse(res.headers['hx-trigger-after-swap']!)).toEqual({ 'qm-reset': { form: '#catalog-form' }, 'qm-tags-changed': true });
     expect(res.text).toContain('value="Lantern"');
-    expect(await t.conn.one('SELECT ruleset, category_id, weight, price_cp, description FROM items')).toEqual({
+    expect(await t.conn.one('SELECT ruleset, owner_campaign_id, category_id, weight, price_cp, description FROM items')).toEqual({
       ruleset: '5e',
+      owner_campaign_id: 1,
       category_id: 5,
       weight: 2,
       price_cp: 500,
@@ -75,7 +85,7 @@ describe('adding to the catalog', () => {
     await addItem('Lantern');
     await dm.get('/dm/catalog');
     expect(toastsOf(await hxPost(dm, '/dm/catalog', { name: '' }))[0]!.message).toBe('Give the item a name.');
-    expect(toastsOf(await hxPost(dm, '/dm/catalog', { name: 'lantern' }))[0]!.message).toBe('“lantern” is already in the catalog for 5e.');
+    expect(toastsOf(await hxPost(dm, '/dm/catalog', { name: 'lantern' }))[0]!.message).toBe('“lantern” is already in this campaign’s catalog.');
     expect(toastsOf(await hxPost(dm, '/dm/catalog', { name: 'Torch', price: 'cheap' }))[0]!.message).toBe(
       'Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.',
     );
@@ -87,8 +97,8 @@ describe('a catalog row', () => {
   let id: number;
 
   beforeEach(async () => {
-    id = await addItem('Longsword', 1, '5e', 1500);
-    await addItem('Shortsword');
+    id = await addItem('Longsword', 1, '5e', 1500, 1);
+    await addItem('Shortsword', 1, '5e', 100, 1);
     await dm.get('/dm/catalog');
   });
 
@@ -109,7 +119,7 @@ describe('a catalog row', () => {
 
   it('won’t take another item’s name, or a bad price', async () => {
     expect(toastsOf(await hxPost(dm, `/dm/catalog/${id}`, { name: 'Shortsword', price: '1 gp' }))[0]!.message).toBe(
-      'Another 5e item is already called “Shortsword”.',
+      'This campaign already has an item called “Shortsword”.',
     );
     expect(toastsOf(await hxPost(dm, `/dm/catalog/${id}`, { name: 'Longsword', price: '' }))[0]!.message).toBe('Write prices like “15 gp”, “5 sp” or “1 gp 5 sp”.');
   });

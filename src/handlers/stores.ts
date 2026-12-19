@@ -7,7 +7,8 @@ import { coins, parsePrice } from '../lib/money.js';
 import { namedWithNotes } from '../lib/text.js';
 import { campaignById, campaignId, campaignRuleset, otherCampaigns, ownerId, rulesetLabel } from '../repo/campaigns.js';
 import { partyNames } from '../repo/characters.js';
-import { allTags, categories, categoryById, findOrCreateItem } from '../repo/items.js';
+import { allTags, categories, categoryById, findOrCreateItem, setCampaignValues } from '../repo/items.js';
+import { postedValueChanges, valueChangeNote } from './give-form.js';
 import { scrollLevel, SPELL_SUGGEST_MAX, spellSuggestions } from '../repo/spells.js';
 import { addStockLine, changeStockLine, pickRandom, RANDOM_STOCK_MAX, randomStockCandidates, STOCK_QUANTITY_MAX, copyStore, createStore, deleteStockLine, deleteStore, firstStoreId, lockStockPrice, MAX_PRICE_PCT, postedStockNotes, removeFromOpenCarts, saveStore, setStockSale, setStockViewers, setStoreOpen, STOCK_NOTES_MAX, stockLineAt, type StockCandidate, type StockRow, stockRow, type Store, storeAccessIds, storeById, storePricePcts, storesSummary, storeStockRows } from '../repo/stores.js';
 import type { Campaign } from '../repo/types.js';
@@ -233,8 +234,14 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
   }
   // Before the item is looked up: a refused count mustn't leave a new item in the catalog.
   const qty = postedQuantity(ctx);
-  const item = await findOrCreateItem(ctx, name, ctx.postInt('category_id'), ctx.postFloat('weight'), price ?? 0);
+  const { item, created } = await findOrCreateItem(ctx, name, ctx.postInt('category_id'), ctx.postFloat('weight'), price ?? 0);
   price ??= Number(item.price_cp);
+  // The price is the shelf's own, but a Weight changed for an item the catalog has is the campaign's from now on, once
+  // it's on the shelf.
+  const changes = created ? {} : postedValueChanges(ctx, item, { price: false });
+  const campaign = await campaignId(ctx);
+  const applyChanges = () => (Object.keys(changes).length ? setCampaignValues(ctx, campaign, item, changes) : Promise.resolve());
+  const changed = valueChangeNote(item.name, changes);
   // The same item with other notes is a shelf line of its own: a level 1 scroll of each spell.
   const notes = postedStockNotes(ctx);
   const label = namedWithNotes(item.name, notes);
@@ -242,11 +249,18 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
   const existing = await stockLineAt(ctx, storeId, Number(item.id), notes);
   if (existing) {
     // The same notes as it has, so its price and count change in place.
-    const { saleGone } = await ctx.db.transaction(() => changeStockLine(ctx, { ...existing, store_id: storeId, item_id: Number(item.id), notes, name: item.name }, notes, price, qty));
-    ctx.toast(`Updated ${label} on the shelf.${saleGone ? SALE_PRICE_GONE : ''}`);
+    const { saleGone } = await ctx.db.transaction(async () => {
+      const result = await changeStockLine(ctx, { ...existing, store_id: storeId, item_id: Number(item.id), notes, name: item.name }, notes, price, qty);
+      await applyChanges();
+      return result;
+    });
+    ctx.toast(`Updated ${label} on the shelf.${saleGone ? SALE_PRICE_GONE : ''}${changed ? ' ' + changed : ''}`);
   } else {
-    await addStockLine(ctx, storeId, Number(item.id), notes, price, qty);
-    ctx.toast(`Stocked ${label}.`);
+    await ctx.db.transaction(async () => {
+      await addStockLine(ctx, storeId, Number(item.id), notes, price, qty);
+      await applyChanges();
+    });
+    ctx.toast(`Stocked ${label}.${changed ? ' ' + changed : ''}`);
   }
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#stock-form' } }));
   ctx.fragment(stockBody(ctx, await storeStockRows(ctx, storeId), await partyNames(ctx)));

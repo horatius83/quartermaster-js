@@ -21,6 +21,25 @@ test('a short catalog has no pager', async ({ page }) => {
   await expect(pager(page)).toHaveCount(0);
 });
 
+/**
+ * Add `count` of the campaign's own Treasure items, more than a page. The SRD's items keep their category, so a
+ * category change that takes a row out of the filter needs the campaign's own.
+ */
+async function addTreasure(page: Page, count: number): Promise<void> {
+  // Posted straight from the page, as its form would, since typing in fifty-odd would take most of the test's time.
+  const form = page.locator('#catalog-form');
+  const category = await form.getByLabel('Category').locator('option', { hasText: 'Treasure' }).getAttribute('value');
+  const csrf = JSON.parse((await page.locator('body').getAttribute('hx-headers'))!)['X-CSRF-Token'] as string;
+  for (let i = 1; i <= count; i++) {
+    const res = await page.request.post('/dm/catalog', {
+      form: { name: `Gem ${String(i).padStart(2, '0')}`, category_id: category!, weight: '0', price: '1 gp', description: '', tags: '' },
+      headers: { 'X-CSRF-Token': csrf, 'HX-Request': 'true' },
+    });
+    expect(res.ok()).toBe(true);
+  }
+  await page.reload();
+}
+
 /** Add an item nothing uses, so it has a Delete button (everything in the demo is in use). */
 async function addUnused(page: Page, name: string): Promise<void> {
   const form = page.locator('#catalog-form');
@@ -130,6 +149,16 @@ test.describe('with the SRD items loaded', () => {
   test('saving and deleting on a later page stays on that page', async ({ page }) => {
     await button(page, 'Next').click();
     await expect(pager(page)).toContainText('page 2 of');
+    // The SRD's items can't be deleted, so add one of the campaign's own that sorts right after this page's first row.
+    const first = rows(page).first();
+    const spare = `${await first.getByLabel('Name').inputValue()} (spare)`;
+    const form = page.locator('#catalog-form');
+    await form.getByLabel('New item').fill(spare);
+    await form.getByLabel('Category').selectOption({ label: await first.getByLabel('Category').locator('option:checked').innerText() });
+    await form.getByRole('button', { name: 'Add item' }).click();
+    await expect(toasts(page)).toContainText(`Added ${spare} to the catalog.`);
+    await expect(rowOf(page, spare)).toHaveCount(1);
+    await expect(pager(page)).toContainText('page 2 of');
     const before = await total(page);
 
     const row = rows(page).nth(1);
@@ -148,31 +177,33 @@ test.describe('with the SRD items loaded', () => {
     await expect(rows(page)).toHaveCount(50);
 
     // An edit that takes a row out of the filters redraws the same page, and the count drops.
-    await page.locator('#cat-filter').selectOption('gear');
+    await addTreasure(page, 52);
+    await page.locator('#cat-filter').selectOption('treasure');
     await expect(pager(page)).toContainText('page 1 of');
     await button(page, 'Next').click();
     await expect(pager(page)).toContainText('page 2 of');
-    const gear = await total(page);
-    await rows(page).first().getByLabel('Category').selectOption({ label: 'Tool' });
+    const treasure = await total(page);
+    await rows(page).filter({ has: page.locator('input[name="name"][value^="Gem "]') }).first().getByLabel('Category').selectOption({ label: 'Tool' });
     await expect(toasts(page)).toContainText('It no longer matches the filters');
-    await expect(pager(page)).toContainText(`of ${gear - 1} · page 2 of`);
+    await expect(pager(page)).toContainText(`of ${treasure - 1} · page 2 of`);
   });
 
   test('a page change clicked during a save that redraws the table still happens', async ({ page }) => {
+    await addTreasure(page, 52);
     const all = await total(page);
-    await page.locator('#cat-filter').selectOption('gear');
+    await page.locator('#cat-filter').selectOption('treasure');
     // "page 1 of" shows before the filter too, so wait for the filtered count.
     await expect.poll(() => total(page)).toBeLessThan(all);
-    const gear = await total(page);
+    const treasure = await total(page);
     await holdSaves(page);
     // This save takes the row out of the filter, so its answer redraws the table and the pager with it, replacing
     // the Next button whose click is waiting for the save.
-    await rows(page).first().getByLabel('Category').selectOption({ label: 'Tool' });
+    await rows(page).filter({ has: page.locator('input[name="name"][value^="Gem "]') }).first().getByLabel('Category').selectOption({ label: 'Tool' });
     // Clicked straight away, while the save is held. (A plain click() would wait for the save's toast to stop covering
     // the button, and so come after the save.)
     await button(page, 'Next').dispatchEvent('click');
     // Both land: the save (one fewer gear item) and then the page change.
-    await expect(pager(page)).toContainText(`of ${gear - 1} · page 2 of`);
+    await expect(pager(page)).toContainText(`of ${treasure - 1} · page 2 of`);
   });
 
   test('adding an item stays on the page and updates the count', async ({ page }) => {

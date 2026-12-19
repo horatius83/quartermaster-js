@@ -34,6 +34,7 @@ document.addEventListener('qm-reset', (evt) => {
   const form = sel && document.querySelector(sel);
   if (form) {
     form.reset();
+    forgetMatch(form);
     form.querySelector('input:not([type=hidden])')?.focus();
   }
 });
@@ -420,12 +421,38 @@ function fieldDefault(field) {
   return chosen ? chosen.value : '';
 }
 function forgetFilledIn(form) {
+  forgetMatch(form);
   for (const field of detailFields(form)) {
     if (field.dataset.autofilled === undefined) continue;
     if (field.value === field.dataset.autofilled) field.value = fieldDefault(field);
     delete field.dataset.autofilled;
   }
 }
+
+// Changing Weight or Value (Price) for a catalog item makes that its value in this campaign (postedValueChanges in
+// src/handlers/give-form.ts). Only a field the DM edits once the description box has shown that item counts, so a
+// value typed for another name, or one sent before the box caught up, never changes the item. The form sends them as
+// `changed`, and only while its name is still the item the box showed.
+function forgetMatch(form) {
+  delete form.dataset.qmMatched;
+  for (const field of detailFields(form)) delete field.dataset.qmEdited;
+}
+function noteFieldEdit(evt) {
+  const field = evt.target;
+  const form = field?.form;
+  if (!form?.dataset.qmMatched || !detailFields(form).includes(field)) return;
+  field.dataset.qmEdited = '1';
+}
+document.addEventListener('input', noteFieldEdit);
+document.addEventListener('change', noteFieldEdit);
+document.addEventListener('htmx:configRequest', (evt) => {
+  const form = evt.detail.elt;
+  if (form?.tagName !== 'FORM') return;
+  const box = form.querySelector('.item-details');
+  if (!box || !form.dataset.qmMatched || form.dataset.qmMatched !== detailsName(box)) return;
+  const edited = detailFields(form).filter((field) => field.dataset.qmEdited === '1').map((field) => field.name);
+  if (edited.length) evt.detail.parameters.changed = edited.join(',');
+});
 function detailsName(box) {
   const input = document.querySelector(box.getAttribute('hx-include'));
   return input ? input.value.trim().toLowerCase() : '';
@@ -455,6 +482,8 @@ document.addEventListener('htmx:afterSwap', (evt) => {
     forgetFilledIn(form);
     return;
   }
+  forgetMatch(form);
+  form.dataset.qmMatched = xhr.qmItem;
   detailFields(form).forEach((field, i) => {
     if (field.value !== xhr.qmFields[i]) return;
     const mine = field.value !== fieldDefault(field) && field.value !== field.dataset.autofilled;

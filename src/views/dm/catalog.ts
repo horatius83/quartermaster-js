@@ -1,7 +1,7 @@
 import type { Ctx } from '../../http/context.js';
 import { attr, html, join, raw, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
-import { mergeTags } from '../../lib/text.js';
+import { fmtDecimal2, mergeTags } from '../../lib/text.js';
 import type { CatalogItem, CatalogPage } from '../../repo/catalog.js';
 import type { Category } from '../../repo/types.js';
 
@@ -20,38 +20,59 @@ export function catalogRow(ctx: Ctx, i: CatalogItem, categories: Category[]): Ht
   const u = ctx.url(`/dm/catalog/${id}`);
   const attrs = html`hx-post="${u}" hx-trigger="change" hx-include="#cr-${id}, ${CATALOG_SAVE_INCLUDES}" hx-target="closest tr" hx-swap="outerHTML" hx-disabled-elt="#cr-${id} input, #cr-${id} textarea, #cr-${id} select"`;
   const uses = Number(i.uses);
+  // A template item (the SRD's, shared by every campaign of the system) keeps its name and category; its price, weight
+  // and description can be this campaign's own, with the template's shown under them.
+  const template = Number(i.owner_campaign_id) === 0;
+  const differs = {
+    weight: template && Math.round(Number(i.weight) * 100) !== Math.round(Number(i.base_weight) * 100),
+    price: template && Number(i.price_cp) !== Number(i.base_price_cp),
+    description: template && (i.description ?? '') !== (i.base_description ?? ''),
+    tags: template && i.tags.join(',') !== i.base_tags.join(','),
+  };
+  const was = (shown: string) => html`<span class="small muted" style="display:block">Catalog: ${shown}</span>`;
   return html`<tr id="cr-${id}">
   <td>
     <label class="visually-hidden" for="cn-${id}">Name</label>
-    <input class="input-sm" style="width:100%;min-width:160px" id="cn-${id}" name="name" value="${i.name}" maxlength="150" ${attrs}>
+    <input class="input-sm" style="width:100%;min-width:160px" id="cn-${id}" name="name" value="${i.name}" maxlength="150"${attr('readonly', template)}${
+      template ? raw(' title="From the catalog every campaign starts from, so its name stays."') : ''
+    } ${attrs}>
+    ${template ? html`<span class="small muted" style="display:block">${Number(i.customized) ? 'Changed for this campaign' : 'From the catalog'}</span>` : html`<span class="small muted" style="display:block">This campaign’s own</span>`}
   </td>
   <td>
     <label class="visually-hidden" for="cd-${id}">Description</label>
     <textarea class="input-sm" style="display:block;width:100%;min-width:140px;resize:vertical" id="cd-${id}" name="description" rows="2" maxlength="1000" ${attrs}>${i.description ?? ''}</textarea>
+    ${differs.description ? was(i.base_description ? 'its own description' : 'no description') : ''}
     <label class="visually-hidden" for="ct-${id}">Tags</label>
     <input class="input-sm" style="display:block;width:100%;margin-top:4px" id="ct-${id}" name="tags" value="${i.tags.join(', ')}" maxlength="255" placeholder="Tags, separated by commas" ${attrs}>
+    ${differs.tags ? was(i.base_tags.length ? i.base_tags.join(', ') : 'no tags') : ''}
   </td>
   <td>
     <label class="visually-hidden" for="cc-${id}">Category</label>
-    <select class="input-sm" style="width:auto" id="cc-${id}" name="category_id" ${attrs}>
+    <select class="input-sm" style="width:auto" id="cc-${id}" name="category_id"${attr('disabled', template)} ${attrs}>
       ${join(categories.map((c) => html`<option value="${Number(c.id)}"${attr('selected', Number(c.id) === Number(i.category_id))}>${c.name}</option>`))}
     </select>
   </td>
   <td>
     <label class="visually-hidden" for="cw-${id}">Weight</label>
     <input class="input-sm" id="cw-${id}" name="weight" type="number" min="0" step="0.01" value="${String(Number(i.weight))}" ${attrs}>
+    ${differs.weight ? was(`${fmtDecimal2(i.base_weight)} lb`) : ''}
   </td>
   <td>
     <label class="visually-hidden" for="cp-${id}">Price</label>
     <input class="input-sm" style="width:120px" id="cp-${id}" name="price" value="${coins(Number(i.price_cp))}" ${attrs}>
+    ${differs.price ? was(coins(Number(i.base_price_cp))) : ''}
   </td>
   <td class="muted">${uses || '—'}</td>
   <td class="right">
     ${
       // The id lets assets/app.js find this button again if saving this row replaces it while the delete waits.
-      uses === 0
-        ? html`<button class="link-btn danger" id="cdel-${id}" type="button" hx-post="${u}/delete" hx-include="${CATALOG_SAVE_INCLUDES}" hx-target="#catalog-body" hx-swap="outerHTML" hx-disabled-elt="${CATALOG_ROW_FIELDS}">Delete</button>`
-        : ''
+      template
+        ? Number(i.customized)
+          ? html`<button class="link-btn" id="creset-${id}" type="button" hx-post="${u}/reset" hx-include="${CATALOG_SAVE_INCLUDES}" hx-target="closest tr" hx-swap="outerHTML" hx-disabled-elt="#cr-${id} input, #cr-${id} textarea, #cr-${id} select, #cr-${id} button">Reset</button>`
+          : ''
+        : uses === 0
+          ? html`<button class="link-btn danger" id="cdel-${id}" type="button" hx-post="${u}/delete" hx-include="${CATALOG_SAVE_INCLUDES}" hx-target="#catalog-body" hx-swap="outerHTML" hx-disabled-elt="${CATALOG_ROW_FIELDS}">Delete</button>`
+          : ''
     }
   </td>
 </tr>`;
@@ -139,7 +160,7 @@ export function catalogView(ctx: Ctx, p: CatalogView): Html {
   return html`<main class="main" hx-history="false">
   <header>
     <h1 class="page-title">Item catalog</h1>
-    <p class="muted" style="margin:6px 0 0;max-width:640px">Every item that can sit in a pack or on a shelf in a ${p.system} campaign. Items you type into the give or stock forms are added here automatically. Every DM’s ${p.system} campaigns share these items.</p>
+    <p class="muted" style="margin:6px 0 0;max-width:640px">Every item that can sit in a pack or on a shelf in this campaign. The ${p.system} catalog every campaign starts from is a template: change an item’s price, weight or description here and only this campaign sees it, and Reset puts it back. Items you add, here or by typing a new name into the give or stock forms, are this campaign’s own.</p>
   </header>
 ${
   p.srdMissing
@@ -160,7 +181,7 @@ ${
     <label class="field tiny">Weight (lb) <input name="weight" type="number" min="0" step="0.01" value="0"></label>
     <label class="field tiny">Price <input name="price" placeholder="15 gp"></label>
     <label class="field" style="flex:1 1 100%">Description <textarea name="description" rows="2" maxlength="1000" placeholder="Holds far more than it should."></textarea></label>
-    <label class="field" style="flex:1 1 100%">Tags, separated by commas. Players see these in shops, in every ${p.system} campaign. <input name="tags" maxlength="255" placeholder="simple, ranged"></label>
+    <label class="field" style="flex:1 1 100%">Tags, separated by commas. Players see these in shops. <input name="tags" maxlength="255" placeholder="simple, ranged"></label>
     <button class="btn btn-primary" type="submit">Add item</button>
   </form>
 

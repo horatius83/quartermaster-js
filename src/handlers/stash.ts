@@ -13,7 +13,7 @@ import { logParty } from '../repo/log.js';
 import { campaignSharesPurse, lockCampaign, postedCoinDelta, purseAfter, setPartyPurse, sharesPurse } from '../repo/purse.js';
 import { partyPurseForm, partyStashView } from '../views/dm/party-stash.js';
 import { inventoryBody, inventoryRow } from '../views/partials/pack.js';
-import { postedGive } from './give-form.js';
+import { applyGiveChanges, postedGive } from './give-form.js';
 
 /** The party stash page, while the campaign shares a purse or its stash still holds something. */
 export async function dmPartyStash(ctx: Ctx): Promise<void> {
@@ -50,15 +50,17 @@ export async function dmPartyStashGive(ctx: Ctx): Promise<void> {
   if (!(await sharesPurse(ctx))) {
     ctx.htmxFail('This campaign doesn’t share a party purse.');
   }
-  const [item, qty, notes] = await postedGive(ctx);
+  const give = await postedGive(ctx);
+  const { item, qty, notes, note } = give;
   const id = await campaignId(ctx);
   const landed = await ctx.db.transaction(async () => {
     await lockCampaign(ctx, id);
+    await applyGiveChanges(ctx, give);
     const landed = await addToPartyStash(ctx, id, Number(item.id), qty, notes);
     await logParty(ctx, id, 'give', { item: landed, qty: landed.qty, notes, detail: landedAs(landed) });
     return landed;
   });
-  ctx.toast(`Put ${landed.qty} × ${landed.name} in the party stash.`);
+  ctx.toast(`Put ${landed.qty} × ${landed.name} in the party stash.${note ? ' ' + note : ''}`);
   ctx.res.set('HX-Trigger-After-Swap', headerJson({ 'qm-reset': { form: '#give-form' } }));
   ctx.fragment(inventoryBody(ctx, { rows: await partyStashRows(ctx), others: await partyNames(ctx), stash: true, filtered: false, shared: true }));
 }
