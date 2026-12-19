@@ -4,7 +4,7 @@
 import type { Ctx } from '../http/context.js';
 import { toCsv } from '../lib/csv.js';
 import { coins } from '../lib/money.js';
-import { fmtDecimal2 } from '../lib/text.js';
+import { charLength, clip, fmtDecimal2 } from '../lib/text.js';
 import { allSuggestions, type SuggestRow } from './catalog.js';
 import { CATEGORY_COLUMN, categoryNamed, ITEM_COLUMN, parseImportPrice, parseWeight, PRICE_COLUMN, readCsvTable, WEIGHT_COLUMN, type CsvColumn } from './csv-import.js';
 import type { StackRow } from './inventory.js';
@@ -12,6 +12,10 @@ import type { Category } from './types.js';
 
 /** The columns, in the order an export writes them and a file without a header row is read. */
 export const PACK_CSV_COLUMNS = ['Item', 'Quantity', 'Category', 'Weight each (lb)', 'Value each', 'Notes'] as const;
+
+/** The longest a name and its notes may be, in characters: what the database holds. */
+export const MAX_NAME = 150;
+export const MAX_NOTES = 255;
 
 /** The most of one thing a line may add. */
 export const MAX_IMPORT_QTY = 100_000;
@@ -26,14 +30,14 @@ export function packCsv(rows: readonly StackRow[]): string {
 
 const COLUMNS: CsvColumn<'item' | 'quantity' | 'category' | 'weight' | 'price' | 'notes'>[] = [
   ITEM_COLUMN,
-  { key: 'quantity', is: (h) => ['quantity', 'qty', 'count', 'amount', 'number', 'howmany'].includes(h) },
+  { key: 'quantity', names: ['quantity', 'qty', 'count', 'amount', 'number', 'howmany'] },
   CATEGORY_COLUMN,
   WEIGHT_COLUMN,
   PRICE_COLUMN,
-  { key: 'notes', is: (h) => ['notes', 'note', 'comment', 'comments'].includes(h) },
+  { key: 'notes', names: ['notes', 'note', 'comment', 'comments'] },
 ];
 
-/** A line of an import, as read from the file and before it's matched to the catalog. */
+/** A line of an import, as read from the file and before it's matched to the catalog. Text too long to add is kept, to be shortened. */
 export interface ImportLine {
   /** The line of the file it's on. */
   line: number;
@@ -53,17 +57,19 @@ export interface ImportLine {
  * Read the lines of an imported CSV file (see readCsvTable). Throws nothing: what can't be read is a problem on its
  * line, or in `error` for the file as a whole.
  */
-export function readPackCsv(text: string, categories: readonly Category[]): { lines: ImportLine[]; error: string | null } {
+export function readPackCsv(text: string, categories: readonly Category[]): { lines: ImportLine[]; ignored: string[]; error: string | null } {
   const table = readCsvTable(text, COLUMNS);
   const lines = table.lines.map(({ line, name, cell }): ImportLine => {
-    const problems: string[] = [];
+    const problems = textProblems(name, cell('notes'));
 
     let quantity = '1';
-    const q = cell('quantity').replace(/^[x×]\s*|\s*[x×]$/gi, '').replaceAll(',', '');
+    const typed = cell('quantity').replace(/^[x×]\s*|\s*[x×]$/gi, '');
+    // Commas only where they group thousands: "2,5" is two and a half where the comma is the decimal mark.
+    const q = /^\d{1,3}(,\d{3})+$/.test(typed) ? typed.replaceAll(',', '') : typed;
     if (/^\d+$/.test(q) && Number(q) >= 1 && Number(q) <= MAX_IMPORT_QTY) {
       quantity = String(Number(q));
     } else if (q !== '') {
-      problems.push(`The quantity “${cell('quantity')}” isn’t a whole number from 1 to ${MAX_IMPORT_QTY.toLocaleString('en')}.`);
+      problems.push(`The quantity “${clip(cell('quantity'), 60)}” isn’t a whole number from 1 to ${MAX_IMPORT_QTY.toLocaleString('en')}.`);
     }
 
     let categoryId: number | null = null;
@@ -71,32 +77,40 @@ export function readPackCsv(text: string, categories: readonly Category[]): { li
     if (cat !== '') {
       const found = categoryNamed(categories, cat);
       if (found) categoryId = Number(found.id);
-      else problems.push(`There’s no “${cat}” category.`);
+      else problems.push(`There’s no “${clip(cat, 60)}” category.`);
     }
 
     const pounds = parseWeight(cell('weight'));
     if (pounds === null && cell('weight') !== '') {
-      problems.push(`The weight “${cell('weight')}” isn’t a number of pounds.`);
+      problems.push(`The weight “${clip(cell('weight'), 60)}” isn’t a number of pounds.`);
     }
 
-    let value = cell('price').slice(0, 40);
+    let value = cell('price');
     if (value !== '' && parseImportPrice(value) === null) {
-      problems.push(`The value “${value}” isn’t a price, like “15 gp” or “1 gp 5 sp”.`);
+      problems.push(`The value “${clip(value, 60)}” isn’t a price, like “15 gp” or “1 gp 5 sp”.`);
       value = '';
     }
 
     return {
       line,
-      name: name.slice(0, 150),
+      name,
       quantity,
-      notes: cell('notes').slice(0, 255),
+      notes: cell('notes'),
       categoryId,
       weight: pounds === null ? '' : String(pounds),
       value,
       problems,
     };
   });
-  return { lines, error: table.error };
+  return { lines, ignored: table.ignored, error: table.error };
+}
+
+/** What's wrong with the length of a line's name and notes. */
+export function textProblems(name: string, notes: string): string[] {
+  const problems: string[] = [];
+  if (charLength(name) > MAX_NAME) problems.push(`Keep the name to ${MAX_NAME} characters.`);
+  if (charLength(notes) > MAX_NOTES) problems.push(`Keep the notes to ${MAX_NOTES} characters.`);
+  return problems;
 }
 
 const STOP_WORDS = new Set(['of', 'the', 'and', 'with', 'for', 'from']);

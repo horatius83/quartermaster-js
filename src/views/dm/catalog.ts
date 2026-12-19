@@ -138,6 +138,8 @@ export function catalogTagFilter(ctx: Ctx, inUse: string[], selected: string[]):
 }
 
 export interface CatalogView {
+  /** The campaign's id. */
+  campaign: number;
   catalog: CatalogPage;
   search: string;
   cat: string;
@@ -186,7 +188,7 @@ ${
     <button class="btn btn-primary" type="submit">Add item</button>
   </form>
 
-  ${catalogImportForm(ctx)}
+  ${catalogImportForm(ctx, p.campaign)}
 
   <div class="form-row" role="search">
     <label class="field grow">Search

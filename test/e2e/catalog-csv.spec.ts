@@ -85,3 +85,19 @@ for (const [name, viewport] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   });
 }
+
+test('a catalog import left unfinished can be carried on with, and Enter or a double click adds nothing extra', async ({ page }) => {
+  await signInAsDm(page);
+  await upload(page, 'Name,Price\nMoon Lantern,5 gp\nChalk,1 cp');
+  await page.getByLabel('Price of Chalk').fill('2 cp');
+  await page.getByLabel('Price of Chalk').press('Enter');
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('heading', { name: 'Import into the Item Catalog' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Carry on with it' }).click();
+  await expect(page.getByLabel('Price of Chalk')).toHaveValue('2 cp');
+  await page.getByRole('button', { name: 'Add to the catalog' }).dblclick();
+  await expect(toasts(page)).toContainText('Added 2 items to the catalog.');
+  await expect(page.getByRole('heading', { name: 'Item catalog' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Carry on with it' })).toBeHidden();
+});

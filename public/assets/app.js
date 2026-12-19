@@ -718,20 +718,141 @@ document.addEventListener('change', (evt) => {
   const box = document.getElementById(input.dataset.csvInto);
   const file = input.files?.[0];
   if (!box || !file) return;
-  file.text().then(
-    (text) => {
-      box.value = text;
+  file.arrayBuffer().then(
+    (bytes) => {
+      box.value = textOf(new Uint8Array(bytes));
       box.dispatchEvent(new Event('input', { bubbles: true }));
     },
     () => showToast('That file couldn’t be read. Paste its text instead.', 'error'),
   );
 });
 
+// A file's text: UTF-8, or the UTF-16 of Excel's "Unicode Text", or else what its plain "CSV (Comma delimited)" is
+// written in on Windows, whose curly quotes and accents aren't UTF-8.
+function textOf(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+// An import's review page is kept in this tab (sessionStorage) as it's filled in, so Back, a reload or a link away from
+// it loses nothing: the page its form is on offers to carry on with it (src/views/partials/csv.ts). It's kept until
+// it's added, which that page is told by its import_id, or cancelled.
+const draftKey = (draft) => 'qm-import:' + draft;
+let draftTimer = 0;
+let draftForm = null;
+function saveDraft() {
+  clearTimeout(draftTimer);
+  if (!draftForm) return;
+  const fields = new URLSearchParams(new FormData(draftForm));
+  fields.delete('_csrf');
+  try {
+    sessionStorage.setItem(draftKey(draftForm.dataset.importDraft), fields.toString());
+  } catch {
+    // No room for it, or storage is off: the import works, but can't be carried on with.
+  }
+}
+function changedDraft(field) {
+  const form = field.form?.closest('[data-import-draft]');
+  if (!form) return;
+  draftForm = form;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveDraft, 400);
+}
+function forgetDraft(draft) {
+  clearTimeout(draftTimer);
+  draftForm = null;
+  try {
+    sessionStorage.removeItem(draftKey(draft));
+  } catch {
+    // Storage is off, so nothing was kept.
+  }
+}
+function readDraft(draft) {
+  try {
+    const kept = sessionStorage.getItem(draftKey(draft));
+    return kept === null ? null : new URLSearchParams(kept);
+  } catch {
+    return null;
+  }
+}
+// A page has arrived: keep a review page as it came, or offer the one that was left.
+function initImports() {
+  saveDraftLeft();
+  draftForm = document.querySelector('form[data-import-draft]');
+  saveDraft();
+  for (const offer of document.querySelectorAll('form[data-import-resume]')) {
+    const kept = readDraft(offer.dataset.importResume);
+    if (!kept) continue;
+    if (offer.dataset.importDone.split(' ').includes(kept.get('import_id'))) forgetDraft(offer.dataset.importResume);
+    else offer.hidden = false;
+  }
+}
+// A change made just before leaving may still be waiting out its delay. The form is whole even once it's off the page.
+function saveDraftLeft() {
+  if (draftForm && !draftForm.isConnected) saveDraft();
+}
+document.addEventListener('DOMContentLoaded', initImports);
+document.addEventListener('htmx:after:settle', (evt) => {
+  if (evt.target === document.body) initImports();
+});
+window.addEventListener('pagehide', saveDraft);
+for (const type of ['input', 'change']) document.addEventListener(type, (evt) => changedDraft(evt.target));
+document.addEventListener(
+  'submit',
+  (evt) => {
+    // Carry on: post the review page's fields as it would have. The page they bring replaces this one.
+    const offer = evt.target;
+    if (!offer.matches('form[data-import-resume]') || offer.dataset.filled) return;
+    offer.dataset.filled = '1';
+    for (const [name, value] of readDraft(offer.dataset.importResume) ?? []) {
+      const field = document.createElement('input');
+      field.type = 'hidden';
+      field.name = name;
+      field.value = value;
+      offer.append(field);
+    }
+  },
+  true,
+);
+document.addEventListener('click', (evt) => {
+  const discard = evt.target.closest?.('[data-import-discard]');
+  if (!discard) return;
+  forgetDraft(discard.dataset.importDiscard);
+  const offer = discard.closest('form[data-import-resume]');
+  if (offer) offer.hidden = true;
+});
+
+// Enter in a field would press the form's first button and add everything, with whatever was being searched for.
+document.addEventListener('keydown', (evt) => {
+  if (evt.key === 'Enter' && evt.target.matches?.('form[data-import-draft] input')) evt.preventDefault();
+});
+
 // On the import's review page, say which catalog item a line will now use, once one is picked for it.
 function noteImportChoice(input, name) {
-  const status = input.closest('.import-row')?.querySelector('.import-status');
-  if (status) status.textContent = `Will use the catalog’s ${name}.`;
+  const row = input.closest('.import-row');
+  if (!row) return;
+  sayImportUses(row, `Will use the catalog’s ${name}.`);
+  for (const b of row.querySelectorAll('[data-use-item]')) b.setAttribute('aria-pressed', String(b.dataset.useItem === name));
+  changedDraft(input);
 }
+function sayImportUses(row, text) {
+  const status = row.querySelector('.import-status');
+  if (!status) return;
+  status.dataset.was ??= status.textContent;
+  status.textContent = text ?? status.dataset.was;
+}
+// Typed over, the name may be no catalog item's. The name the page came with has what the page said about it.
+document.addEventListener('input', (evt) => {
+  const input = evt.target;
+  const row = input.matches?.('[role="combobox"]') && input.closest('.import-row');
+  if (!row) return;
+  sayImportUses(row, input.value === input.defaultValue ? null : '');
+  for (const b of row.querySelectorAll('[data-use-item]')) b.setAttribute('aria-pressed', 'false');
+});
 // "Did you mean" on a line not in the catalog: use that catalog item's name instead.
 document.addEventListener('click', (evt) => {
   const button = evt.target.closest?.('[data-use-item]');
@@ -739,5 +860,4 @@ document.addEventListener('click', (evt) => {
   if (!input) return;
   input.value = button.dataset.useItem;
   noteImportChoice(input, button.dataset.useItem);
-  for (const b of button.parentElement.querySelectorAll('[data-use-item]')) b.setAttribute('aria-pressed', String(b === button));
 });

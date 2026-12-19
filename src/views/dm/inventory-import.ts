@@ -9,7 +9,7 @@ import type { SuggestRow } from '../../repo/catalog.js';
 import { MAX_IMPORT_LINES } from '../../repo/csv-import.js';
 import { PACK_CSV_COLUMNS } from '../../repo/pack-csv.js';
 import type { Category, Character, Item } from '../../repo/types.js';
-import { csvFields } from '../partials/csv.js';
+import { csvFields, resumeImport, reviewForm } from '../partials/csv.js';
 import { itemSuggest } from '../partials/items.js';
 
 /** A line of an import as the review page shows it, and as it posts it back. */
@@ -39,10 +39,15 @@ export interface ImportRow {
   problems: string[];
 }
 
+const confirmPath = (id: number) => `/dm/inventory/${id}/import/confirm`;
+/** What the browser keeps an unfinished import as. */
+const draftOf = (id: number) => `pack-${id}`;
+
 /** The form on a pack's page that takes a CSV file to import. */
 export function importForm(ctx: Ctx, char: Pick<Character, 'id' | 'name'>): Html {
   const id = Number(char.id);
-  return html`<details class="card card-dashed card-stack" id="import">
+  return html`${resumeImport(ctx, { action: confirmPath(id), draft: draftOf(id) })}
+<details class="card card-dashed card-stack" id="import">
   <summary class="section-title" style="font-size:24px;cursor:pointer">Import items from a CSV file</summary>
   <p class="muted small" style="margin:0">
     One item to a line, under a header row naming the columns: ${PACK_CSV_COLUMNS.join(', ')}. Only Item is needed, and
@@ -77,7 +82,7 @@ function importRowView(ctx: Ctx, r: ImportRow, categories: Category[]): Html {
     <input type="hidden" name="${f('line')}" value="${r.line}">
     <input type="hidden" name="${f('csv_name')}" value="${r.csvName}">
     <input type="hidden" name="${f('was_found')}" value="${r.found ? '1' : '0'}">
-    ${itemSuggest(ctx, { id: idp, label: `Line ${r.line}`, placeholder: 'Search the catalog…', name: f('item'), value: r.item, browse: false })}
+    ${itemSuggest(ctx, { id: idp, label: `Line ${r.line}`, placeholder: 'Search the catalog…', name: f('item'), value: r.item, browse: false, required: false })}
     ${changed ? html`<div class="muted small">The file says “${r.csvName}”.</div>` : ''}
     ${r.problems.length ? html`<ul class="import-problems small">${join(r.problems.map((p) => html`<li>${p}</li>`))}</ul>` : ''}
   </div>
@@ -124,7 +129,7 @@ function importRowView(ctx: Ctx, r: ImportRow, categories: Category[]): Html {
 }
 
 /** The import's lines, matched to the catalog, to check and fix before they go in the pack. */
-export function importReviewView(ctx: Ctx, p: { char: Character; rows: ImportRow[]; categories: Category[] }): Html {
+export function importReviewView(ctx: Ctx, p: { char: Character; id: string; rows: ImportRow[]; ignored: string[]; categories: Category[] }): Html {
   const id = Number(p.char.id);
   const missing = p.rows.filter((r) => !r.found).length;
   const lines = p.rows.length === 1 ? '1 line' : `${p.rows.length} lines`;
@@ -147,18 +152,20 @@ export function importReviewView(ctx: Ctx, p: { char: Character; rows: ImportRow
     }
     Untick any line to leave it out.
   </p>
+  ${p.ignored.length ? html`<p class="muted small" style="margin:0">Columns not used: ${p.ignored.join(', ')}.</p>` : ''}
 
-  <form method="post" action="${ctx.url(`/dm/inventory/${id}/import/confirm`)}" class="card-stack">
-    ${ctx.csrfField()}
-    <ul class="import-list">
+  ${reviewForm(
+    ctx,
+    { action: confirmPath(id), draft: draftOf(id), id: p.id },
+    html`<ul class="import-list">
       ${join(p.rows.map((r) => importRowView(ctx, r, p.categories)))}
     </ul>
     <p class="muted small" style="margin:0">At most ${MAX_IMPORT_LINES} lines at a time. Changed a name? Check the names again to see what the catalog has.</p>
     <div class="form-row">
       <button class="btn btn-primary" type="submit" name="action" value="add">Add to ${p.char.name}’s pack</button>
       <button class="btn" type="submit" name="action" value="check" formnovalidate>Check the names again</button>
-      <a class="link-btn" href="${ctx.url(`/dm/inventory/${id}`)}" style="display:inline-flex;align-items:center">Cancel</a>
-    </div>
-  </form>
+      <a class="link-btn" href="${ctx.url(`/dm/inventory/${id}`)}" data-import-discard="${draftOf(id)}" style="display:inline-flex;align-items:center">Cancel</a>
+    </div>`,
+  )}
 </main>`;
 }

@@ -100,6 +100,7 @@ export async function dmCatalog(ctx: Ctx): Promise<void> {
       ? { adminExists: await adminExists(ctx) }
       : null;
   const view = catalogView(ctx, {
+    campaign: await campaignId(ctx),
     catalog,
     ...filters,
     inUse: await allTags(ctx),

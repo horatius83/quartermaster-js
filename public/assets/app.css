@@ -348,6 +348,7 @@ label.field, div.field { display: flex; flex-direction: column; gap: 2px; font-s
   box-shadow: 0 6px 16px rgba(46, 33, 24, .18);
 }
 .suggest-list[hidden] { display: none; }
+[data-import-resume][hidden] { display: none; }
 .suggest-opt {
   display: flex; flex-direction: column; justify-content: center;
   min-height: 44px; padding: 4px 12px; cursor: pointer;

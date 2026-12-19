@@ -9,7 +9,7 @@ import { CATALOG_CSV_COLUMNS, type CatalogLine } from '../../repo/catalog-csv.js
 import type { SuggestRow } from '../../repo/catalog.js';
 import { MAX_IMPORT_LINES } from '../../repo/csv-import.js';
 import type { Category } from '../../repo/types.js';
-import { csvFields } from '../partials/csv.js';
+import { csvFields, resumeImport, reviewForm } from '../partials/csv.js';
 
 /** A line of an import as the review page shows it, and as it posts it back. */
 export interface CatalogImportRow extends CatalogLine {
@@ -22,9 +22,14 @@ export interface CatalogImportRow extends CatalogLine {
   problems: string[];
 }
 
+const CONFIRM = '/dm/catalog/import/confirm';
+/** What the browser keeps an unfinished import as: each campaign's catalog has its own. */
+const draftOf = (campaign: number) => `catalog-${campaign}`;
+
 /** The form on the catalog page that takes a CSV file to import. */
-export function catalogImportForm(ctx: Ctx): Html {
-  return html`<details class="card card-dashed card-stack" id="import">
+export function catalogImportForm(ctx: Ctx, campaign: number): Html {
+  return html`${resumeImport(ctx, { action: CONFIRM, draft: draftOf(campaign) })}
+<details class="card card-dashed card-stack" id="import">
   <summary class="section-title" style="font-size:24px;cursor:pointer">Import items from a CSV file</summary>
   <p class="muted small" style="margin:0">
     One item to a line, under a header row naming the columns: ${CATALOG_CSV_COLUMNS.join(', ')}. Only Name is needed, and
@@ -85,7 +90,7 @@ function rowView(r: CatalogImportRow, categories: Category[]): Html {
 }
 
 /** The import's items, to check and correct before they're added. */
-export function catalogImportView(ctx: Ctx, p: { rows: CatalogImportRow[]; ignored: string[]; categories: Category[] }): Html {
+export function catalogImportView(ctx: Ctx, p: { id: string; campaign: number; rows: CatalogImportRow[]; ignored: string[]; categories: Category[] }): Html {
   const known = p.rows.filter((r) => r.existing).length;
   return html`<main class="main">
   <header class="page-head">
@@ -107,15 +112,16 @@ export function catalogImportView(ctx: Ctx, p: { rows: CatalogImportRow[]; ignor
   </p>
   ${p.ignored.length ? html`<p class="muted small" style="margin:0">Columns not used: ${p.ignored.join(', ')}.</p>` : ''}
 
-  <form method="post" action="${ctx.url('/dm/catalog/import/confirm')}" class="card-stack">
-    ${ctx.csrfField()}
-    <ul class="import-list">
+  ${reviewForm(
+    ctx,
+    { action: CONFIRM, draft: draftOf(p.campaign), id: p.id },
+    html`<ul class="import-list">
       ${join(p.rows.map((r) => rowView(r, p.categories)))}
     </ul>
     <div class="form-row">
       <button class="btn btn-primary" type="submit">Add to the catalog</button>
-      <a class="link-btn" href="${ctx.url('/dm/catalog')}" style="display:inline-flex;align-items:center">Cancel</a>
-    </div>
-  </form>
+      <a class="link-btn" href="${ctx.url('/dm/catalog')}" data-import-discard="${draftOf(p.campaign)}" style="display:inline-flex;align-items:center">Cancel</a>
+    </div>`,
+  )}
 </main>`;
 }

@@ -129,6 +129,44 @@ describe('importing a CSV file into a pack', () => {
     expect(page.text).toMatch(/title="Weapon · 15 gp · 3 lb">Longsword</);
   });
 
+  it('matches a name with either apostrophe, and adds one new item for both', async () => {
+    await t.conn.run("INSERT INTO items (ruleset, name, category_id, weight, price_cp) VALUES ('5e', 'Thieves’ tools', 5, 1, 2500)");
+    const page = await dm.post(`/dm/inventory/${bryn}/import`, { csv: "Item\nThieves' tools" });
+    expect(page.text).toContain('Every item is in the catalog.');
+    await dm.post(`/dm/inventory/${bryn}/import/confirm`, rowsForm([{ item: "Thieves' tools" }, { item: 'Smith’s hammer' }, { item: "Smith's hammer" }]));
+    expect(await pack()).toEqual(['2 × Smith’s hammer', '1 × Thieves’ tools']);
+    expect(Number(await t.conn.val("SELECT COUNT(*) FROM items WHERE name LIKE 'Thieves%' OR name LIKE 'Smith%'"))).toBe(2);
+  });
+
+  it('adds an import once, however often it’s sent', async () => {
+    const page = await dm.post(`/dm/inventory/${bryn}/import`, { csv: 'Item\nLongsword' });
+    const import_id = /name="import_id" value="(\w+)"/.exec(page.text)![1]!;
+    const form = { ...rowsForm([{ item: 'Longsword' }]), import_id };
+    expect(toasts((await dm.follow(await dm.post(`/dm/inventory/${bryn}/import/confirm`, form))).text)).toEqual(['Added 1 item (1 line) to Bryn’s pack.']);
+    const again = await dm.post(`/dm/inventory/${bryn}/import/confirm`, form);
+    expect(toasts((await dm.follow(again)).text)).toEqual(['That import has already been added.']);
+    expect(await pack()).toEqual(['1 × Longsword']);
+    // The same file read again is another import.
+    const next = await dm.post(`/dm/inventory/${bryn}/import`, { csv: 'Item\nLongsword' });
+    expect(next.text).not.toContain(import_id);
+  });
+
+  it('won’t add a name or notes that are too long, and keeps them to shorten', async () => {
+    const page = await dm.post(`/dm/inventory/${bryn}/import/confirm`, rowsForm([{ item: 'Longsword', notes: 'x'.repeat(256) }, { item: 'n'.repeat(151) }]));
+    expect(page.text).toContain('x'.repeat(256));
+    expect(page.text).toContain('n'.repeat(151));
+    expect(page.text).toContain('Keep the notes to 255 characters.');
+    expect(page.text).toContain('Keep the name to 150 characters.');
+    expect(await pack()).toEqual([]);
+  });
+
+  it('refuses a file whose review page would be too much to send back', async () => {
+    const csv = 'Item,Notes\n' + Array.from({ length: 500 }, (_, i) => `${'ж'.repeat(30)}${i},${'ж'.repeat(210)}`).join('\n');
+    const res = await dm.post(`/dm/inventory/${bryn}/import`, { csv });
+    expect(res.headers.location).toBe(`/dm/inventory/${bryn}`);
+    expect(toasts((await dm.follow(res)).text)).toEqual(['That file has too much text for one import. Split it into smaller files.']);
+  });
+
   it('searches the catalog from a line’s item field', async () => {
     const res = await dm.get('/dm/catalog/suggest?rows%5B3%5D%5Bitem%5D=potion');
     expect(res.text).toContain('data-value="Potion of Healing"');

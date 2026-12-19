@@ -96,3 +96,126 @@ for (const [name, viewport] of [
     await expect.soft(list).toBeInViewport({ ratio: 0.99 });
   });
 }
+
+const addButton = (page: Page) => page.getByRole('button', { name: 'Add to Wren Holloway’s pack' });
+
+test('a double click on Add puts the items in the pack once', async ({ page }) => {
+  await signInAsDm(page);
+  await upload(page, WREN, 'Item,Qty\nTorch,1\n' + Array.from({ length: 40 }, (_, i) => `Trinket no. ${i},1`).join('\n'));
+  await addButton(page).dblclick();
+  await expect(toasts(page)).toContainText('Added 41 items (41 lines)');
+  // Time for a second import to land, if one was sent.
+  await page.waitForTimeout(1500);
+  await page.goto(`/dm/inventory/${WREN}`);
+  await expect(packRow(page, 'Torch').locator('output')).toHaveText('1');
+});
+
+test('Enter in a review page’s fields adds nothing', async ({ page }) => {
+  await signInAsDm(page);
+  await upload(page, WREN, 'Item,Qty\nHealing brew,1\nTorch,4');
+  await itemField(page, 2).fill('');
+  await itemField(page, 2).pressSequentially('potion');
+  await expect(line(page, 2).getByRole('option').first()).toBeVisible();
+  await itemField(page, 2).press('Enter');
+  await page.getByLabel('Quantity of Torch').press('Enter');
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('heading', { name: /^Import into / })).toBeVisible();
+  // With a suggestion highlighted, Enter still picks it.
+  await itemField(page, 2).press('ArrowDown');
+  await itemField(page, 2).press('Enter');
+  await expect(itemField(page, 2)).toHaveValue('Potion of Healing');
+});
+
+test('an import left by Back, a link or a reload can be carried on with', async ({ page }) => {
+  await signInAsDm(page);
+  await upload(page, WREN, 'Item,Qty\nBag of Marbles,1\nTorch,4');
+  const carryOn = page.getByRole('button', { name: 'Carry on with it' });
+  for (const leave of [
+    () => page.reload(),
+    () => page.goBack(),
+    () => page.getByRole('link', { name: 'Back to the pack' }).click(),
+    async () => {
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Item catalog' }).click();
+      await expect(page.getByRole('heading', { name: 'Item catalog' })).toBeVisible();
+      await page.goBack();
+    },
+  ]) {
+    await page.getByLabel('Quantity of Torch').fill('7');
+    await page.getByLabel('Value of one Bag of Marbles').fill('3 sp');
+    await line(page, 2).getByRole('checkbox').uncheck();
+    await leave();
+    await carryOn.click();
+    await expect(page.getByRole('heading', { name: /^Import into / })).toBeVisible();
+    await expect(page.getByLabel('Quantity of Torch')).toHaveValue('7');
+    await expect(page.getByLabel('Value of one Bag of Marbles')).toHaveValue('3 sp');
+    await expect(line(page, 2).getByRole('checkbox')).not.toBeChecked();
+    await line(page, 2).getByRole('checkbox').check();
+  }
+  await addButton(page).click();
+  await expect(toasts(page)).toContainText('(2 lines)');
+  await expect(page.getByLabel('CSV file')).toHaveCount(1);
+  await expect(carryOn).toBeHidden();
+
+  // Cancelled, or discarded later, it isn't offered again.
+  await upload(page, WREN, 'Item\nTorch');
+  await page.getByRole('link', { name: 'Cancel' }).click();
+  await expect(page.getByRole('heading', { name: /^Import into / })).toHaveCount(0);
+  await expect(carryOn).toBeHidden();
+  await upload(page, WREN, 'Item\nTorch');
+  await page.getByRole('link', { name: 'Back to the pack' }).click();
+  await page.getByRole('button', { name: 'Discard it' }).click();
+  await expect(carryOn).toBeHidden();
+  await page.reload();
+  await expect(page.getByLabel('CSV file')).toHaveCount(1);
+  await expect(carryOn).toBeHidden();
+});
+
+test('a line cleared and unticked doesn’t hold up the rest', async ({ page }) => {
+  await signInAsDm(page);
+  await upload(page, WREN, 'Item,Qty\nBag of Marbles,1\nTorch,4');
+  await itemField(page, 2).fill('');
+  await line(page, 2).getByRole('checkbox').uncheck();
+  await addButton(page).click();
+  await expect(toasts(page)).toContainText('Added 4 items (1 line)');
+});
+
+test('what a line says it will use goes when its name is changed', async ({ page }) => {
+  await signInAsDm(page);
+  await upload(page, WREN, 'Item\nLong sword');
+  const pick = line(page, 2).getByRole('button', { name: 'Longsword' });
+  await pick.click();
+  await expect(line(page, 2)).toContainText('Will use the catalog’s Longsword.');
+  await expect(pick).toHaveAttribute('aria-pressed', 'true');
+  await itemField(page, 2).fill('Longsword +1');
+  await expect(line(page, 2)).not.toContainText('Will use the catalog’s');
+  await expect(pick).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('files as Excel saves them, and cells pasted from a sheet, read as they were', async ({ page }) => {
+  await signInAsDm(page);
+  // "CSV (Comma delimited)" on Windows: not UTF-8. 0x92 is ’ and 0xe9 is é.
+  await upload(page, WREN, Buffer.from('Item,Notes\nSmith\x92s hammer,Ren\xe9e\x92s\n', 'latin1'));
+  await expect(itemField(page, 2)).toHaveValue('Smith’s hammer');
+  await expect(page.getByLabel('Notes on Smith’s hammer')).toHaveValue('Renée’s');
+  // "Unicode Text": UTF-16, separated by tabs.
+  await upload(page, WREN, Buffer.from('\ufeffItem\tNotes\r\nTorch\tRenée’s\r\n', 'utf16le'));
+  await expect(page.getByLabel('Notes on Torch')).toHaveValue('Renée’s');
+  // Where the comma is the decimal mark. A break in a cell becomes a space.
+  await upload(page, WREN, 'Item;Quantity;Notes;Remarks\nTorch;"2,5";"50 ft\nsilk";old\n');
+  await expect(line(page, 2)).toContainText('The quantity “2,5” isn’t a whole number');
+  await expect(page.getByLabel('Notes on Torch')).toHaveValue('50 ft silk');
+  await expect(page.getByText('Columns not used: Remarks.')).toBeVisible();
+});
+
+test('a name typed with the other apostrophe is the catalog’s item', async ({ page }) => {
+  await signInAsDm(page);
+  await page.goto('/dm/catalog');
+  await page.getByLabel('New item').fill('Smith’s hammer');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await expect(toasts(page)).toContainText('Added Smith’s hammer');
+  await upload(page, WREN, "Item\nSmith's hammer");
+  await expect(line(page, 2)).toContainText('In the catalog');
+  await addButton(page).click();
+  await expect(toasts(page)).toContainText('Added 1 item (1 line) to Wren Holloway’s pack.');
+  await expect(packRow(page, 'Smith’s hammer')).toHaveCount(1);
+});

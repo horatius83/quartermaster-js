@@ -147,6 +147,15 @@ describe('adding the items read', () => {
     }
   });
 
+  it('checks an import carried on with, adding nothing', async () => {
+    const form = { action: 'check', 'rows[0][name]': 'Chalk', 'rows[0][include]': '1', 'rows[0][category_id]': '5', 'rows[0][price]': 'cheap' };
+    const page = await dm.post('/dm/catalog/import/confirm', form);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('Write the price like');
+    expect(toasts(page.text)).toEqual([]);
+    expect(await ownItems()).toEqual([]);
+  });
+
   it('asks for at least one tick', async () => {
     const page = await add({ name: 'Chalk', include: '0' });
     expect(toasts(page.text)).toEqual(['Tick at least one item to add.']);

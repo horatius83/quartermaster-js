@@ -6,17 +6,19 @@ import { DbError } from '../db/index.js';
 import type { Ctx } from '../http/context.js';
 import { charLength, parseTags } from '../lib/text.js';
 import { campaignId, campaignRuleset } from '../repo/campaigns.js';
-import { catalogByName, catalogNameKey, readCatalogCsv } from '../repo/catalog-csv.js';
+import { catalogByName, catalogNameKey } from '../repo/catalog.js';
+import { readCatalogCsv } from '../repo/catalog-csv.js';
 import { parseImportPrice, parseWeight } from '../repo/csv-import.js';
 import { categories, createItem, itemByName, MAX_TAG_LENGTH, setItemTags } from '../repo/items.js';
 import { catalogImportView, type CatalogImportRow } from '../views/dm/catalog-import.js';
-import { postedImportRows } from './import-rows.js';
+import { importDone, newImportId, postedImportId, postedImportRows, refuseRepeat, reviewAddress, TOO_MUCH_TEXT, tooMuchText } from './import-rows.js';
 
-/** The most text a file may hold, as a form sends it: the review page posts it all back, inside the app's 1 MB limit. */
-const MAX_ENCODED = 700_000;
+const FORM_PAGE = '/dm/catalog';
 
-async function showRows(ctx: Ctx, rows: CatalogImportRow[], ignored: string[] = []): Promise<never> {
-  return ctx.page(catalogImportView(ctx, { rows, ignored, categories: await categories(ctx) }), 'Import into the item catalog', 'catalog');
+async function showRows(ctx: Ctx, id: string, rows: CatalogImportRow[], ignored: string[] | null = null): Promise<never> {
+  reviewAddress(ctx, FORM_PAGE, ignored === null);
+  const view = catalogImportView(ctx, { id, campaign: await campaignId(ctx), rows, ignored: ignored ?? [], categories: await categories(ctx) });
+  return ctx.page(view, 'Import into the item catalog', 'catalog');
 }
 
 /** What stops a line being added as it stands, apart from its name being taken. */
@@ -40,10 +42,10 @@ function fieldProblems(r: CatalogImportRow): string[] {
 export async function dmCatalogImport(ctx: Ctx): Promise<void> {
   const csv = ctx.postedString('csv');
   const { lines, ignored, error } = readCatalogCsv(csv, await categories(ctx));
-  const tooLong = new URLSearchParams({ csv }).toString().length > MAX_ENCODED;
-  if (error || tooLong) {
-    ctx.flash(error ?? 'That file has too much text for one import. Split it into smaller files.', 'error');
-    ctx.redirect('/dm/catalog');
+  const problem = error ?? (tooMuchText([csv]) ? TOO_MUCH_TEXT : null);
+  if (problem) {
+    ctx.flash(problem, 'error');
+    ctx.redirect(FORM_PAGE);
   }
   const catalog = await catalogByName(ctx);
   const seen = new Map<string, number>();
@@ -57,27 +59,27 @@ export async function dmCatalogImport(ctx: Ctx): Promise<void> {
     else if (!existing) row.problems = [`Line ${earlier} has this name too, so this one is unticked.`];
     return row;
   });
-  await showRows(ctx, rows, ignored);
+  await showRows(ctx, newImportId(), rows, ignored);
 }
 
-/** The rows as posted from the review page. Text isn't cut to fit, so what's too long is shown again to shorten. */
+/** The rows as posted from the review page. */
 async function postedRows(ctx: Ctx): Promise<CatalogImportRow[]> {
   const cats = await categories(ctx);
   const catalog = await catalogByName(ctx);
   return postedImportRows(ctx).map(({ key, str }) => {
     const name = str('name').replace(/\s+/g, ' ');
-    const categoryId = Number(str('category_id', 20));
+    const categoryId = Number(str('category_id'));
     return {
       key,
-      line: Number(str('line', 10)) || 0,
+      line: Number(str('line')) || 0,
       name,
       categoryId: cats.some((c) => Number(c.id) === categoryId) ? categoryId : null,
-      csvCategory: str('csv_category', 150),
+      csvCategory: str('csv_category'),
       weight: str('weight'),
       price: str('price'),
       description: str('description').replaceAll('\r\n', '\n'),
       tags: str('tags'),
-      include: str('include', 1) === '1',
+      include: str('include') === '1',
       existing: catalog.get(catalogNameKey(name)) ?? null,
       problems: [],
     };
@@ -89,14 +91,20 @@ const TAKEN = 'The catalog already has an item with this name. Give this one ano
 /** The database counts a name as taken, though catalogNameKey() didn't: names that differ only in their accents, say. */
 class NameTaken extends Error {}
 
-/** The review page's answer: add every ticked line, or show the page again if any of them needs another look. */
+/**
+ * The review page's answer: add every ticked line, or show the page again if any of them needs another look. Carrying on
+ * with an import left unfinished (action=check) shows it again whatever it holds.
+ */
 export async function dmCatalogImportConfirm(ctx: Ctx): Promise<void> {
+  const id = postedImportId(ctx);
+  refuseRepeat(ctx, id, FORM_PAGE);
+  const checkOnly = ctx.postStr('action', 10) === 'check';
   const rows = await postedRows(ctx);
   const included = rows.filter((r) => r.include);
-  if (included.length === 0) {
+  if (rows.length === 0) ctx.redirect(FORM_PAGE);
+  if (included.length === 0 && !checkOnly) {
     ctx.flash('Tick at least one item to add.', 'error');
-    if (rows.length === 0) ctx.redirect('/dm/catalog');
-    await showRows(ctx, rows);
+    await showRows(ctx, id, rows);
   }
 
   const seen = new Map<string, number>();
@@ -108,10 +116,11 @@ export async function dmCatalogImportConfirm(ctx: Ctx): Promise<void> {
     else if (r.name !== '' && earlier !== undefined) r.problems.push(`Line ${earlier} has this name too. Change one, or untick it.`);
     else seen.set(nameKey, r.line);
   }
+  if (checkOnly) await showRows(ctx, id, rows);
   const lookAgain = 'Some items need another look before they can be added. Nothing has been added yet.';
   if (included.some((r) => r.problems.length > 0)) {
     ctx.flash(lookAgain, 'error');
-    await showRows(ctx, rows);
+    await showRows(ctx, id, rows);
   }
 
   const ruleset = await campaignRuleset(ctx);
@@ -133,9 +142,10 @@ export async function dmCatalogImportConfirm(ctx: Ctx): Promise<void> {
     if (!(e instanceof NameTaken) && !(e instanceof DbError && (await itemByName(ctx, adding.name, ruleset)))) throw e;
     adding.problems.push(TAKEN);
     ctx.flash(lookAgain, 'error');
-    await showRows(ctx, rows);
+    await showRows(ctx, id, rows);
   }
+  importDone(ctx, id);
 
   ctx.flash(`Added ${included.length} ${included.length === 1 ? 'item' : 'items'} to the catalog.`);
-  ctx.redirect('/dm/catalog');
+  ctx.redirect(FORM_PAGE);
 }

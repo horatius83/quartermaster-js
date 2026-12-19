@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseCsv, toCsv } from '../src/lib/csv.js';
+import { readCatalogCsv } from '../src/repo/catalog-csv.js';
+import { parseImportPrice, parseWeight } from '../src/repo/csv-import.js';
 import { readPackCsv } from '../src/repo/pack-csv.js';
 import type { Category } from '../src/repo/types.js';
 
-const fields = (text: string) => parseCsv(text).map((r) => r.fields);
+const fields = (text: string) => parseCsv(text).records.map((r) => r.fields);
 
 describe('parseCsv', () => {
   it('reads plain and quoted fields, any line ending, and skips blank lines', () => {
@@ -12,7 +14,7 @@ describe('parseCsv', () => {
   });
 
   it('keeps line breaks inside quotes, and counts lines for each record', () => {
-    const records = parseCsv('Item\n"Rope,\nhempen",2\nTorch');
+    const { records } = parseCsv('Item\n"Rope,\nhempen",2\nTorch');
     expect(records.map((r) => r.line)).toEqual([1, 2, 4]);
     expect(records[1]!.fields).toEqual(['Rope,\nhempen', '2']);
   });
@@ -23,6 +25,19 @@ describe('parseCsv', () => {
 
   it('reads a quote that isn’t at the start of a field as itself', () => {
     expect(fields('5" dagger,1')).toEqual([['5" dagger', '1']]);
+  });
+
+  it('keeps the spaces in text after a closing quote, but not at its end', () => {
+    expect(fields('"Dawnbringer" of the east ,"Rope" ,1')).toEqual([['Dawnbringer of the east', 'Rope', '1']]);
+  });
+
+  it('says where a quote that’s never closed starts', () => {
+    expect(parseCsv('Item,Notes\n"a\nb",1\nRope,"50 ft\nTorch,5').unclosedQuote).toBe(4);
+    expect(parseCsv('Rope,"50 ft"').unclosedQuote).toBeNull();
+  });
+
+  it('takes another separator', () => {
+    expect(parseCsv('a;"b;c";1,5', ';').records[0]!.fields).toEqual(['a', 'b;c', '1,5']);
   });
 });
 
@@ -79,5 +94,83 @@ describe('readPackCsv', () => {
     expect(readPackCsv('Item,Qty\n,3', CATS).error).toContain('No items');
     expect(readPackCsv('', CATS).error).toContain('nothing in it');
     expect(readPackCsv('Thing,Qty,Notes\nTorch,1,', CATS).error).toContain('none is Item or Name');
+  });
+});
+
+describe('finding the columns', () => {
+  const names = (text: string) => readPackCsv(text, CATS).lines.map((l) => l.name);
+
+  it('tells commas, semicolons and tabs apart, by the header or by every line having them', () => {
+    const want = { name: 'Lantern', categoryId: 1, price: '5 gp' };
+    for (const text of ['Name;Category;Price\nLantern;weapon;5 gp', 'Name\tCategory\tPrice\nLantern\tweapon\t5 gp', 'Name;Category;Price;Notes, misc\nLantern;weapon;5 gp;']) {
+      expect(readCatalogCsv(text, CATS).lines).toMatchObject([want]);
+    }
+    expect(names('Torch\t5\nRope, hempen\t1')).toEqual(['Torch', 'Rope, hempen']);
+    expect(names('Torch;5\nRope;1')).toEqual(['Torch', 'Rope']);
+    // A semicolon in a comma file, or in a plain list of names, is only text.
+    expect(readPackCsv('Item,Notes\nRope,50 ft; silk; strong', CATS).lines[0]!.notes).toBe('50 ft; silk; strong');
+    expect(names('Torch,5,,,,"lit; smoky"\nRope,1,,,,new; dry')).toEqual(['Torch', 'Rope']);
+    expect(names('Item\nRope; silk\nTorch')).toEqual(['Rope; silk', 'Torch']);
+  });
+
+  it('refuses a file whose quote is never closed', () => {
+    const { lines, error } = readPackCsv('Item,Quantity,Notes\nRope,1,"50 ft\nTorch,5,', CATS);
+    expect(lines).toEqual([]);
+    expect(error).toContain('Line 2');
+  });
+
+  it('reads bare prices in the coin the header names, and refuses weights in other units', () => {
+    const price = (header: string, cell: string) => readCatalogCsv(`Name,${header}\nLantern,"${cell}"`, CATS).lines[0]!.price;
+    expect(price('Price (sp)', '5')).toBe('5 sp');
+    expect(price('Cost in copper', '1,500')).toBe('1,500 cp');
+    expect(price('cost_cp', '7')).toBe('7 cp');
+    expect(price('Price (sp)', '5 gp')).toBe('5 gp');
+    expect(price('Price (gp/sp)', '5')).toBe('5');
+    expect(price('Price', '5')).toBe('5');
+    expect(parseImportPrice(price('Price (pp)', '5'))).toBeNull();
+    const weight = (header: string) => readCatalogCsv(`Name,${header}\nLantern,2`, CATS).lines[0]!.weight;
+    expect(weight('Weight (lb)')).toBe('2');
+    expect(parseWeight(weight('Weight (kg)'))).toBeNull();
+    expect(readPackCsv('Item,Weight (kg)\nLantern,2', CATS).lines[0]!.problems[0]).toContain('2 kg');
+  });
+
+  it('prefers the plainest of two headers for a column, and lists the other as not used', () => {
+    const read = (text: string) => readCatalogCsv(text, CATS);
+    expect(read('Name,Type,Category\nLantern,Weapon,Magic item')).toMatchObject({ ignored: ['Type'], lines: [{ categoryId: 7 }] });
+    expect(read('Name,Cost notes,Price (gp)\nLantern,cheap,5')).toMatchObject({ ignored: ['Cost notes'], lines: [{ price: '5 gp' }] });
+    expect(read('Name,Weight total,Weight each (lb)\nLantern,20,2')).toMatchObject({ ignored: ['Weight total'], lines: [{ weight: '2' }] });
+    expect(readPackCsv('Item,Remarks\nRope,cursed', CATS).ignored).toEqual(['Remarks']);
+  });
+});
+
+describe('cells', () => {
+  it('takes commas out of a quantity only where they group thousands', () => {
+    const quantity = (q: string) => readPackCsv(`Item,Qty\nRope,"${q}"`, CATS).lines[0]!;
+    expect(quantity('1,000')).toMatchObject({ quantity: '1000', problems: [] });
+    for (const q of ['2,5', '1,0', '10,00']) {
+      expect(quantity(q).quantity).toBe('1');
+      expect(quantity(q).problems).toHaveLength(1);
+    }
+  });
+
+  it('turns line breaks into spaces, and between tags into commas, but keeps a description’s', () => {
+    expect(readPackCsv('Item,Notes\nRope,"50 ft\r\nsilk"', CATS).lines[0]!.notes).toBe('50 ft silk');
+    const [line] = readCatalogCsv('Name,Tags,Description\nRope,"light,\nmagic\nlong","One\r\ntwo"', CATS).lines;
+    expect(line).toMatchObject({ tags: 'light, magic, long', description: 'One\ntwo' });
+  });
+
+  it('keeps names and notes that are too long, saying so', () => {
+    const [line] = readPackCsv(`Item,Notes\n${'n'.repeat(151)},${'x'.repeat(256)}`, CATS).lines;
+    expect(line!.name).toHaveLength(151);
+    expect(line!.notes).toHaveLength(256);
+    expect(line!.problems).toHaveLength(2);
+  });
+
+  it('gets through a very long weight, price or cell quickly', () => {
+    const start = performance.now();
+    expect(parseWeight('1' + ' '.repeat(300_000) + 'x')).toBeNull();
+    expect(parseImportPrice('1' + ',111'.repeat(100_000))).toBeNull();
+    parseCsv('a"'.repeat(250_000));
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
