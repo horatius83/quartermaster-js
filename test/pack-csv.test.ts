@@ -17,10 +17,10 @@ beforeEach(async () => {
   await dm.get(`/dm/inventory/${bryn}`);
 });
 
-/** Bryn's pack as "qty × name (notes)", A–Z. */
+/** Bryn's pack as "qty × name (notes)", A–Z, then by notes: databases differ on the order of ties. */
 async function pack(): Promise<string[]> {
   const rows = await t.conn.all<{ quantity: number; name: string; notes: string }>(
-    'SELECT inv.quantity, i.name, inv.notes FROM inventory inv JOIN items i ON i.id = inv.item_id WHERE inv.character_id = ? ORDER BY i.name',
+    'SELECT inv.quantity, i.name, inv.notes FROM inventory inv JOIN items i ON i.id = inv.item_id WHERE inv.character_id = ? ORDER BY i.name, inv.notes',
     [bryn],
   );
   return rows.map((r) => `${r.quantity} × ${r.name}${r.notes ? ` (${r.notes})` : ''}`);
