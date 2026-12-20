@@ -1,7 +1,7 @@
 // The item-name field with catalog suggestions, what the catalog says about the item picked, and the DM's give form.
 
 import type { Ctx } from '../../http/context.js';
-import { html, join, raw, type Html } from '../../lib/html.js';
+import { attr, html, join, raw, type Html } from '../../lib/html.js';
 import { coins } from '../../lib/money.js';
 import { fmtDecimal2, fmtWeight } from '../../lib/text.js';
 import type { SuggestRow } from '../../repo/catalog.js';
@@ -13,17 +13,24 @@ import type { Category, Item } from '../../repo/types.js';
  * <datalist>: mobile browsers don't redraw a datalist whose options arrive after the keystroke, so suggestions loaded
  * from the server never showed up there.
  */
-export function itemSuggest(ctx: Ctx, opts: { id: string; label: string; placeholder: string; hint?: string }): Html {
-  const { id, label, placeholder, hint = '' } = opts;
+export function itemSuggest(
+  ctx: Ctx,
+  opts: { id: string; label: string; placeholder: string; hint?: string; name?: string; value?: string; browse?: boolean; required?: boolean },
+): Html {
+  const { id, label, placeholder, hint = '', name = 'item', value = '', browse = true, required = true } = opts;
   return html`<div class="field grow suggest">
   <label for="${id}-input">${label}${hint !== '' ? html` <span class="small">${hint}</span>` : ''}</label>
   <div class="suggest-control">
-    <input id="${id}-input" name="item" required maxlength="150" autocomplete="off" placeholder="${placeholder}"
+    <input id="${id}-input" name="${name}"${attr('required', required)} maxlength="150" autocomplete="off" placeholder="${placeholder}"${value !== '' ? html` value="${value}"` : ''}
            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-suggest"
            hx-get="${ctx.url('/dm/catalog/suggest')}" hx-trigger="input delay:250ms"
            hx-sync="this:replace" hx-target="#${id}-suggest" hx-swap="innerHTML">
-    <button type="button" class="suggest-toggle" aria-label="Browse the catalog by category"
-            aria-controls="${id}-suggest" aria-expanded="false" hx-sync="this:replace">▾</button>
+    ${
+      browse
+        ? html`<button type="button" class="suggest-toggle" aria-label="Browse the catalog by category"
+            aria-controls="${id}-suggest" aria-expanded="false" hx-sync="this:replace">▾</button>`
+        : ''
+    }
   </div>
   <ul id="${id}-suggest" class="suggest-list" role="listbox" aria-label="Catalog items" hidden></ul>
 </div>`;

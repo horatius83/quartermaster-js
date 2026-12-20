@@ -1,7 +1,7 @@
 // The player's own pack: using things up, unpacking bundles of ammunition, offering stacks for sale and answering the
 // DM's counter-offers, handing things to others in the party, and the party stash.
 
-import type { Ctx } from '../http/context.js';
+import { Halt, type Ctx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
@@ -11,6 +11,7 @@ import { characterById, otherPlayerCharacters, playerNames } from '../repo/chara
 import {
   carriedWeight,
   inventoryRow,
+  inventoryRows,
   isPinned,
   offeredQuantities,
   otherPlayersPackRows,
@@ -32,6 +33,7 @@ import {
   type PinnedStackRow,
   type StackRow,
 } from '../repo/inventory.js';
+import { packCsv } from '../repo/pack-csv.js';
 import { MAX_SALE_CP, sharesPurse, spendableCp } from '../repo/purse.js';
 import { declineCounterOffer, offerForSale, openSalesOf, saleDetail, type SaleRow, settledSalesOf, settleSale, withdrawSale } from '../repo/sales.js';
 import type { Character } from '../repo/types.js';
@@ -88,6 +90,18 @@ export async function playerPack(ctx: Ctx): Promise<void> {
     stash: shared ? await partyStashRows(ctx) : [],
   });
   await ctx.page(view, 'My pack', 'pack');
+}
+
+/** The pack as a CSV file to download, in the catalog's category order, which the DM can import into a pack. */
+export async function playerPackCsv(ctx: Ctx): Promise<void> {
+  const char = ctx.character;
+  const slug = char.name.normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'my';
+  ctx.res
+    .type('text/csv; charset=utf-8')
+    .set('Content-Disposition', `attachment; filename="${slug}-pack.csv"`)
+    // A byte order mark, so Excel reads it as UTF-8 and the curly quotes and accents come through.
+    .send('\uFEFF' + packCsv(await inventoryRows(ctx, Number(char.id))));
+  throw new Halt();
 }
 
 /** The other players' packs, to look at, while the DM lets the party see them. */

@@ -3,6 +3,7 @@ import { html, type Html } from '../../lib/html.js';
 import type { StackRow } from '../../repo/inventory.js';
 import type { Category, Character } from '../../repo/types.js';
 import { giveForm } from '../partials/items.js';
+import { importForm } from './inventory-import.js';
 import { carriedTotal, characterSheet, inventoryBody, inventoryFilters, packPills, type NamedCharacter } from '../partials/pack.js';
 
 export interface InventoryPage {
@@ -37,6 +38,8 @@ export function inventoryView(ctx: Ctx, p: InventoryPage): Html {
     button: 'Add to pack',
     categories: p.categories,
   })}
+
+  ${importForm(ctx, p.char)}
 
   <section class="card-stack" aria-labelledby="items-h">
     <div class="row-between" style="flex-wrap:wrap">

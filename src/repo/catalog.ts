@@ -6,6 +6,7 @@ import { likeContains } from '../lib/text.js';
 import { campaignId, campaignRuleset } from './campaigns.js';
 import { OPEN_SALE_STATUSES } from './inventory.js';
 import { campaignValues, HAS_TAG, ITEM_DESCRIPTION, ITEM_PRICE, ITEM_WEIGHT, visibleParams, visibleTo, withItemTags } from './items.js';
+import { srdNameKey } from './spells.js';
 import type { Item } from './types.js';
 
 /** Every row is a set of inputs, so this also keeps the page light enough to edit. */
@@ -156,6 +157,21 @@ export async function suggestByName(ctx: Ctx, search: string): Promise<SuggestRo
     ...(await suggestParams(ctx)),
     likeContains(search),
   ]);
+}
+
+/** Every item in the current campaign's catalog, as the suggestion list shows it. Looked up once per request. */
+export function allSuggestions(ctx: Ctx): Promise<SuggestRow[]> {
+  return ctx.remember('catalog-suggestions', async () =>
+    ctx.db.all<SuggestRow>(`${SUGGEST_SELECT} WHERE ${visibleTo()} ORDER BY i.name`, await suggestParams(ctx)),
+  );
+}
+
+/** What two names share when the catalog counts them as the same (see visibleTo): any case, and either apostrophe. */
+export const catalogNameKey = srdNameKey;
+
+/** Every item in the current campaign's catalog, by catalogNameKey(). Looked up once per request. */
+export function catalogByName(ctx: Ctx): Promise<Map<string, SuggestRow>> {
+  return ctx.remember('catalog-by-name', async () => new Map((await allSuggestions(ctx)).map((row) => [catalogNameKey(row.name), row])));
 }
 
 /** Rename a campaign's own item, or put it in another category. Template items keep theirs. */
