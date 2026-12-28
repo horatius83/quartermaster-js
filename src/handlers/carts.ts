@@ -33,10 +33,10 @@ ${badge({ id: 'cart-badge', count: await pendingCartCount(ctx) })}`);
 }
 
 export async function dmCartApprove(ctx: Ctx, cartId: number): Promise<void> {
-  await submittedCartOrFail(ctx, cartId);
+  const sent = await submittedCartOrFail(ctx, cartId);
   const seen = ctx.postStr('seen', 2000);
   try {
-    await ctx.db.transaction(() => approveCart(ctx, cartId, seen));
+    await ctx.transaction((ctx) => approveCart(ctx, sent, seen));
   } catch (e) {
     if (e instanceof CartChanged) {
       // Show the cart as it is now, so the DM sees what changed.
@@ -78,7 +78,7 @@ async function changeSubmittedLine(ctx: Ctx, lineId: number, change: (line: Lock
   const line =
     (await cartLineInCampaign(ctx, lineId)) ?? (await ctx.abort(404, 'That line is gone.'));
   await submittedCartOrFail(ctx, Number(line.cart_id));
-  await ctx.db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     const { status, line: locked } = await lockCartLine(ctx, Number(line.cart_id), Number(line.id));
     if (status !== 'submitted' || !locked) {
       throw new UserError('That cart has already been handled.');

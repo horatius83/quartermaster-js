@@ -84,7 +84,7 @@ export async function dmInventoryGive(ctx: Ctx, characterId: number): Promise<vo
   const char = await characterOr404(ctx, characterId);
   const give = await postedGive(ctx);
   const { item, qty, notes, note } = give;
-  const landed = await ctx.db.transaction(async () => {
+  const landed = await ctx.transaction(async (ctx) => {
     await applyGiveChanges(ctx, give);
     const landed = await addToInventory(ctx, characterId, Number(item.id), qty, notes);
     await logInventory(ctx, characterId, 'give', { item: landed, qty: landed.qty, notes, detail: landedAs(landed) });
@@ -101,7 +101,7 @@ export async function dmInventorySheet(ctx: Ctx, characterId: number): Promise<v
   const char = await characterOr404(ctx, characterId);
   // A sheet drawn while the party shared a purse has no coin fields, so its delta is null and the coin stays as it is.
   const delta = postedCoinDelta(ctx);
-  const shared = await ctx.db.transaction(async () => {
+  const shared = await ctx.transaction(async (ctx) => {
     const purse = await lockPurse(ctx, characterId);
     // While the party shares a purse, the coin is the party's (edited on the party stash page), so it's left alone.
     const current = Number(purse.char.coin_cp);
@@ -134,7 +134,7 @@ export async function dmInvQty(ctx: Ctx, rowId: number): Promise<void> {
 
 export async function dmInvDelete(ctx: Ctx, rowId: number): Promise<void> {
   const row = await packRowOr404(ctx, rowId);
-  await ctx.db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     const qty = await takeFromStack(ctx, 'inventory', rowId, null);
     await logInventory(ctx, Number(row.character_id), 'remove', { item: row, qty: -qty, notes: row.notes });
   });

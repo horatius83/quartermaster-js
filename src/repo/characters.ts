@@ -1,4 +1,4 @@
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { campaignId, ownerId } from './campaigns.js';
 import { campaignValues, ITEM_WEIGHT } from './items.js';
 import type { Character } from './types.js';
@@ -82,7 +82,7 @@ export async function deleteCharacter(ctx: Ctx, id: number): Promise<void> {
 }
 
 /** Lock a character's row, inside a transaction, so changes that count their things happen one at a time. */
-export async function lockCharacter(ctx: Ctx, id: number): Promise<void> {
+export async function lockCharacter(ctx: TxCtx, id: number): Promise<void> {
   await ctx.db.val('SELECT id FROM characters WHERE id = ?' + ctx.db.forUpdate, [id]);
 }
 

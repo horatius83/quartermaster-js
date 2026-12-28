@@ -1,5 +1,5 @@
 import type { Param } from '../db/types.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { campaignId } from './campaigns.js';
 import { campaignValues, ITEM_PRICE } from './items.js';
 import { UserError } from '../lib/errors.js';
@@ -82,9 +82,9 @@ export async function saleDetail(ctx: Ctx, saleId: number): Promise<SaleRow | nu
  */
 export function settleSale(ctx: Ctx, saleId: number, byPlayer: boolean, seenPrice: number | null = null): Promise<void> {
   const db = ctx.db;
-  return db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     // Lock the sale, then the purse and the stack, so two clicks can't sell the same items twice.
-    const sale = await db.one<SaleRow>('SELECT * FROM sales WHERE id = ?' + db.forUpdate, [saleId]);
+    const sale = await db.one<SaleRow>('SELECT * FROM sales WHERE id = ?' + ctx.db.forUpdate, [saleId]);
     if (!sale || !(byPlayer ? ['countered'] : ['pending', 'countered']).includes(sale.status)) {
       throw new UserError('That offer has already been settled.');
     }
@@ -92,7 +92,7 @@ export function settleSale(ctx: Ctx, saleId: number, byPlayer: boolean, seenPric
     const char = purse.char;
     const item = (await db.one<LoggedItem>('SELECT id AS item_id, name FROM items WHERE id = ?', [sale.item_id]))!;
     const rows = await db.all<{ id: number; quantity: number }>(
-      'SELECT id, quantity FROM inventory WHERE character_id = ? AND item_id = ? AND notes = ? ORDER BY id' + db.forUpdate,
+      'SELECT id, quantity FROM inventory WHERE character_id = ? AND item_id = ? AND notes = ? ORDER BY id' + ctx.db.forUpdate,
       [sale.character_id, sale.item_id, sale.notes],
     );
     const qty = Number(sale.quantity);
@@ -151,7 +151,7 @@ export async function rejectSale(ctx: Ctx, saleId: number, dmNote: string): Prom
  * already. Call inside a transaction.
  */
 export async function offerForSale(
-  ctx: Ctx,
+  ctx: TxCtx,
   characterId: number,
   row: { id: number; item_id: number; notes: string; name: string },
   quantity: number,

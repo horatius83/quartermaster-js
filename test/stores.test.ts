@@ -376,6 +376,17 @@ describe('the shelves', () => {
       expect(Number(await t.conn.val('SELECT COUNT(*) FROM cart_items'))).toBe(0);
     });
 
+    it('stays on the shelf when it can’t be taken out of the open carts', async () => {
+      await cartWith(store, 1);
+      await t.conn.run(
+        t.conn.driver === 'mysql'
+          ? "CREATE TRIGGER refuse_removal BEFORE DELETE ON cart_items FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'"
+          : "CREATE TRIGGER refuse_removal BEFORE DELETE ON cart_items BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      );
+      expect((await hxPost(dm, `/dm/stock/${line}/delete`)).status).toBe(500);
+      expect(Number(await t.conn.val('SELECT COUNT(*) FROM store_stock WHERE id = ?', [line]))).toBe(1);
+    });
+
     it('can’t be reached from another campaign', async () => {
       await dm.post('/dm/campaigns', { name: 'Second' });
       expect(toastsOf(await hxPost(dm, `/dm/stock/${line}/delete`))).toEqual([{ message: 'That item is no longer stocked.', kind: 'error' }]);

@@ -21,7 +21,7 @@ export async function seedDemo({ conn: db, ctx }: AppDb): Promise<void> {
   }
   const insert = async (sql: string, params: (string | number | null)[]) => (await db.run(sql, params)).insertId;
 
-  await db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     await insert("INSERT INTO users (username, password_hash, role, created_at) VALUES ('admin', ?, 'admin', ?)", [await hashPassword(ctx, 'quartermaster'), now()]);
     const dm = await insert("INSERT INTO users (username, password_hash, role, created_at) VALUES ('dm', ?, 'dm', ?)", [await hashPassword(ctx, 'dungeon123'), now()]);
     const campaign = await createCampaign(ctx, 'The Sunken Crown', dm);

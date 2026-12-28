@@ -127,7 +127,7 @@ export async function dmCatalogImportConfirm(ctx: Ctx): Promise<void> {
   const campaign = await campaignId(ctx);
   let adding = included[0]!;
   try {
-    await ctx.db.transaction(async () => {
+    await ctx.transaction(async (ctx) => {
       for (const r of included) {
         adding = r;
         if (await itemByName(ctx, r.name, ruleset)) throw new NameTaken();

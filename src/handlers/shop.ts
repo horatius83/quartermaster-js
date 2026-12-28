@@ -7,7 +7,7 @@ import { characterById, playerNames } from '../repo/characters.js';
 import { havingTags, withItemTags } from '../repo/items.js';
 import { setPool } from '../repo/pools.js';
 import { sharesPurse, spendableCp } from '../repo/purse.js';
-import { removeUnsoldFromCart, repriceOpenCart, shelfStockFor, type Store, storesForCharacter, storeWares } from '../repo/stores.js';
+import { lockStore, removeUnsoldFromCart, repriceOpenCart, shelfStockFor, type Store, storesForCharacter, storeWares } from '../repo/stores.js';
 import type { Character } from '../repo/types.js';
 import { noShopsView, shopCart, shopView, shopWares } from '../views/player/shop.js';
 
@@ -85,7 +85,7 @@ export async function shop(ctx: Ctx, storeId: number): Promise<void> {
 export async function shopAdd(ctx: Ctx, storeId: number): Promise<void> {
   const char = ctx.character;
   const store = await playerStore(ctx, char, storeId);
-  const label = await ctx.db.transaction(() => addOneToCart(ctx, Number(char.id), storeId, ctx.postInt('stock_id')));
+  const label = await ctx.transaction((ctx) => addOneToCart(ctx, Number(char.id), storeId, ctx.postInt('stock_id')));
   ctx.toast(`Added ${label} to your cart.`);
   await cartPanel(ctx, char, store);
 }
@@ -148,7 +148,8 @@ export async function shopWithdraw(ctx: Ctx, storeId: number): Promise<void> {
   }
   const cartId = Number(cart.id);
   const charId = Number(char.id);
-  const result = await ctx.db.transaction(async () => {
+  const result = await ctx.transaction(async (ctx) => {
+    await lockStore(ctx, storeId);
     if (!(await reopenCart(ctx, cartId))) {
       return null; // The DM got to it first.
     }

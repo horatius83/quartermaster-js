@@ -23,17 +23,21 @@ export interface Conn {
   val<T = unknown>(sql: string, params?: Params): Promise<T | null>;
   run(sql: string, params?: Params): Promise<RunResult>;
   /** Run `fn` inside a transaction; rolls back and rethrows on any error. Transactions don't nest. */
-  transaction<T>(fn: () => Promise<T>): Promise<T>;
+  transaction<T>(fn: (tx: TxConn) => Promise<T>): Promise<T>;
   /**
    * Run `fn` holding a MySQL named lock, so only one request at a time runs it. For checks over a set of rows that row
    * locks can't cover (how many admins are left). SQLite, used only for local development, goes without.
    */
   withLock<T>(name: string, fn: () => Promise<T>): Promise<T>;
   readonly inTransaction: boolean;
-  /** Row-locking suffix for SELECTs inside a transaction (SQLite locks the whole file instead). */
-  readonly forUpdate: string;
   /** Hand the connection back, once nothing more will be asked of it. Safe to call more than once. */
   release(): void;
+}
+
+/** A connection inside a transaction. Only transaction() hands one out, so a query can't lock rows outside one. */
+export interface TxConn extends Conn {
+  /** Row-locking suffix for SELECTs (SQLite locks the whole file instead). */
+  readonly forUpdate: string;
 }
 
 export interface Database {

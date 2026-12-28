@@ -63,7 +63,7 @@ export async function dmPartyCreate(ctx: Ctx): Promise<void> {
   const campaign = await campaignName(ctx);
   const id = await campaignId(ctx);
   try {
-    await ctx.db.transaction(async () => {
+    await ctx.transaction(async (ctx) => {
       let userId: number | null = null;
       if (username !== '') {
         userId = await createLogin(ctx, username, password, 'player', `Player for ${name} in ${campaign}`);
@@ -102,7 +102,7 @@ export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<vo
     if ((await charactersElsewhere(ctx, Number(login.id), ctx.user.id)) > 0) {
       ctx.htmxFail(`${login.username} also plays in another DM’s campaign, so only they or the admin can change their password.`);
     }
-    await ctx.db.transaction(() => setPassword(ctx, login, password, `Reset by their DM, for ${char.name}`));
+    await ctx.transaction((ctx) => setPassword(ctx, login, password, `Reset by their DM, for ${char.name}`));
     ctx.toast(`Password updated for ${char.name}.`);
   } else {
     if (username === '') {
@@ -113,7 +113,7 @@ export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<vo
     }
     const campaign = await campaignName(ctx);
     try {
-      await ctx.db.transaction(async () => {
+      await ctx.transaction(async (ctx) => {
         const userId = await createLogin(ctx, username, password, 'player', `Player for ${char.name} in ${campaign}`);
         // Only link a character that still has no login, so a second submit racing this one can't leave the first
         // login behind with no character.
@@ -146,7 +146,7 @@ export async function dmPartyPassword(ctx: Ctx, characterId: number): Promise<vo
 export async function dmPartyDelete(ctx: Ctx, characterId: number): Promise<void> {
   const char = (await characterById(ctx, characterId)) ?? (await ctx.abort(404, 'No such character.'));
   const campaign = await campaignName(ctx);
-  await ctx.db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     await deleteCharacter(ctx, Number(char.id));
     if (char.user_id) {
       await deletePlayerLoginIfUnused(ctx, Number(char.user_id), `${char.name} left ${campaign}`);
@@ -185,7 +185,7 @@ export async function dmJoinAccept(ctx: Ctx, id: number): Promise<void> {
   const sheet = { name, classLabel: ctx.postStr('class_label', 100), carryCapacity: Math.max(0, ctx.postFloat('carry_capacity', 150)) };
   let joined: Awaited<ReturnType<typeof acceptJoinRequest>>;
   try {
-    joined = await ctx.db.transaction(() => acceptJoinRequest(ctx, id, sheet));
+    joined = await ctx.transaction((ctx) => acceptJoinRequest(ctx, id, sheet));
   } catch (e) {
     if (e instanceof UserError) await joinGone(ctx, id);
     throw e;

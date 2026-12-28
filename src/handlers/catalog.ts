@@ -128,7 +128,7 @@ export async function dmCatalogCreate(ctx: Ctx): Promise<void> {
   }
   const tags = postedTags(ctx);
   try {
-    await ctx.db.transaction(async () => {
+    await ctx.transaction(async (ctx) => {
       // A DM's own item is their campaign's alone.
       const item = await createItem(ctx, ruleset, name, ctx.postInt('category_id'), ctx.postFloat('weight'), price ?? 0, ctx.postText('description', 1000), await campaignId(ctx));
       await setItemTags(ctx, Number(item.id), tags);
@@ -163,7 +163,7 @@ export async function dmCatalogUpdate(ctx: Ctx, id: number): Promise<void> {
   // A row without the field (a tab opened before tags existed, say) leaves them alone.
   const tags = ctx.body.tags !== undefined ? postedTags(ctx) : item.tags;
   const tagsChanged = tags.join('\n') !== item.tags.join('\n');
-  await ctx.db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     if (own) await renameOwnItem(ctx, id, name, catId);
     // Price, weight and description are the campaign's own: a template item keeps the template's for everyone else.
     await setCampaignValues(ctx, campaign, item, { weight: Math.max(0, ctx.postFloat('weight')), priceCp: price, description });
@@ -180,7 +180,7 @@ export async function dmCatalogUpdate(ctx: Ctx, id: number): Promise<void> {
     // The edit took it out of the filtered table, which may now be empty, so redraw the table.
     ctx.toast(`Saved ${name}. It no longer matches the filters, so it’s hidden.`);
     ctx.res.set('HX-Retarget', '#catalog-body');
-    await catalogRedraw(ctx);
+    return catalogRedraw(ctx);
   }
   ctx.toast(`Saved ${name}.`);
   ctx.fragment(catalogRow(ctx, row, await categories(ctx)));
@@ -193,14 +193,14 @@ export async function dmCatalogReset(ctx: Ctx, id: number): Promise<void> {
     ctx.htmxFail(`${item.name} is this campaign’s own item, so there’s no catalog version to go back to.`);
   }
   const campaign = await campaignId(ctx);
-  await ctx.db.transaction(() => resetCampaignValues(ctx, campaign, id));
+  await ctx.transaction((ctx) => resetCampaignValues(ctx, campaign, id));
   // Its tags may have changed back.
   refreshTagFilter(ctx);
   ctx.toast(`${item.name} is back to the catalog’s price, weight, description and tags.`);
   const row = (await catalogRows(ctx, postedFilters(ctx), id))[0];
   if (!row) {
     ctx.res.set('HX-Retarget', '#catalog-body');
-    await catalogRedraw(ctx);
+    return catalogRedraw(ctx);
   }
   ctx.fragment(catalogRow(ctx, row, await categories(ctx)));
 }
@@ -214,7 +214,7 @@ export async function dmCatalogDelete(ctx: Ctx, id: number): Promise<void> {
     ctx.htmxFail(`${item.name} is in a pack, a party stash, a store, a cart, an open offer to sell, loot still to hand out or the loot box, so it can’t be deleted.`);
   }
   // Settled offers to sell, and loot lines already handed out, go with it; the pack history keeps what was sold or given.
-  await ctx.db.transaction(() => deleteItem(ctx, id));
+  await ctx.transaction((ctx) => deleteItem(ctx, id));
   if (item.tags.length) {
     refreshTagFilter(ctx);
   }

@@ -223,7 +223,7 @@ export async function dmLootAdd(ctx: Ctx, id: number): Promise<void> {
   }
   const give = await postedGive(ctx);
   const { item, qty, notes, note } = give;
-  const loot = await ctx.orBack(lootPath(id), () => addLootLine(ctx, id, Number(item.id), qty, notes, () => applyGiveChanges(ctx, give)));
+  const loot = await ctx.orBack(lootPath(id), () => addLootLine(ctx, id, Number(item.id), qty, notes, (ctx) => applyGiveChanges(ctx, give)));
   back(ctx, lootPath(id), `Added ${qty} × ${item.name} to ${loot.name}.${note ? ' ' + note : ''}`);
 }
 

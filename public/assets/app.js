@@ -66,6 +66,7 @@ document.addEventListener('htmx:config:request', (evt) => {
   ctx.qmQuestion = ctx.confirm;
   ctx.confirm ||= 'wait';
 });
+// oxlint-disable-next-line typescript/no-misused-promises -- htmx is told what to do by issueRequest and dropRequest, not the return value.
 document.addEventListener('htmx:confirm', async (evt) => {
   evt.preventDefault();
   const { ctx, issueRequest, dropRequest } = evt.detail;

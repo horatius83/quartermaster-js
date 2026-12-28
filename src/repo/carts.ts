@@ -1,11 +1,11 @@
 // Carts: what a player picked at a store, sent to the DM to approve or decline.
 
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { namedWithNotes, now } from '../lib/text.js';
 import { campaignId } from './campaigns.js';
 import { changePurse, lockPurse, PURSE_SQL } from './purse.js';
 import { UserError } from '../lib/errors.js';
-import { stockRowFor } from './stores.js';
+import { lockStore, stockRowFor } from './stores.js';
 import { coins } from '../lib/money.js';
 import { addToInventory, asLanded } from './inventory.js';
 import { campaignValues, ITEM_WEIGHT, SERVICE_SLUG } from './items.js';
@@ -116,12 +116,12 @@ export async function cartDetail(ctx: Ctx, cartId: number): Promise<CartDetail |
   };
 }
 
-/** What was promised toward a cart, in the order it was. With lock (inside a transaction), as it stands right now. */
-export async function cartPledges(ctx: Ctx, cartId: number, lock = false): Promise<Pledge[]> {
+/** What was promised toward a cart, in the order it was. With `forUpdate` (a transaction's ctx.db.forUpdate), as it stands right now. */
+export async function cartPledges(ctx: Ctx, cartId: number, forUpdate = ''): Promise<Pledge[]> {
   const rows = await ctx.db.all<Pledge>(
     `SELECT p.character_id, ch.name, p.amount_cp, ch.coin_cp
        FROM cart_pledges p JOIN characters ch ON ch.id = p.character_id
-      WHERE p.cart_id = ? ORDER BY p.created_at, p.character_id${lock ? ctx.db.forUpdate : ''}`,
+      WHERE p.cart_id = ? ORDER BY p.created_at, p.character_id${forUpdate}`,
     [cartId],
   );
   return rows.map((p) => ({ ...p, character_id: Number(p.character_id), amount_cp: Number(p.amount_cp), coin_cp: Number(p.coin_cp) }));
@@ -236,9 +236,10 @@ export async function recentOrders(ctx: Ctx, characterId: number): Promise<CartD
  * with the DM. Returns the line's name, with its notes. Call inside a transaction: the shelf line stays locked from the
  * check to the add, so the DM can't hide it from this character between them.
  */
-export async function addOneToCart(ctx: Ctx, characterId: number, storeId: number, stockId: number): Promise<string> {
+export async function addOneToCart(ctx: TxCtx, characterId: number, storeId: number, stockId: number): Promise<string> {
+  await lockStore(ctx, storeId);
   // At the price this character pays here; a line hidden from them is as good as gone.
-  const stock = await stockRowFor(ctx, stockId, characterId, true);
+  const stock = await stockRowFor(ctx, stockId, characterId, ctx.db.forUpdate);
   if (!stock) {
     throw new UserError('That item is no longer for sale.');
   }
@@ -333,7 +334,8 @@ export class CartChanged extends UserError {}
  * lines the DM's page showed: if they've changed since, it's a CartChanged. Refuses (UserError) a cart handled already,
  * an empty one, one the purse can't pay for, and lines no longer sold or out of stock. Call inside a transaction.
  */
-export async function approveCart(ctx: Ctx, cartId: number, seen: string): Promise<void> {
+export async function approveCart(ctx: TxCtx, { id: cartId, store_id: storeId }: Pick<CartDetail, 'id' | 'store_id'>, seen: string): Promise<void> {
+  await lockStore(ctx, Number(storeId));
   // Lock the cart and the purse so two clicks can't spend the same coin twice.
   const cart = await ctx.db.one<{ id: number; status: string; character_id: number; store_id: number }>('SELECT * FROM carts WHERE id = ?' + ctx.db.forUpdate, [
     cartId,
@@ -363,7 +365,7 @@ export async function approveCart(ctx: Ctx, cartId: number, seen: string): Promi
     throw new UserError('The cart is empty. Decline it instead.');
   }
   // What the others promised toward it, as it stands now. A party purse pays for everything itself.
-  const pledges = purse.shared ? [] : await cartPledges(ctx, cartId, true);
+  const pledges = purse.shared ? [] : await cartPledges(ctx, cartId, ctx.db.forUpdate);
   if (cartSignature(lines, pledges) !== seen) {
     throw new CartChanged('This cart changed since you opened it. Check it again before approving.');
   }
@@ -460,7 +462,7 @@ export async function cartLineInCampaign(ctx: Ctx, lineId: number): Promise<Lock
 }
 
 /** Lock a cart and one of its lines, inside a transaction: the cart's status, and the line (null once it's gone). */
-export async function lockCartLine(ctx: Ctx, cartId: number, lineId: number): Promise<{ status: unknown; line: LockedLine | null }> {
+export async function lockCartLine(ctx: TxCtx, cartId: number, lineId: number): Promise<{ status: unknown; line: LockedLine | null }> {
   const status = await ctx.db.val('SELECT status FROM carts WHERE id = ?' + ctx.db.forUpdate, [cartId]);
   const line = await ctx.db.one<LockedLine>('SELECT * FROM cart_items WHERE id = ?' + ctx.db.forUpdate, [lineId]);
   return { status, line };

@@ -67,7 +67,7 @@ export async function setupSubmit(ctx: Ctx): Promise<void> {
     ctx.backWithError('/setup', `The username “${username}” is already taken.`, ['campaign', 'ruleset']);
   }
   const ruleset = postedCampaignRuleset(ctx);
-  const [id, campaignId] = await ctx.db.transaction(async () => {
+  const [id, campaignId] = await ctx.transaction(async (ctx) => {
     const id = await createLogin(ctx, username, password, 'dm', 'First DM, at setup');
     // An upgraded database already has campaigns with no DM: the new DM runs them all, and names the first.
     const adopted = await adoptOwnerlessCampaigns(ctx, id, campaign);
@@ -117,7 +117,7 @@ export async function accountPasswordSubmit(ctx: Ctx): Promise<void> {
   if (next !== confirm) {
     ctx.backWithError('/account/password', 'The two new passwords don’t match.', []);
   }
-  await ctx.db.transaction(() => setPassword(ctx, user, next, 'Changed their own password'));
+  await ctx.transaction((ctx) => setPassword(ctx, user, next, 'Changed their own password'));
   // A fresh session id under the new session_version keeps you, and only you, signed in.
   await loginUser(ctx, { id: user.id });
   ctx.flash('Password changed. You’re still signed in here; anywhere else will need the new one.');

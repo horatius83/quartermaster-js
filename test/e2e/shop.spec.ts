@@ -52,7 +52,7 @@ test('the DM can settle a haggle by changing a price in one cart, not on the she
     ['12 gp (was 15 gp)', 'Type one price'],
     ['-5', 'can’t be below 0 gp'],
     ['1e400', 'Type one price'],
-  ]) {
+  ] as const) {
     await price.fill(typed);
     await price.press('Tab');
     await expect(page.locator('.toast', { hasText: refusal }).last()).toBeVisible();

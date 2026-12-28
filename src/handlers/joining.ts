@@ -44,7 +44,7 @@ export async function playerJoinRequest(ctx: Ctx): Promise<void> {
   if (!campaign) {
     ctx.backWithError('/campaigns', 'No campaign has that join code. Check it with your DM.', keep);
   }
-  await ctx.orBack('/campaigns', () => ctx.db.transaction(() => askToJoin(ctx, ctx.user.id, campaign, name, note)), keep);
+  await ctx.orBack('/campaigns', () => ctx.transaction((ctx) => askToJoin(ctx, ctx.user.id, campaign, name, note)), keep);
   ctx.flash(`Asked to join ${campaign.name} as ${name}. ${campaign.dm_name ?? 'Its DM'} will let you know.`);
   ctx.redirect('/campaigns');
 }

@@ -1,5 +1,5 @@
 import { DbError } from '../db/index.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { formList, type FormValue } from '../http/form.js';
 import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
@@ -10,7 +10,7 @@ import { partyNames } from '../repo/characters.js';
 import { allTags, categories, categoryById, findOrCreateItem, setCampaignValues } from '../repo/items.js';
 import { postedValueChanges, valueChangeNote } from './give-form.js';
 import { scrollLevel, SPELL_SUGGEST_MAX, spellSuggestions } from '../repo/spells.js';
-import { addStockLine, changeStockLine, pickRandom, RANDOM_STOCK_MAX, randomStockCandidates, STOCK_QUANTITY_MAX, copyStore, createStore, deleteStockLine, deleteStore, firstStoreId, lockStockPrice, MAX_PRICE_PCT, postedStockNotes, removeFromOpenCarts, saveStore, setStockSale, setStockViewers, setStoreOpen, STOCK_NOTES_MAX, stockLineAt, type StockCandidate, type StockRow, stockRow, type Store, storeAccessIds, storeById, storePricePcts, storesSummary, storeStockRows } from '../repo/stores.js';
+import { addStockLine, changeStockLine, pickRandom, RANDOM_STOCK_MAX, randomStockCandidates, STOCK_QUANTITY_MAX, copyStore, createStore, deleteStockLine, deleteStore, firstStoreId, lockStockPrice, MAX_PRICE_PCT, postedStockNotes, saveStore, setStockSale, setStockViewers, setStoreOpen, STOCK_NOTES_MAX, stockLineAt, type StockCandidate, type StockRow, stockRow, type Store, storeAccessIds, storeById, storePricePcts, storesSummary, storeStockRows } from '../repo/stores.js';
 import type { Campaign } from '../repo/types.js';
 import { stockBody, stockRowView, storesView, storeSwitch } from '../views/dm/stores.js';
 
@@ -158,7 +158,7 @@ export async function dmStoreUpdate(ctx: Ctx, storeId: number): Promise<void> {
   }
 
   const details = { name, kind: ctx.postStr('kind', 100), blurb: ctx.postStr('blurb', 1000) };
-  await ctx.db.transaction(() => saveStore(ctx, storeId, details, allIds, chosen, pcts));
+  await ctx.transaction((ctx) => saveStore(ctx, storeId, details, allIds, chosen, pcts));
   if (chosen.length === 0 && allIds.length > 0) {
     ctx.flash('Saved. Nobody is ticked, so no one can shop here.', 'warn');
   } else {
@@ -204,7 +204,7 @@ export async function dmStoreCopy(ctx: Ctx, storeId: number): Promise<void> {
 
   let result: [Campaign, boolean, number];
   try {
-    result = await ctx.db.transaction(() => copyStore(ctx, store, fromId, toId, owner));
+    result = await ctx.transaction((ctx) => copyStore(ctx, store, fromId, toId, owner));
   } catch (e) {
     if (!(e instanceof UserError)) throw e;
     ctx.flash(e.message, 'error');
@@ -240,7 +240,7 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
   // it's on the shelf.
   const changes = created ? {} : postedValueChanges(ctx, item, { price: false });
   const campaign = await campaignId(ctx);
-  const applyChanges = () => (Object.keys(changes).length ? setCampaignValues(ctx, campaign, item, changes) : Promise.resolve());
+  const applyChanges = (ctx: TxCtx) => (Object.keys(changes).length ? setCampaignValues(ctx, campaign, item, changes) : Promise.resolve());
   const changed = valueChangeNote(item.name, changes);
   // The same item with other notes is a shelf line of its own: a level 1 scroll of each spell.
   const notes = postedStockNotes(ctx);
@@ -249,16 +249,16 @@ export async function dmStockAdd(ctx: Ctx, storeId: number): Promise<void> {
   const existing = await stockLineAt(ctx, storeId, Number(item.id), notes);
   if (existing) {
     // The same notes as it has, so its price and count change in place.
-    const { saleGone } = await ctx.db.transaction(async () => {
+    const { saleGone } = await ctx.transaction(async (ctx) => {
       const result = await changeStockLine(ctx, { ...existing, store_id: storeId, item_id: Number(item.id), notes, name: item.name }, notes, price, qty);
-      await applyChanges();
+      await applyChanges(ctx);
       return result;
     });
     ctx.toast(`Updated ${label} on the shelf.${saleGone ? SALE_PRICE_GONE : ''}${changed ? ' ' + changed : ''}`);
   } else {
-    await ctx.db.transaction(async () => {
+    await ctx.transaction(async (ctx) => {
       await addStockLine(ctx, storeId, Number(item.id), notes, price, qty);
-      await applyChanges();
+      await applyChanges(ctx);
     });
     ctx.toast(`Stocked ${label}.${changed ? ' ' + changed : ''}`);
   }
@@ -312,7 +312,7 @@ export async function dmStockRandom(ctx: Ctx, storeId: number): Promise<void> {
   const filter = { categoryId: category ? Number(category.id) : null, tag, minCp: minCp ?? null, maxCp: maxCp ?? null };
   let picked: StockCandidate[];
   try {
-    picked = await ctx.db.transaction(async () => {
+    picked = await ctx.transaction(async (ctx) => {
       const chosen = pickRandom(await randomStockCandidates(ctx, storeId, filter), count);
       for (const item of chosen) {
         await addStockLine(ctx, storeId, Number(item.id), '', Number(item.price_cp), qty);
@@ -362,7 +362,7 @@ export async function dmStockUpdate(ctx: Ctx, stockId: number): Promise<void> {
   const label = namedWithNotes(row.name, notes);
   let changed: { dropped: number; saleGone: boolean };
   try {
-    changed = await ctx.db.transaction(() => changeStockLine(ctx, row, notes, price, qty));
+    changed = await ctx.transaction((ctx) => changeStockLine(ctx, row, notes, price, qty));
   } catch (e) {
     // Another save gave a line of this item the same notes just now.
     if (e instanceof DbError && e.isDuplicate) {
@@ -389,7 +389,7 @@ export async function dmStockViewers(ctx: Ctx, stockId: number): Promise<void> {
   const chosen = postedPartyChoice(ctx.body, allIds, 'viewers', row.viewers);
   const everyone = chosen.length === allIds.length;
 
-  const dropped = await ctx.db.transaction(() => setStockViewers(ctx, stockId, everyone, chosen));
+  const dropped = await ctx.transaction((ctx) => setStockViewers(ctx, row, everyone, chosen));
   const label = namedWithNotes(row.name, row.notes);
   const names = party.filter((c) => chosen.includes(Number(c.id))).map((c) => c.name);
   const said = everyone ? `Everyone can see ${label}.` : chosen.length === 0 ? `${label} is hidden from every player.` : `Only ${names.join(', ')} can see ${label}.`;
@@ -409,10 +409,10 @@ export async function dmStockSale(ctx: Ctx, stockId: number): Promise<void> {
   if (priceText !== '' && (salePrice === null || salePrice < 0)) {
     ctx.htmxFail(PRICE_FORMAT);
   }
-  await ctx.db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     // The shelf line stays as read until this is done, so its price can't drop below the sale price meanwhile, and a
     // player adding it to their cart gets the price before or after.
-    const shelfPrice = await lockStockPrice(ctx, stockId);
+    const shelfPrice = await lockStockPrice(ctx, row);
     if (shelfPrice === null) {
       throw new UserError('That item is no longer stocked.');
     }
@@ -428,9 +428,7 @@ export async function dmStockSale(ctx: Ctx, stockId: number): Promise<void> {
 
 export async function dmStockDelete(ctx: Ctx, stockId: number): Promise<void> {
   const row = await stockRowOr404(ctx, stockId);
-  await deleteStockLine(ctx, stockId);
-  // Drop it from any open carts too, so players can't buy it.
-  await removeFromOpenCarts(ctx, Number(row.store_id), Number(row.item_id), row.notes);
+  await ctx.transaction((ctx) => deleteStockLine(ctx, row));
   ctx.toast(`Pulled ${namedWithNotes(row.name, row.notes)} from the shelf.`);
   ctx.fragment(html``);
 }

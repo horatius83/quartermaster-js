@@ -25,7 +25,7 @@ async function main(): Promise<void> {
 
   function shutdown(): void {
     server.close(() => {
-      db.close().finally(() => process.exit(0));
+      void db.close().finally(() => process.exit(0));
     });
   }
   process.on('SIGTERM', shutdown);

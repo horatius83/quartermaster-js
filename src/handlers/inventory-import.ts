@@ -156,7 +156,7 @@ export async function dmInventoryImportConfirm(ctx: Ctx, characterId: number): P
     await showRows(ctx, char, id, rows, cats);
   }
 
-  const { added, created } = await ctx.db.transaction(async () => {
+  const { added, created } = await ctx.transaction(async (ctx) => {
     await lockPack(ctx, Number(char.campaign_id), characterId);
     let added = 0;
     let created = 0;

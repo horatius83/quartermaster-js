@@ -1,6 +1,6 @@
 import type { Param } from '../db/types.js';
 import { currentUser } from '../auth/session.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { clip, now, parseTimestamp } from '../lib/text.js';
 import { campaignId } from './campaigns.js';
 import type { LoggedItem } from './types.js';
@@ -20,17 +20,17 @@ export interface LogEntry {
  * the same direction by the same person on the same stack, within five minutes of the first, fold into one 'adjust'
  * entry. A − after a + starts a new entry, so nothing is ever erased. Call inside the transaction that makes the change.
  */
-export function logInventory(ctx: Ctx, characterId: number, action: string, entry: LogEntry = {}): Promise<void> {
+export function logInventory(ctx: TxCtx, characterId: number, action: string, entry: LogEntry = {}): Promise<void> {
   return writeInventoryLog(ctx, characterId, null, action, entry);
 }
 
 /** Record a change to a campaign's party purse or stash, as logInventory() records one to a character's pack or purse. */
-export function logParty(ctx: Ctx, campaignId: number, action: string, entry: LogEntry = {}): Promise<void> {
+export function logParty(ctx: TxCtx, campaignId: number, action: string, entry: LogEntry = {}): Promise<void> {
   return writeInventoryLog(ctx, null, campaignId, action, entry);
 }
 
 /** The entry logInventory() (given a characterId) or logParty() (given a campaignId) writes. */
-async function writeInventoryLog(ctx: Ctx, characterId: number | null, campaignId: number | null, action: string, entry: LogEntry): Promise<void> {
+async function writeInventoryLog(ctx: TxCtx, characterId: number | null, campaignId: number | null, action: string, entry: LogEntry): Promise<void> {
   const { item = null, qty = 0, coinCp = 0, notes = '', detail = '' } = entry;
   if (qty === 0 && coinCp === 0) return;
   const db = ctx.db;
@@ -40,8 +40,8 @@ async function writeInventoryLog(ctx: Ctx, characterId: number | null, campaignI
   if (action === 'adjust') {
     const last =
       characterId !== null
-        ? await db.one('SELECT * FROM inventory_log WHERE character_id = ? ORDER BY id DESC LIMIT 1' + db.forUpdate, [characterId])
-        : await db.one('SELECT * FROM inventory_log WHERE campaign_id = ? AND party = 1 ORDER BY id DESC LIMIT 1' + db.forUpdate, [campaignId]);
+        ? await db.one('SELECT * FROM inventory_log WHERE character_id = ? ORDER BY id DESC LIMIT 1' + ctx.db.forUpdate, [characterId])
+        : await db.one('SELECT * FROM inventory_log WHERE campaign_id = ? AND party = 1 ORDER BY id DESC LIMIT 1' + ctx.db.forUpdate, [campaignId]);
     if (
       last &&
       last.action === 'adjust' &&

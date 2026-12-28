@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, signIn, signInAsDm, toasts, SECOND_CAMPAIGN } from './fixtures.js';
+import { refuseCartRemovals } from './harness/harness.js';
 
 // The Rusty Anvil sells longswords at 15 gp, shields at 10 gp and battleaxes at 10 gp (harness/seed-demo.ts).
 async function openAnvil(page: Page): Promise<void> {
@@ -118,6 +119,23 @@ test('a cart withdrawn from the DM comes back without what was pulled or hidden,
   await expect(cart.locator('.cart-line', { hasText: 'Battleaxe' })).toHaveCount(0);
   await expect(cart.locator('.cart-line', { hasText: 'Shield' })).toHaveCount(0);
   await expect(cart.locator('.price-lg')).toHaveText('22 gp 5 sp');
+});
+
+test('an item stays on the shelf when pulling it fails partway', async ({ page }) => {
+  await signIn(page, 'bryn');
+  await page.getByRole('link', { name: 'The Rusty Anvil' }).click();
+  await page.getByRole('button', { name: 'Add Shield to cart' }).click();
+  await expect(page.locator('#cart .cart-line', { hasText: 'Shield' })).toBeVisible();
+
+  // It leaves the shelf and the open carts together, or neither: a cart holding what no shelf has can't be approved.
+  await openAnvil(page);
+  refuseCartRemovals();
+  const shield = page.locator('#stock-body tr', { hasText: 'Shield' });
+  const reply = page.waitForResponse((r) => /\/dm\/stock\/\d+\/delete$/.test(r.url()));
+  await shield.getByRole('button', { name: 'Pull from shelf' }).click();
+  expect((await reply).status()).toBe(500);
+  await page.reload();
+  await expect(shield).toHaveCount(1);
 });
 
 test('a price the DM haggled stays when the player’s share changes', async ({ page }) => {

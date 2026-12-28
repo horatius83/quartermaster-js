@@ -9,7 +9,7 @@ declare module 'express-session' {
     csrf: string;
     /** The campaign a DM is running now. */
     campaign_id: number;
-    flash: { message: string; kind: string }[];
+    flash: { message: string; kind: 'ok' | 'warn' | 'error' }[];
     /** Form input kept by backWithError() for the page it sends the browser back to. */
     old_input: { path: string; fields: Record<string, string | string[]>; at: number };
     admin_exists: boolean;

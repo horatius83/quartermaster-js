@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import mysql from 'mysql2/promise';
 import type { Config } from '../config.js';
-import { DbError, type Conn, type Database, type Params, type Row, type RunResult } from './types.js';
+import { DbError, type Conn, type Database, type Params, type Row, type RunResult, type TxConn } from './types.js';
 
 function wrap(e: unknown): never {
   if (e instanceof Error) {
@@ -62,7 +62,7 @@ function takeConnection(pool: PoolLike, waitMs: number): Promise<PoolConnectionL
  * transaction or GET_LOCK() covers everything the request does in between. Once handed back it can't be used again: a
  * query after that would take another connection, with nothing left to return it.
  */
-class MysqlConn implements Conn {
+class MysqlConn implements TxConn {
   readonly driver = 'mysql' as const;
   readonly forUpdate = ' FOR UPDATE';
   private conn: PoolConnectionLike | null = null;
@@ -123,14 +123,14 @@ class MysqlConn implements Conn {
     return { insertId: result.insertId, changes: result.affectedRows };
   }
 
-  async transaction<T>(fn: () => Promise<T>): Promise<T> {
+  async transaction<T>(fn: (tx: TxConn) => Promise<T>): Promise<T> {
     if (this.inTx) {
       throw new Error('Transactions do not nest.');
     }
     await this.query('START TRANSACTION', []);
     this.inTx = true;
     try {
-      const result = await fn();
+      const result = await fn(this);
       await this.query('COMMIT', []);
       return result;
     } catch (e) {
@@ -193,7 +193,7 @@ export function poolOptions(cfg: Config['mysql'], connectionLimit: number): mysq
 function createPool(cfg: Config['mysql'], connectionLimit: number): mysql.Pool {
   const pool = mysql.createPool(poolOptions(cfg, connectionLimit));
   pool.on('connection', (conn) => {
-    conn.query("SET time_zone = '+00:00'");
+    void conn.query("SET time_zone = '+00:00'");
   });
   return pool;
 }
@@ -217,11 +217,11 @@ export class MysqlDatabase implements Database {
     return new MysqlDatabase(createPool(cfg, REQUEST_CONNECTIONS), createPool(cfg, SESSION_CONNECTIONS));
   }
 
-  connect(): MysqlConn {
+  connect(): Conn {
     return new MysqlConn(this.requests, this.waitMs);
   }
 
-  connectForSession(): MysqlConn {
+  connectForSession(): Conn {
     return new MysqlConn(this.sessions, this.waitMs);
   }
 

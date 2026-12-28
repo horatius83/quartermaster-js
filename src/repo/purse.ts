@@ -1,4 +1,4 @@
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { coins, coinsFromParts } from '../lib/money.js';
 import { currentCampaign, ownerId } from './campaigns.js';
@@ -43,15 +43,15 @@ export async function spendableCp(ctx: Ctx, char: Pick<Character, 'id'>): Promis
 export async function setSharedPurse(ctx: Ctx, campaignId: number, on: boolean): Promise<[Campaign, number]> {
   const db = ctx.db;
   const owner = await ownerId(ctx);
-  return db.transaction(async () => {
-    const campaign = await db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?' + db.forUpdate, [campaignId, owner]);
+  return ctx.transaction(async (ctx) => {
+    const campaign = await db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?' + ctx.db.forUpdate, [campaignId, owner]);
     if (!campaign) {
       throw new UserError('No such campaign.');
     }
     if (campaignSharesPurse(campaign) === on) {
       throw new UserError(on ? `${campaign.name} already shares a party purse.` : `${campaign.name} doesn’t share a party purse.`);
     }
-    const chars = await db.all<Character>('SELECT * FROM characters WHERE campaign_id = ? ORDER BY name, id' + db.forUpdate, [campaignId]);
+    const chars = await db.all<Character>('SELECT * FROM characters WHERE campaign_id = ? ORDER BY name, id' + ctx.db.forUpdate, [campaignId]);
     const purse = Number(campaign.purse_cp);
 
     if (on) {
@@ -107,7 +107,7 @@ export async function setSharedPurse(ctx: Ctx, campaignId: number, on: boolean):
  * Lock a campaign's row inside a transaction. Everything that moves coin or stash items locks the campaign first,
  * before any character or stack, so they queue up in one order instead of deadlocking.
  */
-export function lockCampaign(ctx: Ctx, id: number): Promise<Campaign | null> {
+export function lockCampaign(ctx: TxCtx, id: number): Promise<Campaign | null> {
   return ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ?' + ctx.db.forUpdate, [id]);
 }
 
@@ -128,10 +128,10 @@ export interface LockedPurse {
  * Lock the purse a character's coin comes from and goes to, inside a transaction: their campaign's row, then theirs,
  * the order everything that moves coin locks them in.
  */
-export async function lockPurse(ctx: Ctx, characterId: number): Promise<LockedPurse> {
+export async function lockPurse(ctx: TxCtx, characterId: number): Promise<LockedPurse> {
   const db = ctx.db;
   const campaign = await lockCampaign(ctx, Number(await db.val('SELECT campaign_id FROM characters WHERE id = ?', [characterId])));
-  const char = await db.one<Character>('SELECT * FROM characters WHERE id = ?' + db.forUpdate, [characterId]);
+  const char = await db.one<Character>('SELECT * FROM characters WHERE id = ?' + ctx.db.forUpdate, [characterId]);
   if (!campaign || !char) {
     throw new UserError('That character has left the party.');
   }
@@ -159,7 +159,7 @@ export function purseAfter(current: number, delta: number | null): number {
  * Add `cp` (negative takes) to the purse lockPurse() locked, and log it: on the character with detail, or on the party
  * with partyDetail, which says who it was for.
  */
-export async function changePurse(ctx: Ctx, purse: LockedPurse, cp: number, action: string, detail: string, partyDetail: string): Promise<void> {
+export async function changePurse(ctx: TxCtx, purse: LockedPurse, cp: number, action: string, detail: string, partyDetail: string): Promise<void> {
   if (purse.shared) {
     await ctx.db.run('UPDATE campaigns SET purse_cp = purse_cp + ? WHERE id = ?', [cp, purse.campaignId]);
     await logParty(ctx, purse.campaignId, action, { coinCp: cp, detail: partyDetail });
