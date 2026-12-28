@@ -1,7 +1,7 @@
 // The item catalog page's queries: the current campaign's system's items, filtered and paged.
 
 import type { Param } from '../db/types.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { likeContains } from '../lib/text.js';
 import { campaignId, campaignRuleset } from './campaigns.js';
 import { OPEN_SALE_STATUSES } from './inventory.js';
@@ -183,7 +183,7 @@ export async function renameOwnItem(ctx: Ctx, id: number, name: string, category
  * Delete a catalog item, with the settled offers to sell and the loot lines already handed out that name it; the pack
  * history keeps what was sold or given. Call inside a transaction.
  */
-export async function deleteItem(ctx: Ctx, id: number): Promise<void> {
+export async function deleteItem(ctx: TxCtx, id: number): Promise<void> {
   await ctx.db.run('DELETE FROM sales WHERE item_id = ?', [id]);
   await ctx.db.run("DELETE FROM loot_items WHERE item_id = ? AND status <> 'open'", [id]);
   await ctx.db.run('DELETE FROM items WHERE id = ?', [id]);

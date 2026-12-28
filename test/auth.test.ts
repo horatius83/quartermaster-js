@@ -96,6 +96,16 @@ describe('signing in', () => {
     expect(log[0]!.detail).toMatch(/^Too many wrong passwords at sign-in from .+; paused for 15 minutes$/);
   });
 
+  it('counts wrong tries sent all at once as it does one by one', async () => {
+    const guesser = new Browser(t.app);
+    await guesser.get('/login');
+    const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => guesser.post('/login', { username: 'dm', password: `guess ${i}` })));
+    // Only as many as the limit were checked against the password, and the pause is in the log, once.
+    expect(Number(await t.conn.val('SELECT COUNT(*) FROM login_attempts'))).toBe(SIGN_IN_TRIES_PER_NAME);
+    expect(answers.filter((res) => res.text.includes('That name and password don’t match our ledger.'))).toHaveLength(SIGN_IN_TRIES_PER_NAME - 1);
+    expect(await t.conn.all("SELECT username FROM user_log WHERE action = 'lockout'")).toEqual([{ username: 'dm' }]);
+  });
+
   it(`pauses an address after ${SIGN_IN_TRIES_PER_ADDRESS} wrong tries across names, logging only real ones`, async () => {
     const b = new Browser(t.app);
     for (let i = 0; i < SIGN_IN_TRIES_PER_ADDRESS; i++) {

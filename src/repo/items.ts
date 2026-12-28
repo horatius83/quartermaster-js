@@ -1,4 +1,4 @@
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { campaignId, campaignRuleset } from './campaigns.js';
 import type { Category, Item } from './types.js';
 
@@ -129,7 +129,7 @@ export interface ItemValues {
  * Change an item's price, weight or description for one campaign. Its own item changes in place; a template item gets
  * the campaign's own values, and a value that matches the template's goes back to following it.
  */
-export async function setCampaignValues(ctx: Ctx, campaign: number, item: Item, values: ItemValues): Promise<void> {
+export async function setCampaignValues(ctx: TxCtx, campaign: number, item: Item, values: ItemValues): Promise<void> {
   const db = ctx.db;
   const weight = values.weight === undefined ? undefined : Math.max(0, Math.round(values.weight * 100) / 100);
   const price = values.priceCp === undefined ? undefined : Math.max(0, Math.round(values.priceCp));
@@ -138,9 +138,18 @@ export async function setCampaignValues(ctx: Ctx, campaign: number, item: Item, 
     if (Number(item.owner_campaign_id) !== campaign) throw new Error(`Item ${item.id} belongs to another campaign.`);
     const sets: string[] = [];
     const params: (number | string | null)[] = [];
-    if (weight !== undefined) sets.push('weight = ?'), params.push(weight);
-    if (price !== undefined) sets.push('price_cp = ?'), params.push(price);
-    if (description !== undefined) sets.push('description = ?'), params.push(description === '' ? null : description);
+    if (weight !== undefined) {
+      sets.push('weight = ?');
+      params.push(weight);
+    }
+    if (price !== undefined) {
+      sets.push('price_cp = ?');
+      params.push(price);
+    }
+    if (description !== undefined) {
+      sets.push('description = ?');
+      params.push(description === '' ? null : description);
+    }
     if (sets.length) await db.run(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`, [...params, Number(item.id)]);
     return;
   }
@@ -188,7 +197,7 @@ export async function setCampaignValues(ctx: Ctx, campaign: number, item: Item, 
  * it came from (campaign `from`). For things moving between campaigns, as a store copied to another. Call inside a
  * transaction.
  */
-export async function carryItem(ctx: Ctx, item: Item, from: number, to: number, ruleset = item.ruleset): Promise<Item> {
+export async function carryItem(ctx: TxCtx, item: Item, from: number, to: number, ruleset = item.ruleset): Promise<Item> {
   if (Number(item.owner_campaign_id) === to && ruleset === item.ruleset) return item;
   const found = await itemByName(ctx, item.name, ruleset, to);
   if (found) return found;
@@ -199,7 +208,7 @@ export async function carryItem(ctx: Ctx, item: Item, from: number, to: number, 
 }
 
 /** Put a template item back to the template's price, weight, description and tags for one campaign. */
-export async function resetCampaignValues(ctx: Ctx, campaign: number, itemId: number): Promise<void> {
+export async function resetCampaignValues(ctx: TxCtx, campaign: number, itemId: number): Promise<void> {
   await ctx.db.run('DELETE FROM campaign_item_tags WHERE campaign_id = ? AND item_id = ?', [campaign, itemId]);
   await ctx.db.run('DELETE FROM campaign_items WHERE campaign_id = ? AND item_id = ?', [campaign, itemId]);
 }
@@ -208,7 +217,7 @@ export async function resetCampaignValues(ctx: Ctx, campaign: number, itemId: nu
  * Change an item's tags for one campaign. Its own item's change in place; a template item gets the campaign's own,
  * and tags the same as the template's go back to following it. Call inside a transaction.
  */
-export async function setCampaignTags(ctx: Ctx, campaign: number, item: Item, tags: readonly string[]): Promise<void> {
+export async function setCampaignTags(ctx: TxCtx, campaign: number, item: Item, tags: readonly string[]): Promise<void> {
   const db = ctx.db;
   const id = Number(item.id);
   if (Number(item.owner_campaign_id) !== 0) {
@@ -244,7 +253,7 @@ export async function setCampaignTags(ctx: Ctx, campaign: number, item: Item, ta
  * Delete a deleted campaign's own items that nothing holds any more, so they can't turn up in a campaign that gets its
  * id later. Call inside a transaction, once the campaign is gone.
  */
-export async function deleteOwnItems(ctx: Ctx, campaign: number): Promise<void> {
+export async function deleteOwnItems(ctx: TxCtx, campaign: number): Promise<void> {
   await ctx.db.run(
     `DELETE FROM items WHERE owner_campaign_id = ?
         AND NOT EXISTS (SELECT 1 FROM inventory x WHERE x.item_id = items.id)
@@ -259,7 +268,7 @@ export async function deleteOwnItems(ctx: Ctx, campaign: number): Promise<void> 
 }
 
 /** Replace an item's tags. Call inside a transaction. */
-export async function setItemTags(ctx: Ctx, itemId: number, tags: readonly string[]): Promise<void> {
+export async function setItemTags(ctx: TxCtx, itemId: number, tags: readonly string[]): Promise<void> {
   await ctx.db.run('DELETE FROM item_tags WHERE item_id = ?', [itemId]);
   for (const tag of tags) {
     await ctx.db.run('INSERT INTO item_tags (item_id, tag) VALUES (?, ?)', [itemId, tag]);

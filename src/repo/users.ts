@@ -1,6 +1,6 @@
 import { hashPassword } from '../auth/passwords.js';
 import { currentUser } from '../auth/session.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { clip, now } from '../lib/text.js';
 import { UserError } from '../lib/errors.js';
 import { campaignInUse } from './campaigns.js';
@@ -16,7 +16,7 @@ export type UserLogAction = 'create' | 'delete' | 'password' | 'lockout' | 'move
  * `actor` defaults to the signed-in user.
  */
 export async function logUser(
-  ctx: Ctx,
+  ctx: TxCtx,
   action: UserLogAction,
   userId: number | null,
   username: string,
@@ -36,7 +36,7 @@ export async function logUser(
  * (the first DM, at setup) the new login is logged as having made itself. Call inside a transaction. Throws a DbError
  * if the username is taken. Returns the new id.
  */
-export async function createLogin(ctx: Ctx, username: string, password: string, role: User['role'], detail = ''): Promise<number> {
+export async function createLogin(ctx: TxCtx, username: string, password: string, role: User['role'], detail = ''): Promise<number> {
   const { insertId } = await ctx.db.run('INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)', [
     username,
     await hashPassword(ctx, password),
@@ -52,7 +52,7 @@ export async function createLogin(ctx: Ctx, username: string, password: string, 
  * locks out whoever else was using it; to stay signed in after changing your own, call loginUser() with just your id
  * once this commits. Call inside a transaction.
  */
-export async function setPassword(ctx: Ctx, user: Pick<User, 'id' | 'username' | 'role'>, password: string, detail: string): Promise<void> {
+export async function setPassword(ctx: TxCtx, user: Pick<User, 'id' | 'username' | 'role'>, password: string, detail: string): Promise<void> {
   await ctx.db.run('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?', [
     await hashPassword(ctx, password),
     user.id,
@@ -61,7 +61,7 @@ export async function setPassword(ctx: Ctx, user: Pick<User, 'id' | 'username' |
 }
 
 /** Delete a login and log it. Call inside a transaction. */
-export async function deleteLogin(ctx: Ctx, user: Pick<User, 'id' | 'username' | 'role'>, detail = ''): Promise<void> {
+export async function deleteLogin(ctx: TxCtx, user: Pick<User, 'id' | 'username' | 'role'>, detail = ''): Promise<void> {
   await ctx.db.run('DELETE FROM users WHERE id = ?', [user.id]);
   await logUser(ctx, 'delete', Number(user.id), user.username, user.role, detail);
 }
@@ -70,8 +70,8 @@ export async function deleteLogin(ctx: Ctx, user: Pick<User, 'id' | 'username' |
  * Delete player login `id` and log it with `detail`, unless it still plays a character somewhere or is waiting to hear
  * about joining a campaign. Returns whether it went. Call inside a transaction, once its character here is gone.
  */
-export async function deletePlayerLoginIfUnused(ctx: Ctx, id: number, detail: string): Promise<boolean> {
-  const login = await loginById(ctx, id, { role: 'player', lock: true });
+export async function deletePlayerLoginIfUnused(ctx: TxCtx, id: number, detail: string): Promise<boolean> {
+  const login = await loginById(ctx, id, { role: 'player', forUpdate: ctx.db.forUpdate });
   if (!login) return false;
   const inUse = await ctx.db.val(
     "SELECT 1 FROM characters WHERE user_id = ? UNION ALL SELECT 1 FROM join_requests WHERE user_id = ? AND status = 'pending' LIMIT 1",
@@ -106,9 +106,9 @@ export async function needsSetup(ctx: Ctx): Promise<boolean> {
   return !(await ctx.db.val("SELECT 1 FROM users WHERE role IN ('admin','dm') LIMIT 1"));
 }
 
-/** A login by id, or null: only one with `role` if given, and locked (inside a transaction) if `lock`. */
-export async function loginById(ctx: Ctx, id: number, { role, lock = false }: { role?: User['role']; lock?: boolean } = {}): Promise<User | null> {
-  const sql = 'SELECT id, username, role FROM users WHERE id = ?' + (role ? ' AND role = ?' : '') + (lock ? ctx.db.forUpdate : '');
+/** A login by id, or null: only one with `role` if given, and locked if given `forUpdate` (a transaction's ctx.db.forUpdate). */
+export async function loginById(ctx: Ctx, id: number, { role, forUpdate = '' }: { role?: User['role']; forUpdate?: string } = {}): Promise<User | null> {
+  const sql = 'SELECT id, username, role, session_version FROM users WHERE id = ?' + (role ? ' AND role = ?' : '') + forUpdate;
   return ctx.db.one<User>(sql, role ? [id, role] : [id]);
 }
 
@@ -202,8 +202,8 @@ export async function anyAdmin(ctx: Ctx): Promise<boolean> {
  * in it; a DM's empty campaigns go with them, and a player's character stays without a login. Returns the login. Call
  * inside a transaction, holding the 'admins' lock.
  */
-export async function deleteLoginIfFree(ctx: Ctx, id: number): Promise<User> {
-  const user = await loginById(ctx, id, { lock: true });
+export async function deleteLoginIfFree(ctx: TxCtx, id: number): Promise<User> {
+  const user = await loginById(ctx, id, { forUpdate: ctx.db.forUpdate });
   if (!user) {
     throw new UserError('That login is already gone.');
   }
@@ -245,7 +245,7 @@ export async function deleteLoginIfFree(ctx: Ctx, id: number): Promise<User> {
  * Hand a campaign, with its party, stores and history, to the DM `dmId`, logging it. Refuses (UserError) a campaign
  * gone, a login that's no DM, and the DM who runs it already. Returns their names. Call inside a transaction.
  */
-export async function handCampaignTo(ctx: Ctx, campaignId: number, dmId: number): Promise<{ campaign: string; dm: string }> {
+export async function handCampaignTo(ctx: TxCtx, campaignId: number, dmId: number): Promise<{ campaign: string; dm: string }> {
   const campaign = await ctx.db.one<{ id: number; name: string; owner_user_id: number | null; old_owner: string | null }>(
     `SELECT c.id, c.name, c.owner_user_id, u.username AS old_owner
        FROM campaigns c LEFT JOIN users u ON u.id = c.owner_user_id
@@ -253,7 +253,7 @@ export async function handCampaignTo(ctx: Ctx, campaignId: number, dmId: number)
     [campaignId],
   );
   if (!campaign) throw new UserError('That campaign is gone.');
-  const dm = await loginById(ctx, dmId, { role: 'dm', lock: true });
+  const dm = await loginById(ctx, dmId, { role: 'dm', forUpdate: ctx.db.forUpdate });
   if (!dm) throw new UserError('Choose a DM to hand the campaign to.');
   if (Number(campaign.owner_user_id) === Number(dm.id)) {
     throw new UserError(`${dm.username} already runs ${campaign.name}.`);

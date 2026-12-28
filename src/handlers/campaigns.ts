@@ -42,7 +42,7 @@ export async function dmCampaignSetRuleset(ctx: Ctx, id: number): Promise<void> 
   }
   const owner = await ownerId(ctx);
   const [campaign, copied] = await ctx.orBack('/dm/campaigns', () =>
-    ctx.db.transaction(async () => {
+    ctx.transaction(async (ctx) => {
       const campaign = await lockOwnCampaign(ctx, id, owner);
       if (!campaign) {
         throw new UserError('No such campaign.');
@@ -105,7 +105,7 @@ export async function dmCampaignSwitch(ctx: Ctx): Promise<void> {
 export async function dmCampaignDelete(ctx: Ctx, id: number): Promise<void> {
   const owner = await ownerId(ctx);
   const campaign = await ctx.orBack('/dm/campaigns', () =>
-    ctx.db.transaction(async () => {
+    ctx.transaction(async (ctx) => {
       const campaign = await lockOwnCampaign(ctx, id, owner);
       if (!campaign) {
         throw new UserError('That campaign is already gone.');

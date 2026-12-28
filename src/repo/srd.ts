@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT_DIR } from '../config.js';
 import { DbError } from '../db/types.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { parsePrice } from '../lib/money.js';
 import { parseTags } from '../lib/text.js';
 import { categories, createItem, itemByName, setItemTags, withItemTags } from './items.js';
@@ -181,7 +181,7 @@ export async function srdRefilePhrase(ctx: Ctx, items: readonly Pick<MisfiledIte
  * it has none (the old rows had none), swaps the tags the old row gave it for the new row's (keeping the DM's own), and
  * takes the new description if it still has the old one. Its price and name stay.
  */
-async function refileSrdItems(ctx: Ctx, ruleset: string, set: SrdSet, rows: SrdItem[], categoryIds: Map<string, number>): Promise<MisfiledItem[]> {
+async function refileSrdItems(ctx: TxCtx, ruleset: string, set: SrdSet, rows: SrdItem[], categoryIds: Map<string, number>): Promise<MisfiledItem[]> {
   const moved = movedItems(ruleset, set);
   const byKey = new Map(rows.map((row) => [srdNameKey(row.name), row]));
   const refiled = await srdMisfiledItems(ctx, ruleset, set);
@@ -239,7 +239,7 @@ export async function importSrd(ctx: Ctx, ruleset: string, set: SrdSet = 'gear')
   const rows = srdItems(ruleset, set);
   // The database decides what counts as the same name, so its collation is what's asked when an insert fails.
   const seen = await srdTakenKeys(ctx, ruleset);
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     let added = 0;
     for (const { name, category: slug, weight, price, tags, description } of rows) {
       if (seen.has(srdNameKey(name))) {

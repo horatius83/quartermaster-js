@@ -3,7 +3,7 @@
 // campaign's DM accepts (making the character) or declines. A login plays one character in each campaign.
 
 import { randomInt } from 'node:crypto';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { DbError } from '../db/index.js';
 import { UserError } from '../lib/errors.js';
 import { now } from '../lib/text.js';
@@ -131,7 +131,7 @@ export function joinRequestsOfLogin(ctx: Ctx, userId: number): Promise<OwnJoinRe
  * play in or already asked to join, and a player waiting on too many already. Asking again after being declined
  * replaces the declined request. Call inside a transaction.
  */
-export async function askToJoin(ctx: Ctx, userId: number, campaign: JoinableCampaign, characterName: string, note: string): Promise<void> {
+export async function askToJoin(ctx: TxCtx, userId: number, campaign: JoinableCampaign, characterName: string, note: string): Promise<void> {
   // One request at a time per login, so two at once can't both slip under the limit.
   await ctx.db.val('SELECT id FROM users WHERE id = ?' + ctx.db.forUpdate, [userId]);
   const playing = await ctx.db.val<string>('SELECT name FROM characters WHERE user_id = ? AND campaign_id = ?', [userId, campaign.id]);
@@ -171,7 +171,7 @@ export async function withdrawJoinRequest(ctx: Ctx, userId: number, id: number):
  * DM added them by hand meanwhile), and the request just goes. Call inside a transaction.
  */
 export async function acceptJoinRequest(
-  ctx: Ctx,
+  ctx: TxCtx,
   id: number,
   sheet: { name: string; classLabel: string; carryCapacity: number },
 ): Promise<{ name: string; username: string; joined: boolean }> {

@@ -1,6 +1,6 @@
 // The give form (views/partials/items.ts) is on three pages: a character's pack, the party stash and a loot haul.
 
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { fmtDecimal2 } from '../lib/text.js';
 import { campaignId, campaignRuleset } from '../repo/campaigns.js';
@@ -81,7 +81,7 @@ export async function postedGive(ctx: Ctx): Promise<PostedGive> {
 }
 
 /** Make a give's changes (from postedGive()) the campaign's values for its item. Call inside the give's transaction. */
-export async function applyGiveChanges(ctx: Ctx, give: PostedGive): Promise<void> {
+export async function applyGiveChanges(ctx: TxCtx, give: PostedGive): Promise<void> {
   if (Object.keys(give.changes).length) {
     await setCampaignValues(ctx, await campaignId(ctx), give.item, give.changes);
   }

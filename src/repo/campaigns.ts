@@ -3,7 +3,7 @@
 // they own, so another DM's campaign reads as "not found" too.
 
 import { currentUser } from '../auth/session.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { now } from '../lib/text.js';
 import { campaignValues, carryItem, deleteOwnItems, ITEM_COLUMNS, itemByName } from './items.js';
 import type { Campaign, CampaignSummary, Item } from './types.js';
@@ -127,7 +127,7 @@ export function switchCampaign(ctx: Ctx, id: number): void {
  * this campaign's to take along, and the originals stay, since other campaigns may really be 5e. A name the chosen
  * system already has means that item. Returns how many items were copied.
  */
-export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset: string): Promise<number> {
+export async function settleCampaignSystem(ctx: TxCtx, campaign: Campaign, ruleset: string): Promise<number> {
   const db = ctx.db;
   let copied = 0;
   if (ruleset !== campaign.ruleset) {
@@ -188,7 +188,7 @@ export async function settleCampaignSystem(ctx: Ctx, campaign: Campaign, ruleset
  * At setup on an upgraded database, which has campaigns with no DM: hand them all to the new DM `ownerUserId`, and name
  * the first `name`. Returns that first campaign, or null when there were none. Call inside a transaction.
  */
-export async function adoptOwnerlessCampaigns(ctx: Ctx, ownerUserId: number, name: string): Promise<Campaign | null> {
+export async function adoptOwnerlessCampaigns(ctx: TxCtx, ownerUserId: number, name: string): Promise<Campaign | null> {
   const first = Number(await ctx.db.val('SELECT id FROM campaigns WHERE owner_user_id IS NULL ORDER BY id LIMIT 1'));
   if (!first) return null;
   await ctx.db.run('UPDATE campaigns SET owner_user_id = ? WHERE owner_user_id IS NULL', [ownerUserId]);
@@ -201,7 +201,7 @@ export async function renameCampaign(ctx: Ctx, id: number, name: string): Promis
 }
 
 /** One of `ownerUserId`'s campaigns, locked inside a transaction, or null. */
-export function lockOwnCampaign(ctx: Ctx, id: number, ownerUserId: number): Promise<Campaign | null> {
+export function lockOwnCampaign(ctx: TxCtx, id: number, ownerUserId: number): Promise<Campaign | null> {
   return ctx.db.one<Campaign>('SELECT * FROM campaigns WHERE id = ? AND owner_user_id = ?' + ctx.db.forUpdate, [id, ownerUserId]);
 }
 
@@ -221,7 +221,7 @@ export async function campaignCount(ctx: Ctx, ownerUserId: number): Promise<numb
 }
 
 /** Delete an empty campaign (see campaignInUse) and its own items. Call inside a transaction. */
-export async function deleteCampaign(ctx: Ctx, id: number): Promise<void> {
+export async function deleteCampaign(ctx: TxCtx, id: number): Promise<void> {
   await ctx.db.run('DELETE FROM campaigns WHERE id = ?', [id]);
   await deleteOwnItems(ctx, id);
 }
@@ -257,7 +257,7 @@ export function campaignPacksOpen(campaign: Pick<Campaign, 'packs_open'> | null)
 export async function setPacksOpen(ctx: Ctx, id: number, open: boolean): Promise<Campaign | null> {
   const owner = await ownerId(ctx);
   // Locked, so the admin handing the campaign to another DM can't land between the check and the change.
-  const campaign = await ctx.db.transaction(async () => {
+  const campaign = await ctx.transaction(async (ctx) => {
     const campaign = await lockOwnCampaign(ctx, id, owner);
     if (campaign) await ctx.db.run('UPDATE campaigns SET packs_open = ? WHERE id = ?', [open ? 1 : 0, id]);
     return campaign;

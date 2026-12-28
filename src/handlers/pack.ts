@@ -240,7 +240,7 @@ export async function packSell(ctx: Ctx, rowId: number): Promise<void> {
     backToPack(ctx, 'Name your price, like “8 gp” or “1 gp 5 sp”.', 'error');
   }
   await ctx.orBack('/pack', () =>
-    ctx.db.transaction(() => offerForSale(ctx, Number(char.id), { ...row, id: rowId }, qty, price, ctx.postStr('player_note', 500))),
+    ctx.transaction((ctx) => offerForSale(ctx, Number(char.id), { ...row, id: rowId }, qty, price, ctx.postStr('player_note', 500))),
   );
   backToPack(ctx, `Offered ${qty} × ${row.name} to your DM for ${coins(price)}. Nothing leaves your pack until it’s sold.`);
 }

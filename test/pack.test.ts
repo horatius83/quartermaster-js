@@ -607,7 +607,7 @@ describe('giving to someone in the party', () => {
       [`/pack/${stack}/give`, String(pip), 'Pick who should get it.'],
       [`/pack/${stack}/give`, String(stranger), 'Pick who should get it.'],
       [`/pack/${selas}/give`, String(bryn), 'That item is no longer in your pack.'],
-    ]) {
+    ] as const) {
       expect(await packPost(path, { to, quantity: '1' })).toContain(message);
     }
     expect(await t.conn.all('SELECT character_id, quantity FROM inventory ORDER BY id')).toEqual([

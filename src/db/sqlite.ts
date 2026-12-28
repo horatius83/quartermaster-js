@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type BetterSqlite3 from 'better-sqlite3';
-import { DbError, type Conn, type Database, type Param, type Params, type Row, type RunResult } from './types.js';
+import { DbError, type Conn, type Database, type Param, type Params, type Row, type RunResult, type TxConn } from './types.js';
 
 /**
  * SQLite, for local development and the tests. better-sqlite3 is synchronous, but a request's work is spread over awaits,
@@ -32,7 +32,7 @@ function wrap(e: unknown): never {
   throw e;
 }
 
-class SqliteConn implements Conn {
+class SqliteConn implements TxConn {
   readonly driver = 'sqlite' as const;
   readonly forUpdate = '';
   private holding: (() => void) | null = null;
@@ -93,7 +93,7 @@ class SqliteConn implements Conn {
     });
   }
 
-  async transaction<T>(fn: () => Promise<T>): Promise<T> {
+  async transaction<T>(fn: (tx: TxConn) => Promise<T>): Promise<T> {
     if (this.holding) {
       throw new Error('Transactions do not nest.');
     }
@@ -101,7 +101,7 @@ class SqliteConn implements Conn {
     try {
       this.db.exec('BEGIN IMMEDIATE');
       try {
-        const result = await fn();
+        const result = await fn(this);
         this.db.exec('COMMIT');
         return result;
       } catch (e) {
@@ -160,11 +160,11 @@ export class SqliteDatabase implements Database {
     this.db.unsafeMode(on);
   }
 
-  connect(): SqliteConn {
+  connect(): Conn {
     return new SqliteConn(this.db, this.mutex);
   }
 
-  connectForSession(): SqliteConn {
+  connectForSession(): Conn {
     return this.connect();
   }
 

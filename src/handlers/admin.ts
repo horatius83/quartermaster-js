@@ -100,7 +100,7 @@ export async function adminUserCreate(ctx: Ctx): Promise<void> {
   }
 
   try {
-    await ctx.db.transaction(() => createLogin(ctx, username, password, role));
+    await ctx.transaction((ctx) => createLogin(ctx, username, password, role));
   } catch (e) {
     // Someone claimed the name between the check above and the insert.
     if (!(e instanceof DbError) || !(await usernameTaken(ctx, username))) throw e;
@@ -123,12 +123,11 @@ export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
     ctx.flash('You can’t delete the login you’re signed in with.', 'error');
     ctx.redirect('/admin/users');
   }
-  const db = ctx.db;
   // Two admins deleting each other at once would each see the other's row still there; the lock makes the second wait,
   // and then see it's the last admin.
   const user = await ctx.orBack('/admin/users', () =>
-    db.withLock('admins', () =>
-      db.transaction(() => deleteLoginIfFree(ctx, id)),
+    ctx.withLock('admins', () =>
+      ctx.transaction((ctx) => deleteLoginIfFree(ctx, id)),
     ),
   );
   ctx.flash(`Deleted ${user.username}.`);
@@ -150,7 +149,7 @@ export async function adminUserPassword(ctx: Ctx, id: number): Promise<void> {
     ctx.flash(`${login!.role === 'dm' ? 'DM' : 'Player'} passwords need at least ${min} characters.`, 'error');
     ctx.redirect('/admin/users');
   }
-  await ctx.db.transaction(() => setPassword(ctx, login!, password, 'Reset by the admin'));
+  await ctx.transaction((ctx) => setPassword(ctx, login!, password, 'Reset by the admin'));
   ctx.flash(`New password set for ${login!.username}. Let them know it.`);
   ctx.redirect('/admin/users');
 }
@@ -161,7 +160,7 @@ export async function adminUserPassword(ctx: Ctx, id: number): Promise<void> {
  */
 export async function adminCampaignOwner(ctx: Ctx, campaignId: number): Promise<void> {
   const ownerId = ctx.postInt('owner_user_id');
-  const moved = await ctx.orBack('/admin/users', () => ctx.db.transaction(() => handCampaignTo(ctx, campaignId, ownerId)));
+  const moved = await ctx.orBack('/admin/users', () => ctx.transaction((ctx) => handCampaignTo(ctx, campaignId, ownerId)));
   ctx.flash(`${moved.dm} now runs ${moved.campaign}.`);
   ctx.redirect('/admin/users');
 }
@@ -198,12 +197,11 @@ export async function adminAccountSubmit(ctx: Ctx): Promise<void> {
   if (await usernameTaken(ctx, username)) {
     ctx.backWithError('/dm/admin-account', `The username “${username}” is already taken.`, []);
   }
-  const db = ctx.db;
   try {
     // The lock makes a second submit wait for the first, and then find the admin it made.
     await ctx.orBack('/dm', () =>
-      db.withLock('admins', () =>
-        db.transaction(async () => {
+      ctx.withLock('admins', () =>
+        ctx.transaction(async (ctx) => {
           if (await anyAdmin(ctx)) {
             throw new UserError('There is already an admin account.');
           }

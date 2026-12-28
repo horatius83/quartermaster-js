@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { Param } from '../db/types.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { namedWithNotes, now } from '../lib/text.js';
 import { campaignId, campaignRuleset } from './campaigns.js';
@@ -177,7 +177,7 @@ export function shelfPrice(line: { price_cp: number; sale_price_cp: number | nul
  * the price it goes back to once the player changes it (list_price_cp) is brought up to date. Returns how many lines now
  * cost something else.
  */
-async function repriceOpenLines(ctx: Ctx, where: string, params: number[]): Promise<number> {
+async function repriceOpenLines(ctx: TxCtx, where: string, params: number[]): Promise<number> {
   const lines = await ctx.db.all<{ id: number; unit_price_cp: number; list_price_cp: number | null; price_cp: number; sale_price_cp: number | null; price_pct: number }>(
     `SELECT ci.id, ci.unit_price_cp, ci.list_price_cp, st.price_cp, os.sale_price_cp, COALESCE(p.price_pct, 100) AS price_pct
        FROM cart_items ci
@@ -208,15 +208,24 @@ async function repriceOpenLines(ctx: Ctx, where: string, params: number[]): Prom
  * a line whose price the DM haggled (back in an open cart after a withdraw) keeps that deal until the player changes it.
  * Returns how many lines changed price.
  */
-export function repriceOpenCart(ctx: Ctx, storeId: number, characterId: number): Promise<number> {
+export function repriceOpenCart(ctx: TxCtx, storeId: number, characterId: number): Promise<number> {
   return repriceOpenLines(ctx, 'c.store_id = ? AND c.character_id = ?', [storeId, characterId]);
 }
 
 /**
- * Put a shelf line on sale, for salePrice or (null) at its shelf price, or take it off. Open carts holding it follow, as
- * in repriceOpenCart(). Call inside a transaction, with the line locked.
+ * Lock a store's row, inside a transaction. Everything that touches both a store's shelves and its carts does this first:
+ * some of it needs the cart before the shelf line and some the other way round, so without one lock to queue for, two of
+ * them could each hold what the other waits for, and MySQL would fail one. saveStore() has it from updating the row.
  */
-export async function setStockSale(ctx: Ctx, stockId: number, onSale: boolean, salePrice: number | null): Promise<void> {
+export async function lockStore(ctx: TxCtx, storeId: number): Promise<void> {
+  await ctx.db.val('SELECT id FROM stores WHERE id = ?' + ctx.db.forUpdate, [storeId]);
+}
+
+/**
+ * Put a shelf line on sale, for salePrice or (null) at its shelf price, or take it off. Open carts holding it follow, as
+ * in repriceOpenCart(). Call inside a transaction, with the line locked by lockStockPrice().
+ */
+export async function setStockSale(ctx: TxCtx, stockId: number, onSale: boolean, salePrice: number | null): Promise<void> {
   await ctx.db.run('DELETE FROM stock_on_sale WHERE stock_id = ?', [stockId]);
   if (onSale) {
     await ctx.db.run('INSERT INTO stock_on_sale (stock_id, sale_price_cp) VALUES (?, ?)', [stockId, salePrice]);
@@ -229,7 +238,7 @@ export async function setStockSale(ctx: Ctx, stockId: number, onSale: boolean, s
  * no longer below it goes, leaving the line on sale at its shelf price. Returns whether a sale price went. Call inside
  * the transaction that changed the price.
  */
-export async function stockPriceChanged(ctx: Ctx, stockId: number, price: number): Promise<boolean> {
+export async function stockPriceChanged(ctx: TxCtx, stockId: number, price: number): Promise<boolean> {
   const { changes } = await ctx.db.run('UPDATE stock_on_sale SET sale_price_cp = NULL WHERE stock_id = ? AND sale_price_cp >= ?', [stockId, price]);
   await repriceOpenLines(ctx, 'st.id = ?', [stockId]);
   return changes > 0;
@@ -251,7 +260,7 @@ export function postedStockNotes(ctx: Ctx): string {
 }
 
 /** Take a shelf line out of the store's open carts, so players can't buy it. Returns how many lines went. */
-export async function removeFromOpenCarts(ctx: Ctx, storeId: number, itemId: number, notes: string): Promise<number> {
+export async function removeFromOpenCarts(ctx: TxCtx, storeId: number, itemId: number, notes: string): Promise<number> {
   const { changes } = await ctx.db.run(
     "DELETE FROM cart_items WHERE item_id = ? AND notes = ? AND cart_id IN (SELECT id FROM carts WHERE store_id = ? AND status = 'open')",
     [itemId, notes, storeId],
@@ -260,7 +269,7 @@ export async function removeFromOpenCarts(ctx: Ctx, storeId: number, itemId: num
 }
 
 /** Take a shelf line out of the open carts of characters who no longer see it. Returns how many lines went. */
-export async function removeUnseenFromOpenCarts(ctx: Ctx, stockId: number): Promise<number> {
+export async function removeUnseenFromOpenCarts(ctx: TxCtx, stockId: number): Promise<number> {
   // MySQL won't delete from a table its subquery reads, except through a derived table like this one.
   const { changes } = await ctx.db.run(
     `DELETE FROM cart_items WHERE id IN (SELECT id FROM (
@@ -336,14 +345,14 @@ export function shelfStockFor(ctx: Ctx, storeId: number, itemId: number, notes: 
 }
 
 /**
- * One shelf line as a character sees it, at the price they pay; null if it's gone or they don't see it. With lock
- * (inside a transaction), the line stays as read until the transaction ends, so the DM can't hide it meanwhile.
+ * One shelf line as a character sees it, at the price they pay; null if it's gone or they don't see it. With
+ * `forUpdate` (a transaction's ctx.db.forUpdate), the line stays as read until the transaction ends, so the DM can't hide it meanwhile.
  */
-export async function stockRowFor(ctx: Ctx, stockId: number, characterId: number, lock = false): Promise<StockFor | null> {
+export async function stockRowFor(ctx: Ctx, stockId: number, characterId: number, forUpdate = ''): Promise<StockFor | null> {
   const found = await ctx.db.one<StockFor & { sale_price_cp: number | null }>(
     `SELECT st.id, st.store_id, st.item_id, st.notes, st.price_cp, st.quantity, i.name, os.sale_price_cp
        FROM store_stock st JOIN items i ON i.id = st.item_id ${SALE_JOIN}
-      WHERE st.id = ? AND ${STOCK_SEEN_SQL}${lock ? ctx.db.forUpdate : ''}`,
+      WHERE st.id = ? AND ${STOCK_SEEN_SQL}${forUpdate}`,
     [stockId, characterId],
   );
   if (!found) return null;
@@ -407,7 +416,7 @@ export async function createStore(ctx: Ctx, name: string, kind: string): Promise
  * pays (`pcts`, leaving out 100%). Open carts show the new prices straight away. Call inside a transaction.
  */
 export async function saveStore(
-  ctx: Ctx,
+  ctx: TxCtx,
   storeId: number,
   details: { name: string; kind: string; blurb: string },
   partyIds: readonly number[],
@@ -455,7 +464,7 @@ export async function deleteStore(ctx: Ctx, storeId: number): Promise<void> {
  * (UserError) a campaign or store gone meanwhile. Call inside a transaction.
  */
 export async function copyStore(
-  ctx: Ctx,
+  ctx: TxCtx,
   store: Pick<Store, 'id' | 'name'>,
   fromId: number,
   toId: number,
@@ -592,13 +601,14 @@ export async function addStockLine(ctx: Ctx, storeId: number, itemId: number, no
  * a transaction.
  */
 export async function changeStockLine(
-  ctx: Ctx,
+  ctx: TxCtx,
   row: Pick<StockRow, 'id' | 'store_id' | 'item_id' | 'notes' | 'name'>,
   notes: string,
   priceCp: number,
   quantity: number | null,
 ): Promise<{ dropped: number; saleGone: boolean }> {
   const stockId = Number(row.id);
+  await lockStore(ctx, Number(row.store_id));
   if (notes === row.notes) {
     await ctx.db.run('UPDATE store_stock SET price_cp = ?, quantity = ? WHERE id = ?', [priceCp, quantity, stockId]);
     return { dropped: 0, saleGone: await stockPriceChanged(ctx, stockId, priceCp) };
@@ -625,7 +635,9 @@ export async function changeStockLine(
  * Who sees a shelf line: everyone (characters who join later too), or only the characters `viewers`. Returns how many
  * open carts dropped it, as when it's pulled from the shelf. Call inside a transaction.
  */
-export async function setStockViewers(ctx: Ctx, stockId: number, everyone: boolean, viewers: readonly number[]): Promise<number> {
+export async function setStockViewers(ctx: TxCtx, row: Pick<StockRow, 'id' | 'store_id'>, everyone: boolean, viewers: readonly number[]): Promise<number> {
+  const stockId = Number(row.id);
+  await lockStore(ctx, Number(row.store_id));
   await ctx.db.run('UPDATE store_stock SET restricted = ? WHERE id = ?', [everyone ? 0 : 1, stockId]);
   await ctx.db.run('DELETE FROM stock_viewers WHERE stock_id = ?', [stockId]);
   if (!everyone) {
@@ -636,12 +648,17 @@ export async function setStockViewers(ctx: Ctx, stockId: number, everyone: boole
   return removeUnseenFromOpenCarts(ctx, stockId);
 }
 
-/** A shelf line's price, locked inside a transaction, or null when it's gone. */
-export async function lockStockPrice(ctx: Ctx, stockId: number): Promise<number | null> {
-  const live = await ctx.db.one<{ price_cp: number }>('SELECT price_cp FROM store_stock WHERE id = ?' + ctx.db.forUpdate, [stockId]);
+/** A shelf line's price, with its store and the line locked inside a transaction, or null when it's gone. */
+export async function lockStockPrice(ctx: TxCtx, row: Pick<StockRow, 'id' | 'store_id'>): Promise<number | null> {
+  await lockStore(ctx, Number(row.store_id));
+  const live = await ctx.db.one<{ price_cp: number }>('SELECT price_cp FROM store_stock WHERE id = ?' + ctx.db.forUpdate, [row.id]);
   return live ? Number(live.price_cp) : null;
 }
 
-export async function deleteStockLine(ctx: Ctx, stockId: number): Promise<void> {
-  await ctx.db.run('DELETE FROM store_stock WHERE id = ?', [stockId]);
+/** Pull a line from the shelf, and out of any open carts, so players can't buy it. */
+export async function deleteStockLine(ctx: TxCtx, row: Pick<StockRow, 'id' | 'store_id' | 'item_id' | 'notes'>): Promise<void> {
+  // Adding to a cart locks the store too, so a line being added now goes with the rest, or finds the shelf without it.
+  await lockStore(ctx, Number(row.store_id));
+  await ctx.db.run('DELETE FROM store_stock WHERE id = ?', [row.id]);
+  await removeFromOpenCarts(ctx, Number(row.store_id), Number(row.item_id), row.notes);
 }

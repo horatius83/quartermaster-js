@@ -151,9 +151,9 @@ test('loading the 3.5e gear moves the nonmagical items an earlier version filed 
   // One the DM filed elsewhere is theirs, and so is one of their own without the SRD table's tags.
   expect(after['Darkwood shield']).toEqual(before['Darkwood shield']);
   expect(after['Dwarven plate']).toEqual(before['Dwarven plate']);
-  expect(after['Dwarven plate'].category).toBe('magic');
+  expect(after['Dwarven plate']!.category).toBe('magic');
   // Alchemical silver's damage penalty is in its stats.
-  expect(after['Silver dagger, masterwork'].description).toContain('with -1 on damage rolls for alchemical silver (minimum 1)');
+  expect(after['Silver dagger, masterwork']!.description).toContain('with -1 on damage rolls for alchemical silver (minimum 1)');
 });
 
 test('the admin can see every login', async ({ page }) => {

@@ -2,7 +2,7 @@
 // A promise moves no coin. When the DM approves the cart, each share goes to the buyer, who then pays the whole price at
 // what they're charged. So the others can help with things they can't see, at shops they can't use.
 
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
 import { now } from '../lib/text.js';
@@ -92,7 +92,7 @@ export async function cartsAskingCount(ctx: Ctx, characterId: number): Promise<n
  * Lock a cart inside a transaction, the first thing anything here does, as approving it does too. So promises to the
  * same cart queue up, and none can land on one that's being approved. Null once it's settled or gone.
  */
-async function lockActiveCart(ctx: Ctx, cartId: number): Promise<{ id: number } | null> {
+async function lockActiveCart(ctx: TxCtx, cartId: number): Promise<{ id: number } | null> {
   const cart = await ctx.db.one<{ id: number; status: string }>('SELECT id, status FROM carts WHERE id = ?' + ctx.db.forUpdate, [cartId]);
   return cart && (cart.status === 'open' || cart.status === 'submitted') ? cart : null;
 }
@@ -101,7 +101,7 @@ async function lockActiveCart(ctx: Ctx, cartId: number): Promise<{ id: number } 
 export async function setPool(ctx: Ctx, characterId: number, storeId: number, on: boolean): Promise<void> {
   const active = await activeCart(ctx, characterId, storeId);
   const db = ctx.db;
-  await db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     const locked = active && (await lockActiveCart(ctx, Number(active.id)));
     const cart = locked && (await cartDetail(ctx, Number(locked.id)));
     if (!cart) {
@@ -127,7 +127,7 @@ export async function setPool(ctx: Ctx, characterId: number, storeId: number, on
 export async function pledgeTo(ctx: Ctx, char: Character, cartId: number, amount: number): Promise<CartDetail> {
   const db = ctx.db;
   const charId = Number(char.id);
-  return db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const locked = await lockActiveCart(ctx, cartId);
     const purse = await lockPurse(ctx, charId);
     const cart = locked && (await cartDetail(ctx, cartId));
@@ -163,7 +163,7 @@ export async function pledgeTo(ctx: Ctx, char: Character, cartId: number, amount
 /** Take back what a character promised toward a cart, while the DM hasn't settled it. Returns how much that was. */
 export async function takeBackPledge(ctx: Ctx, characterId: number, cartId: number): Promise<number> {
   const db = ctx.db;
-  return db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const locked = await lockActiveCart(ctx, cartId);
     const amount = await db.val('SELECT amount_cp FROM cart_pledges WHERE cart_id = ? AND character_id = ?', [cartId, characterId]);
     if (amount === null) {
@@ -182,7 +182,7 @@ export async function takeBackPledge(ctx: Ctx, characterId: number, cartId: numb
  * price. Each purse's history says who gave what to whom, and the promises become what was really paid. Throws
  * UserError when someone no longer has what they promised.
  */
-export async function collectPledges(ctx: Ctx, cartId: number, buyer: LockedPurse, pledges: readonly PledgeShare[], storeName: string): Promise<void> {
+export async function collectPledges(ctx: TxCtx, cartId: number, buyer: LockedPurse, pledges: readonly PledgeShare[], storeName: string): Promise<void> {
   const pooled = pledges.reduce((sum, p) => sum + p.pays_cp, 0);
   if (buyer.coin + pooled > MAX_PURSE_CP) {
     throw new UserError(`${buyer.char.name}’s purse can’t hold that much coin.`);

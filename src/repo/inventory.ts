@@ -2,7 +2,7 @@
 
 import { DbError, type Param } from '../db/types.js';
 import { currentUser } from '../auth/session.js';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { campaignId } from './campaigns.js';
 import {
@@ -120,7 +120,7 @@ export async function packRows(ctx: Ctx, characterId: number, sort: PackSort = '
 }
 
 /** Unpin the item a pack stack holds, as its last one leaves the pack. Call before deleting the stack. */
-export async function unpinStack(ctx: Ctx, rowId: number): Promise<void> {
+export async function unpinStack(ctx: TxCtx, rowId: number): Promise<void> {
   await ctx.db.run(
     `DELETE FROM pack_pins
       WHERE EXISTS (SELECT 1 FROM inventory inv
@@ -137,7 +137,7 @@ export async function isPinned(ctx: Ctx, characterId: number, itemId: number, no
 }
 
 /** Pin an item (with these notes) in a character's pack, if it isn't already. Call inside a transaction holding lockPack(). */
-async function addPin(ctx: Ctx, characterId: number, itemId: number, notes: string): Promise<void> {
+async function addPin(ctx: TxCtx, characterId: number, itemId: number, notes: string): Promise<void> {
   if (await isPinned(ctx, characterId, itemId, notes)) return;
   await ctx.db.run('INSERT INTO pack_pins (character_id, item_id, notes) VALUES (?, ?, ?)', [characterId, itemId, notes]);
 }
@@ -149,7 +149,7 @@ async function addPin(ctx: Ctx, characterId: number, itemId: number, notes: stri
  */
 export function setPinned(ctx: Ctx, row: PackRow, pinned: boolean): Promise<void> {
   const charId = Number(row.character_id);
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     await lockPack(ctx, Number(row.campaign_id), charId);
     if (!pinned) {
       await ctx.db.run('DELETE FROM pack_pins WHERE character_id = ? AND item_id = ? AND notes = ?', [charId, Number(row.item_id), row.notes]);
@@ -215,7 +215,7 @@ export function landedAs(landed: Landed): string | undefined {
  * single pieces, so the party holds 20 × "Arrows" to use one at a time, never a bundle to open. Call inside a
  * transaction: the single item goes in the catalog the first time.
  */
-async function landing(ctx: Ctx, itemId: number, qty: number): Promise<Landed> {
+async function landing(ctx: TxCtx, itemId: number, qty: number): Promise<Landed> {
   const item = await ctx.db.one<Item & { category_slug: string }>(
     'SELECT i.*, c.slug AS category_slug FROM items i JOIN categories c ON c.id = i.category_id WHERE i.id = ?',
     [itemId],
@@ -232,7 +232,7 @@ async function landing(ctx: Ctx, itemId: number, qty: number): Promise<Landed> {
  * Add items to a character's pack, stacking onto a stack with the same item and notes. A bundle of ammunition goes in
  * as its single pieces (landing()), so log what this returns. Call inside a transaction.
  */
-export async function addToInventory(ctx: Ctx, characterId: number, itemId: number, qty: number, notes = ''): Promise<Landed> {
+export async function addToInventory(ctx: TxCtx, characterId: number, itemId: number, qty: number, notes = ''): Promise<Landed> {
   const landed = await landing(ctx, itemId, qty);
   const existing = await ctx.db.one<{ id: number }>('SELECT id FROM inventory WHERE character_id = ? AND item_id = ? AND notes = ?', [
     characterId,
@@ -251,7 +251,7 @@ export async function addToInventory(ctx: Ctx, characterId: number, itemId: numb
  * Add items to a campaign's party stash, as addToInventory() adds them to a pack. Call with the campaign locked
  * (lockCampaign), so two at once can't each start a stack of the same thing.
  */
-export async function addToPartyStash(ctx: Ctx, campaign: number, itemId: number, qty: number, notes = ''): Promise<Landed> {
+export async function addToPartyStash(ctx: TxCtx, campaign: number, itemId: number, qty: number, notes = ''): Promise<Landed> {
   const landed = await landing(ctx, itemId, qty);
   const existing = await ctx.db.one<{ id: number }>('SELECT id FROM party_items WHERE campaign_id = ? AND item_id = ? AND notes = ?', [
     campaign,
@@ -281,7 +281,7 @@ export async function partyStashHeld(ctx: Ctx): Promise<boolean> {
 }
 
 /** Lock a stack in `table` inside a transaction, and return how many it holds. */
-export async function lockedStackQty(ctx: Ctx, table: StackTable, rowId: number): Promise<number> {
+export async function lockedStackQty(ctx: TxCtx, table: StackTable, rowId: number): Promise<number> {
   const held = await ctx.db.val(`SELECT quantity FROM ${table} WHERE id = ?` + ctx.db.forUpdate, [rowId]);
   if (held == null) {
     throw new UserError(table === 'inventory' ? 'That item is no longer in the pack.' : 'That item is no longer in the party stash.');
@@ -294,7 +294,7 @@ export async function lockedStackQty(ctx: Ctx, table: StackTable, rowId: number)
  * `held` when the stack is already locked; otherwise it's locked here. Call inside a transaction. A pack stack's pin goes
  * with its last one, unless `keepPin`: a player who uses up their last one with − may put some back, still pinned.
  */
-export async function stepStack(ctx: Ctx, table: StackTable, rowId: number, delta: number, held: number | null = null, keepPin = false): Promise<number> {
+export async function stepStack(ctx: TxCtx, table: StackTable, rowId: number, delta: number, held: number | null = null, keepPin = false): Promise<number> {
   const left = (held ?? (await lockedStackQty(ctx, table, rowId))) + delta;
   if (left <= 0) {
     if (table === 'inventory' && !keepPin) await unpinStack(ctx, rowId);
@@ -309,7 +309,7 @@ export async function stepStack(ctx: Ctx, table: StackTable, rowId: number, delt
  * Take `qty` (null = as many as may go) from a stack in `table`, locking it first and deleting it once it's empty. `most`
  * caps how many may go. Returns how many went. Call inside a transaction.
  */
-export async function takeFromStack(ctx: Ctx, table: StackTable, rowId: number, qty: number | null, most: number | null = null): Promise<number> {
+export async function takeFromStack(ctx: TxCtx, table: StackTable, rowId: number, qty: number | null, most: number | null = null): Promise<number> {
   const held = await lockedStackQty(ctx, table, rowId);
   const cap = Math.min(held, most ?? held);
   if (cap < 1) {
@@ -346,7 +346,7 @@ export async function offeredQuantities(ctx: Ctx, characterId: number): Promise<
  * one transaction. With `keepOffered`, items on offer to sell stay in the pack. Returns how many moved.
  */
 export function packToStash(ctx: Ctx, row: PackRow, qty: number | null, keepOffered = false): Promise<number> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const campaign = Number(row.campaign_id);
     await lockCampaign(ctx, campaign);
     const most = keepOffered ? await notOffered(ctx, row) : null;
@@ -365,7 +365,7 @@ export function packToStash(ctx: Ctx, row: PackRow, qty: number | null, keepOffe
  * transaction's snapshot at its first plain read, and one taken before the stack lock would miss an offer committed
  * while this waited for it.
  */
-async function notOffered(ctx: Ctx, row: PackRow): Promise<number> {
+async function notOffered(ctx: TxCtx, row: PackRow): Promise<number> {
   const held = await lockedStackQty(ctx, 'inventory', Number(row.id));
   return held - ((await offeredQuantities(ctx, Number(row.character_id))).get(stackKey(Number(row.item_id), row.notes)) ?? 0);
 }
@@ -385,11 +385,11 @@ async function packOwner(ctx: Ctx, row: PackRow): Promise<{ id: number; name: st
  */
 export function packToPack(ctx: Ctx, row: PackRow, toId: number, qty: number | null, keepOffered = false): Promise<number> {
   const db = ctx.db;
-  return db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     // The campaign, then the one receiving, so a pack gets one stack of a thing however many hand it over at once. Only
     // locking reads until notOffered() has run (see there).
     await lockCampaign(ctx, Number(row.campaign_id));
-    const to = await db.one<{ id: number; name: string }>('SELECT id, name FROM characters WHERE id = ? AND campaign_id = ?' + db.forUpdate, [
+    const to = await db.one<{ id: number; name: string }>('SELECT id, name FROM characters WHERE id = ? AND campaign_id = ?' + ctx.db.forUpdate, [
       toId,
       row.campaign_id,
     ]);
@@ -418,7 +418,7 @@ export function packToPack(ctx: Ctx, row: PackRow, toId: number, qty: number | n
  * cart being approved holds both while it fills the pack, so a change that held only the stack, then wrote its entry,
  * could wait on the approval while the approval waited on the stack: a deadlock, which MySQL ends by failing one.
  */
-export async function lockPack(ctx: Ctx, campaign: number, characterId: number): Promise<void> {
+export async function lockPack(ctx: TxCtx, campaign: number, characterId: number): Promise<void> {
   await lockCampaign(ctx, campaign);
   await ctx.db.val('SELECT id FROM characters WHERE id = ?' + ctx.db.forUpdate, [characterId]);
 }
@@ -429,7 +429,7 @@ export async function lockPack(ctx: Ctx, campaign: number, characterId: number):
  * on offer to sell. Returns how many it holds now; at 0 the stack is gone.
  */
 export function stepPack(ctx: Ctx, row: PackRow, delta: number, keepOffered = false): Promise<number> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const id = Number(row.id);
     await lockPack(ctx, Number(row.campaign_id), Number(row.character_id));
     const held = await lockedStackQty(ctx, 'inventory', id);
@@ -453,7 +453,7 @@ export function stepPack(ctx: Ctx, row: PackRow, delta: number, keepOffered = fa
 export function putBackInPack(ctx: Ctx, char: { id: number; campaign_id: number }, itemId: number, notes: string, qty: number): Promise<void> {
   const db = ctx.db;
   const charId = Number(char.id);
-  return db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     await lockPack(ctx, Number(char.campaign_id), charId);
     const held = (await db.val('SELECT id FROM inventory WHERE character_id = ? AND item_id = ? AND notes = ?', [charId, itemId, notes])) != null;
     if (!held) {
@@ -492,7 +492,7 @@ export function bundleOf(item: { name: string; category_slug: string }): { singl
  * 0.01 lb, but never to nothing. An item the catalog already has under that name is used as it is, unless it's a
  * service: then null, and the bundle stays a bundle. Call inside a transaction.
  */
-async function singleItem(ctx: Ctx, bundle: Item, single: string, size: number): Promise<Item | null> {
+async function singleItem(ctx: TxCtx, bundle: Item, single: string, size: number): Promise<Item | null> {
   const db = ctx.db;
   const usable = async (item: Item) => ((await categoryById(ctx, Number(item.category_id)))?.slug === SERVICE_SLUG ? null : item);
   const share = (whole: number) => (whole > 0 ? Math.max(1, Math.round(whole / size)) : 0);
@@ -509,7 +509,7 @@ async function singleItem(ctx: Ctx, bundle: Item, single: string, size: number):
   } catch (e) {
     if (!(e instanceof DbError && e.isDuplicate)) throw e;
     // Another campaign in the system added it just now. A locking read sees it, where MySQL's snapshot wouldn't.
-    const added = await db.one<Item>('SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND ruleset = ? AND owner_campaign_id = ?' + db.forUpdate, [
+    const added = await db.one<Item>('SELECT * FROM items WHERE LOWER(name) = LOWER(?) AND ruleset = ? AND owner_campaign_id = ?' + ctx.db.forUpdate, [
       single,
       bundle.ruleset,
       Number(bundle.owner_campaign_id),
@@ -527,7 +527,7 @@ async function singleItem(ctx: Ctx, bundle: Item, single: string, size: number):
  * bundle's price or weight gets its share of those for the piece too, the first time, unless it has its own for the
  * piece already. Call inside a transaction.
  */
-async function withCampaignShare(ctx: Ctx, bundle: Item, piece: Item, share: (whole: number) => number): Promise<Item> {
+async function withCampaignShare(ctx: TxCtx, bundle: Item, piece: Item, share: (whole: number) => number): Promise<Item> {
   if (Number(bundle.owner_campaign_id) !== 0 || Number(piece.owner_campaign_id) !== 0) return piece;
   const campaign = await campaignId(ctx);
   const seen = await itemById(ctx, Number(bundle.id), campaign);
@@ -547,7 +547,7 @@ export function unpackBundle(ctx: Ctx, row: PackRow): Promise<Landed> {
     throw new UserError(`${row.name} doesn’t come in a bundle.`);
   }
   const charId = Number(row.character_id);
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     // Only locking reads until notOffered() has run (see there).
     await lockPack(ctx, Number(row.campaign_id), charId);
     const pinned = await isPinned(ctx, charId, Number(row.item_id), row.notes);
@@ -621,10 +621,10 @@ export async function partyStashRow(ctx: Ctx, rowId: number): Promise<StashRow |
 /** Give `qty` (null = all) of a party stash stack (from partyStashRow()) to a character, logging both sides. Returns how many moved. */
 export function stashToPack(ctx: Ctx, row: StashRow, char: { id: number; name: string }, qty: number | null): Promise<number> {
   const db = ctx.db;
-  return db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     // The campaign, then the character, so a pack gets one stack of a thing however many take it at once.
     await lockCampaign(ctx, Number(row.campaign_id));
-    await db.val('SELECT id FROM characters WHERE id = ?' + db.forUpdate, [char.id]);
+    await db.val('SELECT id FROM characters WHERE id = ?' + ctx.db.forUpdate, [char.id]);
     const moved = await takeFromStack(ctx, 'party_items', Number(row.id), qty);
     const landed = await addToInventory(ctx, Number(char.id), Number(row.item_id), moved, row.notes);
     await logParty(ctx, Number(row.campaign_id), 'move_out', { item: row, qty: -moved, notes: row.notes, detail: 'To ' + char.name });

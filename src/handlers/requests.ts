@@ -88,7 +88,7 @@ export async function playerRequestCreate(ctx: Ctx): Promise<void> {
   if (body === '') {
     ctx.backWithError('/requests', 'Write your request first.', []);
   }
-  const full = await ctx.db.transaction(async () => {
+  const full = await ctx.transaction(async (ctx) => {
     // Lock the character first, so two sends at once can't both count the same free slot.
     await lockCharacter(ctx, Number(char.id));
     const open = await openRequestCountOf(ctx, Number(char.id));

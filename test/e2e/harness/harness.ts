@@ -63,6 +63,11 @@ export async function resetDatabase({ empty = false } = {}): Promise<void> {
   }
 }
 
+/** Have the database refuse to take anything out of a cart, as if it failed there, until the next reset. */
+export function refuseCartRemovals(): void {
+  withWorkerDb((db) => db.exec("CREATE TRIGGER refuse_cart_removal BEFORE DELETE ON cart_items BEGIN SELECT RAISE(ABORT, 'refused'); END"));
+}
+
 /** Make a seeded campaign look like one from before systems, whose system can still be set once. */
 export function openCampaignSystem(name: string): void {
   withWorkerDb((db) => db.prepare('UPDATE campaigns SET ruleset_open = 1 WHERE name = ?').run(name));
@@ -265,15 +270,15 @@ export async function misfileSrdItems(): Promise<void> {
     for (const [name, { category: slug, tags, description }] of Object.entries(movedGear())) {
       const id = await itemId(name);
       await conn.run('UPDATE items SET category_id = ?, weight = 0, description = ? WHERE id = ?', [slugIds[slug]!, description, id]);
-      await setItemTags(ctx, id, tags);
+      await ctx.transaction((ctx) => setItemTags(ctx, id, tags));
     }
     const elven = await itemId('Elven chain');
     await conn.run('UPDATE items SET weight = 18, description = ? WHERE id = ?', ['Sela’s, from the elves of Frostgate.', elven]);
-    await setItemTags(ctx, elven, ['armor', 'medium', 'minor', 'sela']);
+    await ctx.transaction((ctx) => setItemTags(ctx, elven, ['armor', 'medium', 'minor', 'sela']));
     await conn.run('UPDATE items SET category_id = ? WHERE id = ?', [slugIds.gear!, await itemId('Darkwood shield')]);
     const plate = await itemId('Dwarven plate');
     await conn.run('UPDATE items SET weight = 0, description = ? WHERE id = ?', ['+2 full plate forged by Moradin’s priests.', plate]);
-    await setItemTags(ctx, plate, ['armor', 'heirloom']);
+    await ctx.transaction((ctx) => setItemTags(ctx, plate, ['armor', 'heirloom']));
   } finally {
     await app.close();
   }
@@ -358,7 +363,8 @@ export async function upgradeToRulesets(): Promise<unknown> {
     const inventoryItems = (await conn.all<{ item_id: number }>('SELECT item_id FROM inventory')).map((r) => Number(r.item_id));
     const campaignRulesets = (await conn.all<{ ruleset: string }>('SELECT ruleset FROM campaigns')).map((r) => r.ruleset);
     const campaignsOpen = (await conn.all<{ ruleset_open: number }>('SELECT ruleset_open FROM campaigns')).map((r) => Number(r.ruleset_open));
-    const newCampaign = await createCampaign(ctx, 'New', await createLogin(ctx, 'newdm', 'a-long-enough-password', 'dm', 'Test'), '3.5e');
+    const newDm = await ctx.transaction((ctx) => createLogin(ctx, 'newdm', 'a-long-enough-password', 'dm', 'Test'));
+    const newCampaign = await createCampaign(ctx, 'New', newDm, '3.5e');
     const newCampaignOpen = Number(await conn.val('SELECT ruleset_open FROM campaigns WHERE id = ?', [newCampaign]));
 
     const other = await createItem(ctx, '3.5e', 'Old sword', categoryId, 1, 100);

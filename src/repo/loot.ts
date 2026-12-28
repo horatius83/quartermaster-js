@@ -12,7 +12,7 @@
 // Everything that moves coin or items locks the campaign first, as the rest of the app does, then the haul.
 
 import { randomInt } from 'node:crypto';
-import type { Ctx } from '../http/context.js';
+import type { Ctx, TxCtx } from '../http/context.js';
 import { UserError } from '../lib/errors.js';
 import { coins } from '../lib/money.js';
 import { clip, now } from '../lib/text.js';
@@ -243,7 +243,7 @@ export function evenShares(total: number, ids: number[]): Map<number, number> {
  * Pay `shares` (character id → coin) out of loot, logging each as `action` with `detail`. In a campaign sharing its purse
  * the whole lot goes to the party purse instead. Call with the campaign locked (lockCampaign).
  */
-async function payShares(ctx: Ctx, campaign: Campaign, shares: Map<number, number>, action: string, detail: string): Promise<void> {
+async function payShares(ctx: TxCtx, campaign: Campaign, shares: Map<number, number>, action: string, detail: string): Promise<void> {
   const db = ctx.db;
   const total = [...shares.values()].reduce((a, b) => a + b, 0);
   if (total <= 0) return;
@@ -258,7 +258,7 @@ async function payShares(ctx: Ctx, campaign: Campaign, shares: Map<number, numbe
   for (const [id, cp] of shares) {
     if (cp <= 0) continue;
     const char = await db.one<{ id: number; name: string; coin_cp: number }>(
-      'SELECT id, name, coin_cp FROM characters WHERE id = ? AND campaign_id = ?' + db.forUpdate,
+      'SELECT id, name, coin_cp FROM characters WHERE id = ? AND campaign_id = ?' + ctx.db.forUpdate,
       [id, campaign.id],
     );
     if (!char) {
@@ -273,7 +273,7 @@ async function payShares(ctx: Ctx, campaign: Campaign, shares: Map<number, numbe
 }
 
 /** Characters of a campaign, by id, in name order, locked: everyone in `ids` that's still in it. */
-async function partyMembers(ctx: Ctx, campaign: number, ids: number[] | null = null): Promise<{ id: number; name: string }[]> {
+async function partyMembers(ctx: TxCtx, campaign: number, ids: number[] | null = null): Promise<{ id: number; name: string }[]> {
   const all = await ctx.db.all<{ id: number; name: string }>('SELECT id, name FROM characters WHERE campaign_id = ? ORDER BY name, id' + ctx.db.forUpdate, [
     campaign,
   ]);
@@ -307,7 +307,7 @@ export async function createLoot(ctx: Ctx, name: string, coinCp: number): Promis
  * Lock a haul of the current campaign inside a transaction, its campaign first, and check it's in one of `statuses`.
  * Returns the campaign and the haul.
  */
-export async function lockLoot(ctx: Ctx, lootId: number, statuses: LootStatus[]): Promise<[Campaign, Loot]> {
+export async function lockLoot(ctx: TxCtx, lootId: number, statuses: LootStatus[]): Promise<[Campaign, Loot]> {
   const campaign = await lockCampaign(ctx, await campaignId(ctx));
   const loot = campaign ? await ctx.db.one<Loot>('SELECT * FROM loot WHERE id = ? AND campaign_id = ?' + ctx.db.forUpdate, [lootId, campaign.id]) : null;
   if (!campaign || !loot) {
@@ -331,7 +331,7 @@ interface OpenLine {
 }
 
 /** Lock a stack of a haul, which must still wait to be settled. */
-async function lockOpenLine(ctx: Ctx, loot: Loot, lineId: number): Promise<OpenLine> {
+async function lockOpenLine(ctx: TxCtx, loot: Loot, lineId: number): Promise<OpenLine> {
   const line = await ctx.db.one<OpenLine & { status: LineStatus }>(
     `SELECT li.id, li.item_id, li.quantity, li.notes, li.status, i.name FROM loot_items li JOIN items i ON i.id = li.item_id
       WHERE li.id = ? AND li.loot_id = ?` + ctx.db.forUpdate,
@@ -353,9 +353,9 @@ export async function addLootLine(
   itemId: number,
   qty: number,
   notes: string,
-  alsoDo: () => Promise<void> = async () => {},
+  alsoDo: (ctx: TxCtx) => Promise<void> = async () => {},
 ): Promise<Loot> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const [, loot] = await lockLoot(ctx, lootId, ['draft', 'open']);
     const same = await ctx.db.one<{ id: number }>("SELECT id FROM loot_items WHERE loot_id = ? AND item_id = ? AND notes = ? AND status = 'open'", [
       lootId,
@@ -368,14 +368,14 @@ export async function addLootLine(
       // Once the party can claim, a new stack stays apart, so nobody's claim covers more than they saw.
       await ctx.db.run("INSERT INTO loot_items (loot_id, item_id, quantity, notes, status) VALUES (?, ?, ?, ?, 'open')", [lootId, itemId, qty, notes]);
     }
-    await alsoDo();
+    await alsoDo(ctx);
     return loot;
   });
 }
 
 /** Take an unsettled stack out of a haul. Returns its name. */
 export async function removeLootLine(ctx: Ctx, lootId: number, lineId: number): Promise<string> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const [, loot] = await lockLoot(ctx, lootId, ['draft', 'open']);
     const line = await lockOpenLine(ctx, loot, lineId);
     await ctx.db.run('DELETE FROM loot_items WHERE id = ?', [lineId]);
@@ -386,7 +386,7 @@ export async function removeLootLine(ctx: Ctx, lootId: number, lineId: number): 
 
 /** Rename a draft haul, or change its coin. */
 export async function updateLoot(ctx: Ctx, lootId: number, name: string, coinCp: number): Promise<void> {
-  await ctx.db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     await lockLoot(ctx, lootId, ['draft']);
     await ctx.db.run('UPDATE loot SET name = ?, coin_cp = ? WHERE id = ?', [name, coinCp, lootId]);
   });
@@ -394,7 +394,7 @@ export async function updateLoot(ctx: Ctx, lootId: number, name: string, coinCp:
 
 /** Throw away a draft haul. Returns its name. */
 export async function deleteLoot(ctx: Ctx, lootId: number): Promise<string> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const [, loot] = await lockLoot(ctx, lootId, ['draft']);
     await ctx.db.run('DELETE FROM loot WHERE id = ?', [lootId]);
     return loot.name;
@@ -402,7 +402,7 @@ export async function deleteLoot(ctx: Ctx, lootId: number): Promise<string> {
 }
 
 /** Mark an open haul done once nothing in it waits to be settled. */
-async function closeIfSettled(ctx: Ctx, loot: Loot): Promise<boolean> {
+async function closeIfSettled(ctx: TxCtx, loot: Loot): Promise<boolean> {
   if (loot.status !== 'open') return false;
   if ((await ctx.db.val("SELECT 1 FROM loot_items WHERE loot_id = ? AND status = 'open' LIMIT 1", [loot.id])) != null) return false;
   await ctx.db.run("UPDATE loot SET status = 'done', closed_at = ? WHERE id = ?", [now(), loot.id]);
@@ -421,7 +421,7 @@ export interface LootShare {
  * Each share becomes a settled stack of its own, the last of the stack keeping its id; what's left over stays open, or
  * goes in the loot box with `boxRest`. Returns how many were left over.
  */
-async function giveLine(ctx: Ctx, loot: Loot, line: OpenLine, shares: LootShare[], boxRest = false): Promise<number> {
+async function giveLine(ctx: TxCtx, loot: Loot, line: OpenLine, shares: LootShare[], boxRest = false): Promise<number> {
   const db = ctx.db;
   let left = Number(line.quantity);
   for (const { id, name, quantity } of shares) {
@@ -453,7 +453,7 @@ async function giveLine(ctx: Ctx, loot: Loot, line: OpenLine, shares: LootShare[
  * Take what a character was just given off their claim on a stack, so they aren't down for it twice. Once they have all
  * they asked for, they've no more to say about the rest: it counts as a pass, which they can still change.
  */
-async function answerClaim(ctx: Ctx, line: OpenLine, characterId: number, got: number): Promise<void> {
+async function answerClaim(ctx: TxCtx, line: OpenLine, characterId: number, got: number): Promise<void> {
   const claim = await ctx.db.one<{ choice: ClaimChoice; quantity: number | null }>('SELECT choice, quantity FROM loot_claims WHERE loot_item_id = ? AND character_id = ?', [
     line.id,
     characterId,
@@ -469,13 +469,13 @@ async function answerClaim(ctx: Ctx, line: OpenLine, characterId: number, got: n
 }
 
 /** Put a locked, open stack in the loot box and mark it boxed. */
-async function boxLine(ctx: Ctx, loot: Loot, line: OpenLine): Promise<void> {
+async function boxLine(ctx: TxCtx, loot: Loot, line: OpenLine): Promise<void> {
   await addToLootBox(ctx, Number(loot.campaign_id), Number(line.item_id), Number(line.quantity), line.notes);
   await ctx.db.run("UPDATE loot_items SET status = 'boxed', decided_at = ? WHERE id = ?", [now(), line.id]);
 }
 
 /** Add to a campaign's loot box, stacking as the party stash does. Call with the campaign locked. */
-export async function addToLootBox(ctx: Ctx, campaign: number, itemId: number, qty: number, notes = ''): Promise<void> {
+export async function addToLootBox(ctx: TxCtx, campaign: number, itemId: number, qty: number, notes = ''): Promise<void> {
   const existing = await ctx.db.one<{ id: number }>('SELECT id FROM loot_box WHERE campaign_id = ? AND item_id = ? AND notes = ?', [campaign, itemId, notes]);
   if (existing) {
     await ctx.db.run('UPDATE loot_box SET quantity = quantity + ? WHERE id = ?', [qty, existing.id]);
@@ -486,7 +486,7 @@ export async function addToLootBox(ctx: Ctx, campaign: number, itemId: number, q
 
 /** Give a whole draft haul, coin and items, to one character. Returns the haul. */
 export async function giveAllLoot(ctx: Ctx, lootId: number, characterId: number): Promise<[Loot, { id: number; name: string }]> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const [campaign, loot] = await lockLoot(ctx, lootId, ['draft']);
     const [char] = await partyMembers(ctx, Number(campaign.id), [characterId]);
     if (!char) {
@@ -516,7 +516,7 @@ export async function giveAllLoot(ctx: Ctx, lootId: number, characterId: number)
  * coin.
  */
 export async function shareOutLoot(ctx: Ctx, lootId: number, recipientIds: number[]): Promise<[Loot, string]> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const [campaign, loot] = await lockLoot(ctx, lootId, ['draft']);
     const coin = Number(loot.coin_cp);
     let detail = '';
@@ -572,7 +572,7 @@ export interface LineGiven {
 
 /** Hand out an open haul's stack. */
 export async function giveLootLine(ctx: Ctx, lootId: number, lineId: number, split: LineSplit): Promise<LineGiven> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const [campaign, loot] = await lockLoot(ctx, lootId, ['open']);
     const line = await lockOpenLine(ctx, loot, lineId);
     let amounts: [id: number, quantity: number][];
@@ -623,7 +623,7 @@ export async function giveLootLine(ctx: Ctx, lootId: number, lineId: number, spl
 
 /** Put an open haul's stack in the loot box. Returns its name and whether the haul is now done. */
 export async function boxLootLine(ctx: Ctx, lootId: number, lineId: number): Promise<[string, boolean]> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const [, loot] = await lockLoot(ctx, lootId, ['open']);
     const line = await lockOpenLine(ctx, loot, lineId);
     await boxLine(ctx, loot, line);
@@ -637,7 +637,7 @@ export async function boxLootLine(ctx: Ctx, lootId: number, lineId: number): Pro
  * DM. Returns how many items were given and boxed, and whether the haul is now done.
  */
 export async function settleLoot(ctx: Ctx, lootId: number, boxUnclaimed: boolean): Promise<{ given: number; boxed: number; done: boolean }> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const [campaign, loot] = await lockLoot(ctx, lootId, ['open']);
     const members = await partyMembers(ctx, Number(campaign.id));
     const lines = (await lootLines(ctx, [lootId])).get(lootId)!.filter((l) => l.status === 'open');
@@ -670,7 +670,7 @@ export async function setClaim(
   quantity: number | null = null,
   of: number | null = null,
 ): Promise<{ name: string; stack: number; claimed: number }> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     await lockCampaign(ctx, Number(char.campaign_id));
     const line = await ctx.db.one<{ id: number; quantity: number; status: LineStatus; loot_status: LootStatus; name: string }>(
       `SELECT li.id, li.quantity, li.status, l.status AS loot_status, i.name
@@ -727,7 +727,7 @@ export async function lootBoxRow(ctx: Ctx, rowId: number): Promise<(StackRow & {
 
 /** Hand a whole loot box stack to a character. Returns how many went. */
 export async function lootBoxToPack(ctx: Ctx, rowId: number, characterId: number): Promise<[number, string, string]> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const campaign = await lockCampaign(ctx, await campaignId(ctx));
     const row = await ctx.db.one<{ id: number; item_id: number; quantity: number; notes: string; name: string }>(
       'SELECT lb.id, lb.item_id, lb.quantity, lb.notes, i.name FROM loot_box lb JOIN items i ON i.id = lb.item_id WHERE lb.id = ? AND lb.campaign_id = ?' +
@@ -750,9 +750,9 @@ export async function lootBoxToPack(ctx: Ctx, rowId: number, characterId: number
 
 /** Throw a loot box stack away. Returns its name. */
 export async function removeFromLootBox(ctx: Ctx, rowId: number): Promise<string> {
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const campaign = await lockCampaign(ctx, await campaignId(ctx));
-    const name = await ctx.db.val('SELECT i.name FROM loot_box lb JOIN items i ON i.id = lb.item_id WHERE lb.id = ? AND lb.campaign_id = ?', [rowId, campaign!.id]);
+    const name = await ctx.db.val<string>('SELECT i.name FROM loot_box lb JOIN items i ON i.id = lb.item_id WHERE lb.id = ? AND lb.campaign_id = ?', [rowId, campaign!.id]);
     if (name == null) {
       throw new UserError('That is no longer in the loot box.');
     }
@@ -779,7 +779,7 @@ export async function sellLootBox(ctx: Ctx, rowIds: number[], split: SaleSplit):
   if (!rowIds.length) {
     throw new UserError('Tick what to sell.');
   }
-  return ctx.db.transaction(async () => {
+  return ctx.transaction(async (ctx) => {
     const campaign = (await lockCampaign(ctx, await campaignId(ctx)))!;
     const rows = await ctx.db.all<{ id: number; quantity: number; notes: string; name: string; price_cp: number }>(
       `SELECT lb.id, lb.quantity, lb.notes, i.name, ${ITEM_PRICE} AS price_cp FROM loot_box lb JOIN items i ON i.id = lb.item_id

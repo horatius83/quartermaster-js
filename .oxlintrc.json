@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "eslint/no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "eslint/no-empty-pattern": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/restrict-template-expressions": "off"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/**"
+      ],
+      "excludeFiles": [
+        "src/repo/**",
+        "src/db/**",
+        "src/app.ts",
+        "src/http/context.ts",
+        "src/http/router.ts",
+        "src/http/session-store.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "property": "db",
+            "message": "Queries live in src/repo/: put this one in a function there. For a transaction or a lock, use ctx.transaction() or ctx.withLock()."
+          }
+        ]
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "dist",
+    "public/assets/htmx-*.js"
+  ]
+}

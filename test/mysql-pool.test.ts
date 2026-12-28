@@ -65,8 +65,8 @@ afterEach(async () => {
   sqlite = null;
 });
 
-async function fakes(waitMs?: number, limits = { requests: 10, sessions: 4 }) {
-  const config = loadConfig({ DB_DRIVER: 'sqlite', SQLITE_PATH: ':memory:', SESSION_SECRET: 'x', PASSWORD_COST: '4' });
+async function fakes(waitMs?: number, limits = { requests: 10, sessions: 4 }, env: Record<string, string> = {}) {
+  const config = loadConfig({ DB_DRIVER: 'sqlite', SQLITE_PATH: ':memory:', SESSION_SECRET: 'x', PASSWORD_COST: '4', ...env });
   sqlite = await openDatabase(config);
   const requests = new FakePool(sqlite.connect(), limits.requests);
   const sessions = new FakePool(sqlite.connect(), limits.sessions);
@@ -84,10 +84,11 @@ describe('more requests at once than the pool has connections', () => {
   });
 
   it('answers them all when each swaps its session partway through, as signing in does', async () => {
-    const t = await fakes();
+    // Each from its own address: a password being checked counts as a try, and one address gets only a few at a time.
+    const t = await fakes(undefined, undefined, { CLIENT_IP_HEADER: 'X-Real-IP' });
     await setUpDm({ ...t, conn: sqlite!.connect() });
     const browsers = Array.from({ length: 30 }, () => new Browser(t.app));
-    const answers = await Promise.all(browsers.map((b) => b.post('/login', { username: 'dm', password: 'dungeon123' })));
+    const answers = await Promise.all(browsers.map((b, i) => b.post('/login', { username: 'dm', password: 'dungeon123' }, { 'X-Real-IP': `203.0.113.${i + 1}` })));
     expect(answers.map((r) => r.headers.location)).toEqual(Array(30).fill('/'));
     expect([t.requests.out, t.sessions.out]).toEqual([0, 0]);
   });

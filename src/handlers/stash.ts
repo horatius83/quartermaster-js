@@ -31,7 +31,7 @@ export async function dmPartyStash(ctx: Ctx): Promise<void> {
 export async function dmPartyStashPurse(ctx: Ctx): Promise<void> {
   const delta = postedCoinDelta(ctx);
   const id = await campaignId(ctx);
-  const coin = await ctx.db.transaction(async () => {
+  const coin = await ctx.transaction(async (ctx) => {
     const campaign = await lockCampaign(ctx, id);
     if (!campaign || !campaignSharesPurse(campaign)) {
       throw new UserError('This campaign no longer shares a party purse.');
@@ -53,7 +53,7 @@ export async function dmPartyStashGive(ctx: Ctx): Promise<void> {
   const give = await postedGive(ctx);
   const { item, qty, notes, note } = give;
   const id = await campaignId(ctx);
-  const landed = await ctx.db.transaction(async () => {
+  const landed = await ctx.transaction(async (ctx) => {
     await lockCampaign(ctx, id);
     await applyGiveChanges(ctx, give);
     const landed = await addToPartyStash(ctx, id, Number(item.id), qty, notes);
@@ -73,7 +73,7 @@ async function stashRowOr404(ctx: Ctx, rowId: number): Promise<StashRow> {
 export async function dmStashQty(ctx: Ctx, rowId: number): Promise<void> {
   const row = await stashRowOr404(ctx, rowId);
   const delta = ctx.postDelta() ?? ctx.htmxFail('Change the count by a whole number.');
-  const left = await ctx.db.transaction(async () => {
+  const left = await ctx.transaction(async (ctx) => {
     // The campaign before the stack, as everything that moves items locks them: see lockPack in repo/inventory.ts.
     await lockCampaign(ctx, Number(row.campaign_id));
     const held = await lockedStackQty(ctx, 'party_items', rowId);
@@ -87,7 +87,7 @@ export async function dmStashQty(ctx: Ctx, rowId: number): Promise<void> {
 
 export async function dmStashDelete(ctx: Ctx, rowId: number): Promise<void> {
   const row = await stashRowOr404(ctx, rowId);
-  await ctx.db.transaction(async () => {
+  await ctx.transaction(async (ctx) => {
     const qty = await takeFromStack(ctx, 'party_items', Number(row.id), null);
     await logParty(ctx, Number(row.campaign_id), 'remove', { item: row, qty: -qty, notes: row.notes });
   });

@@ -143,7 +143,7 @@ test.describe('a DM with campaigns in two systems', () => {
       await expect(rowOf(page, 'Unused trinket').locator('td').nth(-2)).toHaveText('—');
       const inUse = await rows(page)
         .filter({ hasNot: page.locator('input[name="name"][value="Unused trinket"]') })
-        .evaluateAll((trs) => trs.map((tr) => tr.children[tr.children.length - 2].textContent!.trim()));
+        .evaluateAll((trs) => trs.map((tr) => tr.children[tr.children.length - 2]!.textContent!.trim()));
       expect(inUse.length).toBeGreaterThan(0);
       expect(inUse).not.toContain('—');
       await expect(rowOf(page, 'Longsword').getByLabel('Description')).toHaveValue(description);

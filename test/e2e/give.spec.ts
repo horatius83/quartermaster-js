@@ -90,13 +90,13 @@ test('a player can’t give to a character outside their campaign', async ({ pag
   await form.getByText('Give…').click();
   // A tampered form naming the other campaign's Sela, or Bryn themself.
   const to = form.getByRole('combobox');
-  await to.evaluate((el, id) => { (el as HTMLSelectElement).options[0].value = String(id); }, SELA);
+  await to.evaluate((el, id) => { (el as HTMLSelectElement).options[0]!.value = String(id); }, SELA);
   await form.getByRole('button', { name: 'Give', exact: true }).click();
   await expect(toasts(page)).toContainText('Pick who should get it.');
 
   const again = packRow(page, 'Potion of Healing').locator('details').filter({ hasText: 'Give…' });
   await again.getByText('Give…').click();
-  await again.getByRole('combobox').evaluate((el, id) => { (el as HTMLSelectElement).options[0].value = String(id); }, BRYN);
+  await again.getByRole('combobox').evaluate((el, id) => { (el as HTMLSelectElement).options[0]!.value = String(id); }, BRYN);
   await again.getByRole('button', { name: 'Give', exact: true }).click();
   await expect(toasts(page)).toContainText('That’s already in your pack.');
   await expect(qtyCell(packRow(page, 'Potion of Healing'))).toHaveText('3');

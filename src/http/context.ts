@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 import { ROOT_DIR, type Config } from '../config.js';
-import type { Conn } from '../db/index.js';
+import type { Conn, TxConn } from '../db/index.js';
 import { UserError } from '../lib/errors.js';
 import { html, type Html } from '../lib/html.js';
 import { isNumeric } from '../lib/money.js';
@@ -29,7 +29,7 @@ export const MAX_STEP = 1000;
 /** How long input kept by backWithError() waits for its page before it's thrown away, in seconds. */
 export const OLD_INPUT_TTL = 300;
 
-export type FlashKind = 'ok' | 'error' | string;
+export type FlashKind = 'ok' | 'warn' | 'error';
 export interface Flash {
   message: string;
   kind: FlashKind;
@@ -78,6 +78,19 @@ export class Ctx {
     const value = await load();
     this.memo.set(key, value);
     return value;
+  }
+
+  /**
+   * Run `fn` inside a transaction; rolls back and rethrows on any error. `fn` gets this same Ctx, typed as a TxCtx, which
+   * is what functions that only work inside a transaction ask for. Name it ctx too, so it stands in for the outer one.
+   */
+  transaction<T>(fn: (ctx: TxCtx) => Promise<T>): Promise<T> {
+    return this.db.transaction(() => fn(this as unknown as TxCtx));
+  }
+
+  /** Run `fn` holding a named lock, so only one request at a time runs it (see Conn.withLock). */
+  withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    return this.db.withLock(name, fn);
   }
 
   // ---- Who's asking (set by the route's guard, see auth/guards.ts) -------------------------------------------------
@@ -387,3 +400,9 @@ export class Ctx {
     return (this.req.ip ?? this.req.socket.remoteAddress ?? '').slice(0, 45);
   }
 }
+
+/**
+ * A Ctx inside a transaction, which only Ctx.transaction() hands out. A function that locks rows, or makes several changes
+ * that must happen together, takes one instead of a Ctx, so calling it outside a transaction doesn't compile.
+ */
+export type TxCtx = Ctx & { readonly db: TxConn };

@@ -1,5 +1,6 @@
 import type { Ctx } from '../http/context.js';
 import type { User } from '../repo/types.js';
+import { loginById } from '../repo/users.js';
 
 function regenerate(ctx: Ctx): Promise<void> {
   return new Promise((resolve, reject) => ctx.req.session.regenerate((err) => (err ? reject(err) : resolve())));
@@ -21,7 +22,7 @@ export function clearSession(ctx: Ctx): void {
 export async function currentUser(ctx: Ctx): Promise<User | null> {
   if (ctx.memo.has('user')) return ctx.memo.get('user') as User | null;
   const id = ctx.session.user_id;
-  let user = id ? await ctx.db.one<User>('SELECT id, username, role, session_version FROM users WHERE id = ?', [id]) : null;
+  let user = id ? await loginById(ctx, id) : null;
   if (id && (!user || Number(user.session_version) !== ctx.session.session_version)) {
     // The login was deleted, or signed out by a new password. Drop everything it left, such as kept form input, so the
     // next login here can't see it.
@@ -39,7 +40,7 @@ export async function currentUser(ctx: Ctx): Promise<User | null> {
  * have it, to save a query. What the session held (flash messages, say) carries over.
  */
 export async function loginUser(ctx: Ctx, user: { id: number; session_version?: number }): Promise<void> {
-  const version = user.session_version ?? Number(await ctx.db.val('SELECT session_version FROM users WHERE id = ?', [user.id]));
+  const version = user.session_version ?? Number((await loginById(ctx, user.id))?.session_version);
   const kept = { ...(ctx.req.session as unknown as Record<string, unknown>) };
   delete kept.cookie;
   await regenerate(ctx);
