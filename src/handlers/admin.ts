@@ -123,11 +123,10 @@ export async function adminUserDelete(ctx: Ctx, id: number): Promise<void> {
     ctx.flash('You can’t delete the login you’re signed in with.', 'error');
     ctx.redirect('/admin/users');
   }
-  const db = ctx.db;
   // Two admins deleting each other at once would each see the other's row still there; the lock makes the second wait,
   // and then see it's the last admin.
   const user = await ctx.orBack('/admin/users', () =>
-    db.withLock('admins', () =>
+    ctx.withLock('admins', () =>
       ctx.transaction((ctx) => deleteLoginIfFree(ctx, id)),
     ),
   );
@@ -198,11 +197,10 @@ export async function adminAccountSubmit(ctx: Ctx): Promise<void> {
   if (await usernameTaken(ctx, username)) {
     ctx.backWithError('/dm/admin-account', `The username “${username}” is already taken.`, []);
   }
-  const db = ctx.db;
   try {
     // The lock makes a second submit wait for the first, and then find the admin it made.
     await ctx.orBack('/dm', () =>
-      db.withLock('admins', () =>
+      ctx.withLock('admins', () =>
         ctx.transaction(async (ctx) => {
           if (await anyAdmin(ctx)) {
             throw new UserError('There is already an admin account.');

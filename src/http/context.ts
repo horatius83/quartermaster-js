@@ -88,6 +88,11 @@ export class Ctx {
     return this.db.transaction(() => fn(this as unknown as TxCtx));
   }
 
+  /** Run `fn` holding a named lock, so only one request at a time runs it (see Conn.withLock). */
+  withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    return this.db.withLock(name, fn);
+  }
+
   // ---- Who's asking (set by the route's guard, see auth/guards.ts) -------------------------------------------------
 
   /** The signed-in login the route's guard let through. A route open to anyone has none, so asking is a mistake. */

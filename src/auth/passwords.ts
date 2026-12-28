@@ -100,7 +100,7 @@ export async function checkPassword(
     name >= SIGN_IN_TRIES_PER_NAME || (addressLimit && (all >= SIGN_IN_TRIES_PER_ADDRESS || anywhere >= SIGN_IN_TRIES_PER_NAME_ANYWHERE));
   // One at a time (the lock on MySQL, the transaction on SQLite), so no two tries get the same place in the count. Null
   // when this one is past a limit: it isn't counted, or trying again would keep a pause going.
-  const place = await ctx.db.withLock('sign-in', () =>
+  const place = await ctx.withLock('sign-in', () =>
     ctx.transaction(async (ctx) => {
       const { name, all, anywhere } = await countTries(ctx, username, address, since);
       if (blocked(name, all, anywhere)) return null;
