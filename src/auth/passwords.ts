@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import type { Ctx } from '../http/context.js';
 import { addressBlock, now } from '../lib/text.js';
+import { addTry, clearTries, countAddressesTried, countTries, namesTried } from '../repo/login-attempts.js';
 import { logUser } from '../repo/users.js';
 import type { UserWithHash } from '../repo/types.js';
 
@@ -100,18 +101,10 @@ export async function checkPassword(
   // One at a time (the lock on MySQL, the transaction on SQLite), so no two tries get the same place in the count. Null
   // when this one is past a limit: it isn't counted, or trying again would keep a pause going.
   const place = await ctx.db.withLock('sign-in', () =>
-    ctx.transaction(async ({ db }) => {
-      const tries = await db.one<{ address_tries: number; name_tries: number }>(
-        `SELECT COUNT(*) AS address_tries, COALESCE(SUM(CASE WHEN username = ? THEN 1 ELSE 0 END), 0) AS name_tries
-           FROM login_attempts WHERE ip = ? AND created_at > ?`,
-        [username, address, since],
-      );
-      const name = Number(tries?.name_tries ?? 0);
-      const all = Number(tries?.address_tries ?? 0);
-      const anywhere = Number(await db.val('SELECT COUNT(*) FROM login_attempts WHERE username = ? AND created_at > ?', [username, since]));
+    ctx.transaction(async (ctx) => {
+      const { name, all, anywhere } = await countTries(ctx, username, address, since);
       if (blocked(name, all, anywhere)) return null;
-      await db.run('DELETE FROM login_attempts WHERE created_at < ?', [since]);
-      await db.run('INSERT INTO login_attempts (username, ip, created_at) VALUES (?, ?, ?)', [username, address, now()]);
+      await addTry(ctx, username, address, since);
       return { name: name + 1, all: all + 1, anywhere: anywhere + 1 };
     }),
   );
@@ -119,9 +112,8 @@ export async function checkPassword(
     return 'blocked';
   }
 
-  const db = ctx.db;
   if (user && (await verifyPassword(password, user.password_hash))) {
-    await db.run('DELETE FROM login_attempts WHERE username = ? AND ip = ?', [username, address]);
+    await clearTries(ctx, username, address);
     return 'ok';
   }
   if (!user) {
@@ -138,7 +130,7 @@ export async function checkPassword(
     await logLockout(ctx, user, `Too many wrong passwords ${where} ${from}`);
   }
   if (place.anywhere === SIGN_IN_TRIES_PER_NAME_ANYWHERE && user) {
-    const addresses = Number(await db.val('SELECT COUNT(DISTINCT ip) FROM login_attempts WHERE username = ?', [username]));
+    const addresses = await countAddressesTried(ctx, username);
     await logLockout(
       ctx,
       user,
@@ -148,13 +140,7 @@ export async function checkPassword(
   if (place.all === SIGN_IN_TRIES_PER_ADDRESS) {
     // Only names that are real logins are written down. Anything else may be a password typed into the username box by
     // mistake, so it's only counted.
-    const logins = (
-      await db.all<{ username: string }>(
-        'SELECT DISTINCT u.username FROM login_attempts a JOIN users u ON u.username = a.username WHERE a.ip = ? ORDER BY u.username',
-        [address],
-      )
-    ).map((r) => r.username);
-    const unknown = Number(await db.val('SELECT COUNT(DISTINCT username) FROM login_attempts WHERE ip = ?', [address])) - logins.length;
+    const { logins, unknown } = await namesTried(ctx, address);
     let forWho = logins.length ? 'for: ' + logins.join(', ') : 'for no real login';
     if (unknown > 0) {
       forWho += (logins.length ? ', and ' : ', but ') + unknown + (unknown === 1 ? ' name with no login' : ' names with no login');
