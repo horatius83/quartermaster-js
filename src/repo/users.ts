@@ -108,7 +108,7 @@ export async function needsSetup(ctx: Ctx): Promise<boolean> {
 
 /** A login by id, or null: only one with `role` if given, and locked if given `forUpdate` (a transaction's ctx.db.forUpdate). */
 export async function loginById(ctx: Ctx, id: number, { role, forUpdate = '' }: { role?: User['role']; forUpdate?: string } = {}): Promise<User | null> {
-  const sql = 'SELECT id, username, role FROM users WHERE id = ?' + (role ? ' AND role = ?' : '') + forUpdate;
+  const sql = 'SELECT id, username, role, session_version FROM users WHERE id = ?' + (role ? ' AND role = ?' : '') + forUpdate;
   return ctx.db.one<User>(sql, role ? [id, role] : [id]);
 }
 
