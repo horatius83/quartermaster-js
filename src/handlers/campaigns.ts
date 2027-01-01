@@ -80,7 +80,7 @@ export async function dmCampaignPacks(ctx: Ctx, id: number): Promise<void> {
   const campaign = (await setPacksOpen(ctx, id, open)) ?? (await ctx.abort(404, 'No such campaign.'));
   const message = open
     ? `${campaign.name}’s players can now see each other’s packs, under Party.`
-    : `${campaign.name}’s players now see only their own packs.`;
+    : `${campaign.name}’s players now see only their own packs, and any you’ve shown them one by one.`;
   if (ctx.isHtmx) {
     // The switch on the Campaigns page flips in place.
     ctx.toast(message);

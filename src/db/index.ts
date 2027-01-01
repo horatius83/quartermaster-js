@@ -36,6 +36,7 @@ export const UPGRADES: ReadonlyArray<readonly [name: string, probe: string]> = [
   ['019-open-packs', 'SELECT packs_open FROM campaigns LIMIT 1'],
   ['020-pack-pins', 'SELECT 1 FROM pack_pins LIMIT 1'],
   ['021-campaign-items', 'SELECT 1 FROM campaign_items LIMIT 1'],
+  ['022-pack-viewers', 'SELECT 1 FROM pack_viewers LIMIT 1'],
 ];
 
 /** The bundled SRD items' names for each system, as srdNameKey() in src/repo/spells.ts keys them. */

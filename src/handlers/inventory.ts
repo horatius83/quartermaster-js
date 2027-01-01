@@ -1,7 +1,9 @@
 import type { Ctx } from '../http/context.js';
+import { formList } from '../http/form.js';
 import { html } from '../lib/html.js';
 import { coins } from '../lib/money.js';
-import { characterById, partyNames, saveCharacterSheet } from '../repo/characters.js';
+import { characterById, packViewerIds, partyNames, playerNames, saveCharacterSheet, setPackAccess } from '../repo/characters.js';
+import { campaignPacksOpen, currentCampaign } from '../repo/campaigns.js';
 import {
   addToInventory,
   landedAs,
@@ -17,6 +19,7 @@ import {
 } from '../repo/inventory.js';
 import { categories } from '../repo/items.js';
 import { logInventory } from '../repo/log.js';
+import type { PackAccess } from '../repo/types.js';
 import { lockPurse, postedCoinDelta, purseAfter, sharesPurse } from '../repo/purse.js';
 import { inventoryView } from '../views/dm/inventory.js';
 import { carriedTotal, characterSheet, inventoryBody, inventoryFilters, inventoryRow as inventoryRowView } from '../views/partials/pack.js';
@@ -25,6 +28,11 @@ import { applyGiveChanges, postedGive } from './give-form.js';
 /** Everyone in the party but one, as who a stack can move to. */
 async function otherCharacters(ctx: Ctx, exceptId: number) {
   return (await partyNames(ctx)).filter((c) => Number(c.id) !== exceptId);
+}
+
+/** The party's players but this character's own, as who can be shown its pack. */
+async function otherPlayers(ctx: Ctx, exceptId: number) {
+  return (await playerNames(ctx)).filter((c) => Number(c.id) !== exceptId);
 }
 
 /** A character of the current campaign, or a 404. */
@@ -76,6 +84,9 @@ ${inventoryFilters(ctx, { char, cat, categories: cats, oob: true })}`,
     carried: await carriedWeight(ctx, characterId),
     shared,
     showStash: shared || (await partyStashHeld(ctx)),
+    viewers: await packViewerIds(ctx, characterId),
+    players: await otherPlayers(ctx, characterId),
+    packsOpen: campaignPacksOpen(await currentCampaign(ctx)),
   });
   await ctx.page(view, `${char.name}’s pack`, 'inventory');
 }
@@ -118,6 +129,30 @@ export async function dmInventorySheet(ctx: Ctx, characterId: number): Promise<v
   ctx.toast(shared ? `Saved ${saved.name}’s sheet.` : `Saved ${saved.name}’s purse: ${coins(Number(saved.coin_cp))}.`);
   ctx.fragment(html`${characterSheet(ctx, saved, shared)}
 ${carriedTotal(saved, await carriedWeight(ctx, characterId))}`);
+}
+
+/** Set who sees a character's pack on their Party page: as the campaign is set, every player, or the ones ticked. */
+export async function dmInventoryViewers(ctx: Ctx, characterId: number): Promise<void> {
+  const char = await characterOr404(ctx, characterId);
+  const posted = ctx.postStr('access', 10);
+  const access = (['campaign', 'everyone', 'chosen'] as const).find((a): a is PackAccess => a === posted);
+  if (!access) {
+    ctx.flash('Pick who can see this pack.', 'error');
+    ctx.redirect(`/dm/inventory/${characterId}`);
+  }
+  const ticked = new Set(formList(ctx.body.viewers));
+  const viewers = (await otherPlayers(ctx, characterId)).filter((c) => ticked.has(String(c.id)));
+  await ctx.transaction((ctx) => setPackAccess(ctx, characterId, access, viewers.map((c) => Number(c.id))));
+  if (access === 'campaign') {
+    ctx.flash(`${char.name}’s pack now follows the campaign’s setting.`);
+  } else if (access === 'everyone') {
+    ctx.flash(`Every player can now see ${char.name}’s pack, under Party.`);
+  } else if (viewers.length === 0) {
+    ctx.flash(`Saved. Nobody is ticked, so no other player sees ${char.name}’s pack.`, 'warn');
+  } else {
+    ctx.flash(`Only ${viewers.map((c) => c.name).join(', ')} can now see ${char.name}’s pack, under Party.`);
+  }
+  ctx.redirect(`/dm/inventory/${characterId}`);
 }
 
 /** − or + on a pack's stack, by as many as were tapped. Answers with the row (or nothing, once it's gone) and the new total. */

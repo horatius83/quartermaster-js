@@ -80,3 +80,23 @@ it('adding, withdrawing, approving, hiding, repricing and pulling can all happen
     await t.conn.run('DELETE FROM carts');
   }
 });
+
+it('a player can hand an item over while the DM sets who sees their pack', async () => {
+  const bryn = await player('bryn');
+  await player('tamsin');
+  const idOf = async (name: string) => Number(await t.conn.val('SELECT id FROM characters WHERE name = ?', [name]));
+  const [brynId, tamsinId] = [await idOf('bryn'), await idOf('tamsin')];
+  const item = (await t.conn.run("INSERT INTO items (ruleset, name, category_id, price_cp) VALUES ('5e', 'Rope', 1, 100)")).insertId;
+  const stack = (await t.conn.run('INSERT INTO inventory (character_id, item_id, quantity) VALUES (?, ?, 2)', [brynId, item])).insertId;
+
+  // The save locks Bryn, then stops for a moment before it needs Tamsin, so the gift gets to Tamsin first and then needs Bryn.
+  await t.conn.run('CREATE TRIGGER slow_viewers BEFORE INSERT ON pack_viewers FOR EACH ROW DO SLEEP(1)');
+  const save = hxPost(dm, `/dm/inventory/${brynId}/viewers`, { access: 'chosen', 'viewers[]': String(tamsinId) }).then((res) => res);
+  await sleep(300);
+  const give = hxPost(bryn, `/pack/${stack}/give`, { to: String(tamsinId), quantity: '1' }).then((res) => res);
+  const [saved, given] = await Promise.all([save, give]);
+
+  expect([saved.status, given.status]).toEqual([200, 200]);
+  expect(await t.conn.all('SELECT character_id, viewer_id FROM pack_viewers')).toEqual([{ character_id: brynId, viewer_id: tamsinId }]);
+  expect(Number(await t.conn.val('SELECT quantity FROM inventory WHERE character_id = ?', [tamsinId]))).toBe(1);
+});

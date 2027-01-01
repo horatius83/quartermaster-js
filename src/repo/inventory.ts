@@ -565,10 +565,11 @@ export function unpackBundle(ctx: Ctx, row: PackRow): Promise<Landed> {
 }
 
 /**
- * Every pack of the current campaign's players except exceptId's, in one query, by character id. Each pack is in
- * inventoryRows()'s order.
+ * These characters' packs, in one query, by character id. Each pack is in inventoryRows()'s order. The caller decides
+ * whose packs may be seen (see charactersSeenBy()).
  */
-export async function otherPlayersPackRows(ctx: Ctx, exceptId: number): Promise<Map<number, StackRow[]>> {
+export async function packRowsOf(ctx: Ctx, characterIds: readonly number[]): Promise<Map<number, StackRow[]>> {
+  if (characterIds.length === 0) return new Map();
   const rows = await ctx.db.all<StackRow & { character_id: number }>(
     `SELECT inv.character_id, inv.id, inv.quantity, inv.notes, i.id AS item_id, i.name, ${ITEM_WEIGHT} AS weight,
             ${ITEM_PRICE} AS price_cp, ${ITEM_DESCRIPTION} AS description, cat.name AS category, cat.slug AS category_slug
@@ -577,9 +578,9 @@ export async function otherPlayersPackRows(ctx: Ctx, exceptId: number): Promise<
        JOIN items i ON i.id = inv.item_id
        ${campaignValues('ch.campaign_id')}
        JOIN categories cat ON cat.id = i.category_id
-      WHERE ch.campaign_id = ? AND ch.user_id IS NOT NULL AND ch.id <> ?
+      WHERE ch.id IN (${characterIds.map(() => '?').join(', ')})
       ORDER BY cat.sort_order, i.name`,
-    [await campaignId(ctx), exceptId],
+    [...characterIds],
   );
   const packs = new Map<number, StackRow[]>();
   for (const { character_id, ...row } of rows) {

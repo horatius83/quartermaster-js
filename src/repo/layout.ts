@@ -4,8 +4,8 @@
 import { playerCharacter } from '../auth/guards.js';
 import { currentUser } from '../auth/session.js';
 import type { Ctx, Flash } from '../http/context.js';
-import { campaignNames, campaignPacksOpen, currentCampaign } from './campaigns.js';
-import { loginCharacters } from './characters.js';
+import { campaignNames, currentCampaign } from './campaigns.js';
+import { hasPartyPage, loginCharacters } from './characters.js';
 import { pendingJoinCount } from './joins.js';
 import { counteredSaleCount, openRequestCount, pendingCartCount, pendingSaleCount, unseenReplyCount } from './counts.js';
 import { lootClaimsWaiting, lootUnanswered } from './loot.js';
@@ -47,8 +47,8 @@ export type Shell =
         replies: number;
         coin: number;
         party: boolean;
-        /** Whether the DM lets the players see each other's packs. */
-        packsOpen: boolean;
+        /** Whether the DM lets this player see any other packs. */
+        partyPage: boolean;
       } | null;
     };
 
@@ -111,7 +111,7 @@ async function shell(ctx: Ctx): Promise<Shell> {
       replies: await unseenReplyCount(ctx, id),
       coin: await spendableCp(ctx, character),
       party,
-      packsOpen: campaignPacksOpen(campaign),
+      partyPage: await hasPartyPage(ctx, id),
     },
   };
 }

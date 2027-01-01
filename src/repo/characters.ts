@@ -1,7 +1,8 @@
 import type { Ctx, TxCtx } from '../http/context.js';
-import { campaignId, ownerId } from './campaigns.js';
+import { campaignId, campaignPacksOpen, currentCampaign, ownerId } from './campaigns.js';
 import { campaignValues, ITEM_WEIGHT } from './items.js';
-import type { Character } from './types.js';
+import { lockCampaign } from './purse.js';
+import type { Character, PackAccess } from './types.js';
 import { now } from '../lib/text.js';
 
 /** A character in the current campaign. Another campaign's reads as not found. */
@@ -34,7 +35,7 @@ export async function charactersWithLoad(ctx: Ctx): Promise<CharacterWithLoad[]>
        LEFT JOIN items i ON i.id = inv.item_id
        ${campaignValues('c.campaign_id')}
       WHERE c.campaign_id = ?
-      GROUP BY c.id, c.campaign_id, c.user_id, c.name, c.class_label, c.coin_cp, c.carry_capacity, c.created_at, u.username
+      GROUP BY c.id, c.campaign_id, c.user_id, c.name, c.class_label, c.coin_cp, c.carry_capacity, c.pack_access, c.created_at, u.username
       ORDER BY c.name`,
     [await ownerId(ctx), await campaignId(ctx)],
   );
@@ -124,10 +125,42 @@ export async function charactersElsewhere(ctx: Ctx, userId: number, dmId: number
   );
 }
 
-/** The other players' characters in the current campaign (not NPCs), for a player's Party page. */
-export async function otherPlayerCharacters(ctx: Ctx, exceptId: number): Promise<Character[]> {
-  return ctx.db.all<Character>('SELECT * FROM characters WHERE campaign_id = ? AND user_id IS NOT NULL AND id <> ? ORDER BY name, id', [
-    await campaignId(ctx),
-    exceptId,
-  ]);
+/** Whether the player of character `?` sees the pack of ch, a character in the campaign cp, on their Party page. */
+const PACK_SEEN_SQL = `(ch.pack_access = 'everyone'
+        OR (ch.pack_access = 'campaign' AND cp.packs_open = 1 AND ch.user_id IS NOT NULL)
+        OR (ch.pack_access = 'chosen' AND EXISTS (SELECT 1 FROM pack_viewers v WHERE v.character_id = ch.id AND v.viewer_id = ?)))`;
+
+/** The other characters in the current campaign whose packs the DM lets this one's player see, for their Party page. */
+export async function charactersSeenBy(ctx: Ctx, viewerId: number): Promise<Character[]> {
+  return ctx.db.all<Character>(
+    `SELECT ch.* FROM characters ch JOIN campaigns cp ON cp.id = ch.campaign_id
+      WHERE ch.campaign_id = ? AND ch.id <> ? AND ${PACK_SEEN_SQL}
+      ORDER BY ch.name, ch.id`,
+    [await campaignId(ctx), viewerId, viewerId],
+  );
+}
+
+/** Whether a player has a Party page: the campaign's players see each other's packs, or the DM shows this one some pack. */
+export async function hasPartyPage(ctx: Ctx, viewerId: number): Promise<boolean> {
+  return campaignPacksOpen(await currentCampaign(ctx)) || (await charactersSeenBy(ctx, viewerId)).length > 0;
+}
+
+/** The characters whose players the DM chose to show a character's pack. Only counts while its pack_access is 'chosen'. */
+export async function packViewerIds(ctx: Ctx, characterId: number): Promise<number[]> {
+  const rows = await ctx.db.all<{ viewer_id: number }>('SELECT viewer_id FROM pack_viewers WHERE character_id = ?', [characterId]);
+  return rows.map((r) => Number(r.viewer_id));
+}
+
+/** Set who sees a character's pack. viewers only count, and are only kept, for 'chosen'. */
+export async function setPackAccess(ctx: TxCtx, characterId: number, access: PackAccess, viewers: readonly number[]): Promise<void> {
+  // The campaign first, as everything that moves items does: each viewer's foreign key locks that character too, and a
+  // player handing something over may hold them already.
+  await lockCampaign(ctx, await campaignId(ctx));
+  await lockCharacter(ctx, characterId);
+  await ctx.db.run('UPDATE characters SET pack_access = ? WHERE id = ?', [access, characterId]);
+  await ctx.db.run('DELETE FROM pack_viewers WHERE character_id = ?', [characterId]);
+  if (access !== 'chosen') return;
+  for (const viewerId of viewers) {
+    await ctx.db.run('INSERT INTO pack_viewers (character_id, viewer_id) VALUES (?, ?)', [characterId, viewerId]);
+  }
 }

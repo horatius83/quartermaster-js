@@ -6,17 +6,16 @@ import { UserError } from '../lib/errors.js';
 import { html } from '../lib/html.js';
 import { coins, parsePrice } from '../lib/money.js';
 import { recentOrders } from '../repo/carts.js';
-import { campaignPacksOpen, currentCampaign } from '../repo/campaigns.js';
-import { characterById, otherPlayerCharacters, playerNames } from '../repo/characters.js';
+import { characterById, charactersSeenBy, hasPartyPage, playerNames } from '../repo/characters.js';
 import {
   carriedWeight,
   inventoryRow,
   inventoryRows,
   isPinned,
   offeredQuantities,
-  otherPlayersPackRows,
   PACK_SORTS,
   packRows,
+  packRowsOf,
   packToPack,
   packToStash,
   partyStashRow,
@@ -104,14 +103,15 @@ export async function playerPackCsv(ctx: Ctx): Promise<void> {
   throw new Halt();
 }
 
-/** The other players' packs, to look at, while the DM lets the party see them. */
+/** The packs the DM lets this player see, to look at. */
 export async function playerParty(ctx: Ctx): Promise<void> {
-  if (!campaignPacksOpen(await currentCampaign(ctx))) {
-    await ctx.abort(404, 'Your DM keeps each pack to its own player in this campaign.');
-  }
   const me = Number(ctx.character.id);
-  const rows = await otherPlayersPackRows(ctx, me);
-  const packs = (await otherPlayerCharacters(ctx, me)).map((char) => {
+  if (!(await hasPartyPage(ctx, me))) {
+    await ctx.abort(404, 'Your DM hasn’t shown you anyone else’s pack in this campaign.');
+  }
+  const characters = await charactersSeenBy(ctx, me);
+  const rows = await packRowsOf(ctx, characters.map((c) => Number(c.id)));
+  const packs = characters.map((char) => {
     const pack = rows.get(Number(char.id)) ?? [];
     return { char, rows: pack, carried: pack.reduce((sum, r) => sum + Number(r.weight) * Number(r.quantity), 0) };
   });
