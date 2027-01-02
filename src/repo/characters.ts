@@ -78,7 +78,10 @@ export async function linkLogin(ctx: Ctx, characterId: number, userId: number): 
   return changes > 0;
 }
 
-export async function deleteCharacter(ctx: Ctx, id: number): Promise<void> {
+/** Remove a character of the current campaign, and everything that's theirs. */
+export async function deleteCharacter(ctx: TxCtx, id: number): Promise<void> {
+  // The campaign first, as setPackAccess() does: what goes with the character includes rows it may hold already.
+  await lockCampaign(ctx, await campaignId(ctx));
   await ctx.db.run('DELETE FROM characters WHERE id = ?', [id]);
 }
 

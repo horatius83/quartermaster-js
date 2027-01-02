@@ -100,3 +100,24 @@ it('a player can hand an item over while the DM sets who sees their pack', async
   expect(await t.conn.all('SELECT character_id, viewer_id FROM pack_viewers')).toEqual([{ character_id: brynId, viewer_id: tamsinId }]);
   expect(Number(await t.conn.val('SELECT quantity FROM inventory WHERE character_id = ?', [tamsinId]))).toBe(1);
 });
+
+it('the DM can remove a player while saving who sees a pack that player was shown', async () => {
+  const idOf = async (name: string) => Number(await t.conn.val('SELECT id FROM characters WHERE name = ?', [name]));
+  await player('bryn');
+  await dm.post('/dm/party', { name: 'ship' });
+  const [brynId, ship] = [await idOf('bryn'), await idOf('ship')];
+  const show = () => hxPost(dm, `/dm/inventory/${ship}/viewers`, { access: 'chosen', 'viewers[]': String(brynId) }).then((res) => res);
+  expect((await show()).status).toBe(200);
+
+  // Saving again clears Bryn's row, then stops for a moment before it needs Bryn to put it back, so the removal gets to
+  // Bryn first and then needs that row.
+  await t.conn.run('CREATE TRIGGER slow_viewers BEFORE INSERT ON pack_viewers FOR EACH ROW DO SLEEP(1)');
+  const save = show();
+  await sleep(300);
+  const remove = hxPost(dm, `/dm/party/${brynId}/delete`).then((res) => res);
+  const [saved, removed] = await Promise.all([save, remove]);
+
+  expect([saved.status, removed.status]).toEqual([200, 200]);
+  expect(Number(await t.conn.val('SELECT COUNT(*) FROM characters WHERE id = ?', [brynId]))).toBe(0);
+  expect(Number(await t.conn.val('SELECT COUNT(*) FROM pack_viewers'))).toBe(0);
+});
