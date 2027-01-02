@@ -24,7 +24,7 @@ export interface Campaign {
   purse_cp: number;
   /** What players type to ask to join; null until the DM first opens Party & logins. */
   join_code: string | null;
-  /** 1 while the players can see each other's packs on their Party page. */
+  /** 1 while the players can see each other's packs on their Party page, but for characters with a pack_access of their own. */
   packs_open: number;
   created_at: string;
 }
@@ -35,6 +35,12 @@ export interface CampaignSummary extends Campaign {
   stash_count: number;
 }
 
+/**
+ * Who sees a character's pack besides its own player and the DM: 'campaign' follows the campaign's packs_open (which
+ * leaves out characters with no login), 'everyone' is every player, 'chosen' only the players in pack_viewers.
+ */
+export type PackAccess = 'campaign' | 'everyone' | 'chosen';
+
 export interface Character {
   id: number;
   campaign_id: number;
@@ -43,6 +49,7 @@ export interface Character {
   class_label: string;
   coin_cp: number;
   carry_capacity: number;
+  pack_access: PackAccess;
   created_at: string;
 }
 

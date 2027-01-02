@@ -1,4 +1,4 @@
-// The other players' packs, which a player sees while the DM lets the party see each other's. Only to look at: giving
+// The other packs in the party that the DM lets this player see. Only to look at: giving
 // and trading still go through each player's own pack.
 
 import { html, join, type Html } from '../../lib/html.js';
@@ -61,7 +61,7 @@ export function partyView(packs: PartyPack[]): Html {
   <main class="main">
     <header>
       <h1 class="page-title">The Party’s Packs</h1>
-      <p class="muted" style="margin:6px 0 0;max-width:680px">What everyone else in the party carries. To hand something over, use Give… on your own pack.</p>
+      <p class="muted" style="margin:6px 0 0;max-width:680px">The packs your DM lets you see. To hand something over, use Give… on your own pack.</p>
     </header>
     ${
       packs.length > 1
@@ -70,7 +70,7 @@ export function partyView(packs: PartyPack[]): Html {
     </nav>`
         : ''
     }
-    ${packs.length ? join(packs.map(packSection)) : html`<p class="card card-dashed empty">Nobody else in the party has a login yet.</p>`}
+    ${packs.length ? join(packs.map(packSection)) : html`<p class="card card-dashed empty">There are no other packs to show you yet.</p>`}
   </main>
 </div>`;
 }

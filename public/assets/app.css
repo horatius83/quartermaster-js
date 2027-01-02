@@ -393,6 +393,11 @@ details.inline[open] > summary { color: var(--ink-soft); }
 .seen-by-list .check { min-height: 32px; white-space: nowrap; }
 .stock-restricted .seen-by > summary { color: var(--clay-dark); font-weight: bold; }
 
+/* Who can see a pack: the players' names only matter, so only show, while the DM picks them one by one. */
+.pack-access > summary { cursor: pointer; }
+.pack-access > form { margin-top: 10px; }
+.pack-access form:not(:has(input[value="chosen"]:checked)) .pack-access-players { display: none; }
+
 /* A shelf line's sale, under its price. */
 .on-sale { margin: 0; padding: 0; border: 0; min-width: 0; }
 .on-sale .check { white-space: nowrap; }

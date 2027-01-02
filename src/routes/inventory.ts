@@ -11,6 +11,7 @@ export function inventoryRouter(): Router {
     r.get('/dm/inventory/:id', dmOnly, inventory.dmInventory);
     r.post('/dm/inventory/:id/give', dmOnly, inventory.dmInventoryGive);
     r.post('/dm/inventory/:id/sheet', dmOnly, inventory.dmInventorySheet);
+    r.post('/dm/inventory/:id/viewers', dmOnly, inventory.dmInventoryViewers);
     r.post('/dm/inventory/:id/import', dmOnly, inventoryImport.dmInventoryImport);
     r.post('/dm/inventory/:id/import/confirm', dmOnly, inventoryImport.dmInventoryImportConfirm);
     r.post('/dm/inv/:id/qty', dmOnly, inventory.dmInvQty);

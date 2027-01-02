@@ -52,6 +52,7 @@ New in this app, with no PHP counterpart:
 | Player → Shops: what's on sale comes first, in a panel of its own above the other wares, with the price it was | new |
 | Players in several campaigns: one login plays a character in each campaign it's in, and picks which one to play on its Campaigns page; the top bar shows which. A DM still gives a new player a login with their first character. A player with a login already asks to join another campaign with its join code (on the DM's Party & logins, where the DM can make a new one), naming their character and adding a note; that campaign's DM lets them in, renaming the character or setting its class if they like, or declines, which the player sees until they dismiss it. Usernames stay unique; character names needn't be. Players change their own passwords. A DM can reset a player's only while all of that player's characters are in the DM's own campaigns; otherwise the admin does it. Removing a character keeps the login if it plays elsewhere or is waiting to join somewhere | new |
 | DM → Campaigns: let a campaign's players see each other's packs, or keep each pack private (the default). Player → Party, shown while they can: what each other player carries and how much it weighs, to look at only; their coin stays private | new |
+| DM → Player inventories: pick who sees each character's pack, under **Who can see this pack**: as the campaign is set (the default), every player, or only the players ticked. It wins over the campaign's switch either way, and is how to show players a character without a login, such as a ship only its quartermaster sees | new |
 | Player → Chip in: ask the party to help pay for a cart, and follow each one asked for, with a link to its shop and how much is left to cover; or promise coin toward someone else's, even at a shop or for an item they can't see themselves. Nothing leaves a purse until the DM approves the cart; then each share goes to the buyer, who pays at their own price. If the cart ends up costing less than was promised, everyone pays proportionally less. Not needed, so hidden, while the party shares a purse | new |
 
 ## Stack
@@ -205,7 +206,7 @@ src/handlers/      one file per area of pages: read the form, call repo/, answer
 src/views/         typed views, pure functions of their data; layout.ts is the page shell
 src/lib/           html templates, money, text helpers
 data/              the SRD spell lists and items, as JSON
-sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-001 to 013, unchanged from the PHP app; upgrade-014 and 015 (loot), 016 (sales), 017 (chipping in), 018 (several campaigns) and 019 (open packs) are this app's own
+sql/               schema.mysql.sql, schema.sqlite.sql and upgrade-001 to 013, unchanged from the PHP app; upgrade-014 and 015 (loot), 016 (sales), 017 (chipping in), 018 (several campaigns) 019 (open packs), 020 (pinned items), 021 (each campaign's catalog) and 022 (who sees each pack) are this app's own
 public/assets/     CSS, app.js (an ES module), htmx, fonts and the SRD notices
 test/              Vitest tests, and fixtures/
 test/mysql/        tests for MySQL and MariaDB alone, and what runs the suite on them (npm run test:mysql)
