@@ -25,14 +25,14 @@ export interface InventoryPage {
 
 /** Who sees the pack while it follows the campaign's setting. */
 function campaignAccess(p: InventoryPage): string {
-  if (p.char.user_id === null) return `Only you until they have a login, then ${p.packsOpen ? 'every player' : 'their own player'}, as the campaign is set`;
-  return p.packsOpen ? 'Every player, as the campaign is set' : 'Only their own player, as the campaign is set';
+  if (p.char.user_id === null) return `only you; ${p.packsOpen ? 'every player' : 'only their own player'} once they have a login`;
+  return p.packsOpen ? 'every player' : 'only their own player';
 }
 
 /** Who sees the pack as it's set now, in a few words. */
 function seenBy(p: InventoryPage): string {
-  if (p.char.pack_access === 'campaign') return campaignAccess(p);
-  if (p.char.pack_access === 'everyone') return 'Every player';
+  if (p.char.pack_access === 'campaign') return `As the campaign is set (now: ${campaignAccess(p)})`;
+  if (p.char.pack_access === 'everyone') return 'Always every player';
   return p.players.filter((c) => p.viewers.includes(Number(c.id))).map((c) => c.name).join(', ') || 'No other player';
 }
 
@@ -46,8 +46,8 @@ function viewersForm(ctx: Ctx, p: InventoryPage): Html {
       <p class="muted small" style="margin:0">Players see it under Party, to look at only. Their coin stays private.</p>
       <fieldset class="box">
         <legend>Who can see ${p.char.name}’s pack</legend>
-        ${option('campaign', campaignAccess(p))}
-        ${option('everyone', 'Every player')}
+        ${option('campaign', `Follow the campaign setting (now: ${campaignAccess(p)})`)}
+        ${option('everyone', 'Always every player')}
         ${option('chosen', 'Only the players I tick')}
       </fieldset>
       <fieldset class="box pack-access-players">

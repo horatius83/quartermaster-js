@@ -16,7 +16,7 @@ test('the DM shows a ship’s pack to its quartermaster alone, while the party s
   // The names only show once the DM picks players one by one.
   await page.getByText('Who can see this pack:').click();
   const bryn = page.getByRole('checkbox', { name: 'Bryn Ashvale' });
-  await expect(page.getByRole('radio', { name: 'Only you until they have a login, then every player, as the campaign is set' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Follow the campaign setting (now: only you; every player once they have a login)' })).toBeChecked();
   await expect(bryn).toBeHidden();
   await page.getByRole('radio', { name: 'Only the players I tick' }).check();
   await bryn.check();
